@@ -27,6 +27,29 @@ function cleanPoint(p: unknown): [number, number] | null {
   return x === null || y === null ? null : [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
 }
 
+/**
+ * 골대 일부만 보일 때의 클릭: {corners: [왼아래, 오른아래, 오른위, 왼위 — 안 보이면 null], lines: {postL|postR|bar: [[x,y],…]}}
+ * 받는 조건은 lib/rearview/goal-taps 의 goalTapsOk 와 같다: 기둥 하나 땅~꼭대기 + (다른 모서리 또는 크로스바 위 점)
+ */
+function cleanGoalPartial(g: unknown) {
+  if (!g || typeof g !== "object") return null;
+  const src = g as Record<string, unknown>;
+  if (!Array.isArray(src.corners) || src.corners.length !== 4) return null;
+  const corners = src.corners.map((p) => (p === null ? null : cleanPoint(p)));
+  const lines: Record<string, [number, number][]> = {};
+  const rawLines = src.lines && typeof src.lines === "object" ? (src.lines as Record<string, unknown>) : {};
+  for (const key of ["postL", "postR", "bar"]) {
+    const v = rawLines[key];
+    if (!Array.isArray(v)) continue;
+    const pts = v.slice(0, 10).map(cleanPoint).filter((p): p is [number, number] => !!p);
+    if (pts.length >= 2) lines[key] = pts;
+  }
+  const fullPost = (!!corners[0] && !!corners[3]) || (!!corners[1] && !!corners[2]);
+  const nCorners = corners.filter(Boolean).length;
+  if (!fullPost || (nCorners < 3 && !lines.bar)) return null;
+  return { corners, lines };
+}
+
 function cleanClicks(c: unknown) {
   if (!c || typeof c !== "object") return null;
   const src = c as Record<string, unknown>;
@@ -39,6 +62,8 @@ function cleanClicks(c: unknown) {
     const pts = src.goal.map(cleanPoint);
     if (pts.every(Boolean)) out.goal = pts;
   }
+  const gp = cleanGoalPartial(src.goal_partial);
+  if (gp && !out.goal) out.goal_partial = gp;
   if (Array.isArray(src.ball) && src.ball.length === 3) {
     const b = src.ball.map(num);
     if (b.every((x) => x !== null)) out.ball = b;

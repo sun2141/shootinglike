@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Cpu, ExternalLink, Gauge, Loader2, Pencil, RefreshCw, Upload, X } from "lucide-react";
+import { ArrowLeft, Check, Cpu, ExternalLink, EyeOff, Gauge, Loader2, Pencil, RefreshCw, Scissors, Upload, X } from "lucide-react";
+import { EDGE_STEPS, GOAL_TOO_LITTLE, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
 
 /**
  * 프리킥 레퍼런스 자동 작업 결과 (scripts/refauto 가 Mac 에서 올린 것).
@@ -571,6 +572,8 @@ const HINT: Record<Tool, string[]> = {
   ball: ["멈춘 공의 중심", "공의 가장자리"],
 };
 const COLOR: Record<Tool, string> = { kicker: "#ffd400", goal: "#ff3df0", ball: "#35e0ff" };
+/** 골대 모서리 대신 찍은 '보이는 끝' */
+const EDGE_COLOR = "#ff9f1c";
 const TOOL_KO: Record<Tool, string> = { kicker: "키커", goal: "골대", ball: "멈춘 공" };
 
 function Editor({
@@ -593,7 +596,17 @@ function Editor({
   const frames = [{ n: -1, imageId: k.frameImageId ?? "" }, ...(k.candidateFrames ?? [])].filter((f) => f.imageId);
   const [frame, setFrame] = useState(frames[0]?.imageId ?? "");
   const [tool, setTool] = useState<Tool>("goal");
-  const [pts, setPts] = useState<Partial<Record<Tool, [number, number][]>>>({});
+  // 키커·공 점. 골대는 차례마다 '모서리 / 보이는 끝 / 안 보임' 이 있어 따로 둔다
+  const [pts, setPts] = useState<Partial<Record<Exclude<Tool, "goal">, [number, number][]>>>({});
+  const [goalPts, setGoalPts] = useState<([number, number] | null)[]>([]);
+  const [goalModes, setGoalModes] = useState<GoalMode[]>([]);
+  const [goalStep, setGoalStep] = useState<"corner" | "edge">("corner");
+  /** 도구별로 지금 그려진 점 (골대의 안 보임 차례는 null) */
+  const ptsOf = (t: Tool): ([number, number] | null)[] => (t === "goal" ? goalPts : (pts[t] ?? []));
+  const setPtsOf = (t: Tool, f: (old: ([number, number] | null)[]) => ([number, number] | null)[]) => {
+    if (t === "goal") setGoalPts((old) => f(old));
+    else setPts((old) => ({ ...old, [t]: f(old[t] ?? []) as [number, number][] }));
+  };
   const [drag, setDrag] = useState<{ tool: Tool; idx: number } | null>(null);
   const [form, setForm] = useState({
     kicker_cm: String(meta0.kicker_cm ?? ""),
@@ -644,16 +657,26 @@ function Editor({
     const s = img.width / coordW;
     const u = img.width / 640;
     x.lineWidth = 2 * u;
-    for (const [t, list] of Object.entries(pts) as [Tool, [number, number][]][]) {
+    for (const t of ["goal", "ball", "kicker"] as Tool[]) {
+      const list = ptsOf(t);
       x.strokeStyle = x.fillStyle = COLOR[t];
-      if (list.length > 1) {
+      if (t === "goal") {
+        // 같은 기둥·크로스바 위의 점끼리만 잇는다
+        for (const [a, b] of goalSides(goalPts, goalModes)) {
+          x.beginPath();
+          x.moveTo(a[0] * s, a[1] * s);
+          x.lineTo(b[0] * s, b[1] * s);
+          x.stroke();
+        }
+      } else if (list.length > 1) {
         x.beginPath();
-        list.forEach(([px, py], i) => (i ? x.lineTo(px * s, py * s) : x.moveTo(px * s, py * s)));
-        if (t === "goal" && list.length === 4) x.closePath();
+        list.forEach((q, i) => q && (i ? x.lineTo(q[0] * s, q[1] * s) : x.moveTo(q[0] * s, q[1] * s)));
         x.stroke();
       }
-      list.forEach(([px, py], i) => {
-        x.fillStyle = COLOR[t];
+      list.forEach((q, i) => {
+        if (!q) return;
+        const [px, py] = q;
+        x.fillStyle = t === "goal" && goalModes[i] === "edge" ? EDGE_COLOR : COLOR[t];
         x.beginPath();
         x.arc(px * s, py * s, 3.5 * u, 0, 7);
         x.fill();
@@ -666,7 +689,7 @@ function Editor({
     const lc = L?.getContext("2d");
     if (L && lc) {
       lc.clearRect(0, 0, L.width, L.height);
-      const p = drag ? pts[drag.tool]?.[drag.idx] : undefined;
+      const p = drag ? ptsOf(drag.tool)[drag.idx] : undefined;
       if (p) {
         const zoom = 4;
         const half = L.width / zoom / 2;
@@ -682,7 +705,8 @@ function Editor({
         lc.stroke();
       }
     }
-  }, [imgReady, pts, coordW, drag]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ptsOf 는 아래 상태들로만 정해진다
+  }, [imgReady, pts, goalPts, goalModes, coordW, drag]);
 
   // 화면 좌표 → 기준 장면 좌표
   const toCoord = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
@@ -697,8 +721,9 @@ function Editor({
     // 이미 찍은 점 근처를 누르면 그 점을 옮긴다 (손가락 크기 ≈ 22px)
     let hit: { tool: Tool; idx: number } | null = null;
     let best = 22 * perPx;
-    for (const [t, list] of Object.entries(pts) as [Tool, [number, number][]][]) {
-      list.forEach((q, i) => {
+    for (const t of ["goal", "ball", "kicker"] as Tool[]) {
+      ptsOf(t).forEach((q, i) => {
+        if (!q) return;
         const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
         if (d < best) {
           best = d;
@@ -707,34 +732,68 @@ function Editor({
       });
     }
     if (!hit) {
-      const cur = pts[tool] ?? [];
+      const cur = ptsOf(tool);
       if (cur.length >= NEED[tool]) return;
       hit = { tool, idx: cur.length };
-      setPts((old) => ({ ...old, [tool]: [...(old[tool] ?? []), p] }));
+      if (tool === "goal") {
+        setGoalModes((m) => [...m, goalStep]);
+        setGoalStep("corner");
+      }
+      setPtsOf(tool, (old) => [...old, p]);
     }
     setDrag(hit);
   };
   const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!drag) return;
     const p = toCoord(e);
-    setPts((old) => ({ ...old, [drag.tool]: (old[drag.tool] ?? []).map((q, i) => (i === drag.idx ? p : q)) }));
+    setPtsOf(drag.tool, (old) => old.map((q, i) => (i === drag.idx ? p : q)));
   };
   const onUp = () => setDrag(null);
 
-  const n = pts[tool]?.length ?? 0;
-  const hint = n < NEED[tool] ? `${n + 1}/${NEED[tool]} · ${HINT[tool][n]} 을 누르세요` : "다 찍었습니다. 점을 끌어 고치거나 저장하세요.";
+  const n = ptsOf(tool).length;
+  const step = tool === "goal" && goalStep === "edge" && n < 4 ? EDGE_STEPS[n] : HINT[tool][n];
+  const hint = n < NEED[tool] ? `${n + 1}/${NEED[tool]} · ${step} 을 누르세요` : "다 찍었습니다. 점을 끌어 고치거나 저장하세요.";
+  const goalOk = goalPts.length === 0 || goalTapsOk(goalPts, goalModes);
+  /** 골대 차례 하나 지우기 / 전부 지우기 */
+  const popPoint = () => {
+    if (tool === "goal") setGoalModes((m) => m.slice(0, goalPts.length - 1));
+    setPtsOf(tool, (o) => o.slice(0, -1));
+    setGoalStep("corner");
+  };
+  const clearTool = () => {
+    if (tool === "goal") setGoalModes([]);
+    setPtsOf(tool, () => []);
+    setGoalStep("corner");
+  };
+  const skipGoal = () => {
+    if (goalPts.length >= 4) return;
+    setGoalPts((o) => [...o, null]);
+    setGoalModes((m) => [...m, "none"]);
+    setGoalStep("corner");
+  };
 
   const save = async () => {
     setErr(null);
     const clicks: Record<string, unknown> = {};
     if (pts.kicker?.length === 2) clicks.kicker = pts.kicker;
-    if (pts.goal?.length === 4) clicks.goal = pts.goal;
+    if (goalPts.length === 4) {
+      if (!goalTapsOk(goalPts, goalModes)) {
+        setErr(GOAL_TOO_LITTLE);
+        return;
+      }
+      if (goalModes.every((m) => m === "corner")) clicks.goal = goalPts;
+      else {
+        // 골대 일부만: 보이는 모서리(안 보이면 null) + 기둥·크로스바가 보이는 끝 → Mac 이 refauto 의 '골대 일부' 보정으로 계산
+        const gi = goalInput(goalPts, goalModes);
+        clicks.goal_partial = { corners: gi.goal, lines: gi.lines };
+      }
+    }
     if (pts.ball?.length === 2) {
       const [a, b] = pts.ball;
       clicks.ball = [a[0], a[1], 2 * Math.hypot(b[0] - a[0], b[1] - a[1])];
     }
     for (const t of ["kicker", "goal", "ball"] as Tool[]) {
-      const m = pts[t]?.length ?? 0;
+      const m = ptsOf(t).length;
       if (m > 0 && m < NEED[t]) {
         setErr(`${TOOL_KO[t]} 점을 ${NEED[t]}개 모두 찍거나 지우세요.`);
         return;
@@ -828,26 +887,36 @@ function Editor({
                   {TOOL_KO[t]}
                 </span>
                 <span className="block text-[11px] text-gray-400">
-                  {pts[t]?.length ?? 0}/{NEED[t]}점
+                  {ptsOf(t).length}/{NEED[t]}점
                 </span>
               </button>
             ))}
           </div>
           <div className="flex gap-2">
-            <button
-              onClick={() => setPts((o) => ({ ...o, [tool]: (o[tool] ?? []).slice(0, -1) }))}
-              disabled={!n}
-              className="flex-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40"
-            >
+            <button onClick={popPoint} disabled={!n} className="flex-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40">
               마지막 점 지우기
             </button>
-            <button onClick={() => setPts((o) => ({ ...o, [tool]: [] }))} disabled={!n} className="flex-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40">
+            <button onClick={clearTool} disabled={!n} className="flex-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40">
               {TOOL_KO[tool]} 다시
             </button>
           </div>
+          {tool === "goal" && n < 4 && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => setGoalStep((m) => (m === "edge" ? "corner" : "edge"))}
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs ${goalStep === "edge" ? "border-[#ff9f1c] bg-[#ff9f1c]/15 text-[#ff9f1c]" : "border-white/15 text-gray-300"}`}
+              >
+                <Scissors size={14} /> {goalStep === "edge" ? "모서리가 보이면 다시 누르기" : "가려짐·화면 밖 — 보이는 끝 찍기"}
+              </button>
+              <button onClick={skipGoal} className="flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs text-gray-300">
+                <EyeOff size={14} /> 아예 안 보임
+              </button>
+            </div>
+          )}
+          {tool === "goal" && n === 4 && !goalOk && <p className="text-xs text-yellow-200">{GOAL_TOO_LITTLE}</p>}
           <p className="text-xs text-gray-400">
             {tool === "goal"
-              ? "골대: 왼아래 → 오른아래 → 오른위 → 왼위 (파이프 중심). 가려진 모서리는 보이는 기둥을 따라 짐작해 찍으세요."
+              ? "골대: 왼아래 → 오른아래 → 오른위 → 왼위 (파이프 중심). 모서리가 가려지거나 화면 밖이면 '보이는 끝 찍기'(주황 점) 또는 '아예 안 보임'. 기둥 하나는 땅~꼭대기가 있어야 합니다."
               : tool === "ball"
                 ? "멈춘 공: 중심 → 가장자리. 대충 누른 뒤 끌면 돋보기로 맞출 수 있습니다."
                 : "키커: 곧게 선 장면에서 발바닥 → 머리 꼭대기. 아래에 키를 입력하세요."}

@@ -9,8 +9,8 @@
  *
  * 모든 계산은 사용자 기기에서 끝난다. 서버로는 결과 숫자만 간다.
  */
-import { calibrate, type CalibResult, type HeightObs } from './calibrate';
-import type { GoalKind, Vec3 } from './camera';
+import { calibrate, goalInfoOk, isPartialGoal, type CalibResult, type GoalLines, type HeightObs } from './calibrate';
+import { goalObject, type GoalKind, type Vec3 } from './camera';
 import { fitFlight, refitSpeed, type FitResult, type Obs } from './physics';
 import { BallTracker, KickFinder, type GrayImage, type TrackPoint } from './track';
 
@@ -53,8 +53,10 @@ export const THUMB_W = 480;
 export interface RearviewInput {
   /** 골대·공을 찍은 장면의 시각 (킥 전, 공이 멈춰 있는 장면) */
   tapTime: number;
-  /** 왼쪽 아래, 오른쪽 아래, 오른쪽 위, 왼쪽 위 (처리 해상도 px) */
-  goal: [number, number][];
+  /** 왼쪽 아래, 오른쪽 아래, 오른쪽 위, 왼쪽 위 (처리 해상도 px). 안 보이는(잘리거나 가려진) 모서리는 null */
+  goal: ([number, number] | null)[];
+  /** 모서리가 안 보일 때 대신 찍은 '기둥·크로스바가 보이는 끝' */
+  goalLines?: GoalLines;
   goalKind: GoalKind;
   /** 멈춘 공: 중심과 지름 (처리 해상도 px) */
   ball: { u: number; v: number; d: number };
@@ -193,10 +195,15 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
   // 1) 보정
   let t = now();
   inp.onProgress?.('카메라 맞추는 중', 0);
+  if (!goalInfoOk(inp.goal, inp.goalLines)) {
+    return fail('골대 기둥 하나는 땅에 닿는 곳부터 꼭대기까지 보여야 하고, 크로스바도 조금은 보여야 합니다.');
+  }
+  const partial = isPartialGoal(inp.goal);
   const calib = calibrate({
     width: W,
     height: H,
     goal: inp.goal,
+    goalLines: inp.goalLines,
     goalKind: inp.goalKind,
     ball: inp.ball,
     ballM: inp.ballM,
@@ -204,9 +211,11 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
     focalPrior: inp.focalPrior,
   });
   timings.calib = now() - t;
-  if (!calib) return fail('골대 네 모서리로 카메라를 맞추지 못했습니다. 모서리를 다시 찍어 주세요.');
+  if (!calib) return fail('골대로 카메라를 맞추지 못했습니다. 모서리를 다시 찍어 주세요.');
   const d = calib.diag;
-  if (Math.max(...d.goalPx) > 12 * s) reasons.push('골대 모서리가 서로 맞지 않습니다 (찍은 위치나 골대 규격을 확인해 주세요)');
+  const goalErr = d.goalPx.filter((v): v is number => v !== null);
+  if (Math.max(...goalErr) > 12 * s) reasons.push('골대 모서리가 서로 맞지 않습니다 (찍은 위치나 골대 규격을 확인해 주세요)');
+  if (d.goalLinePx !== null && d.goalLinePx > 8 * s) reasons.push('기둥·크로스바 끝으로 찍은 점이 골대와 맞지 않습니다 (찍은 위치 확인)');
   for (const h of d.heights) {
     if (h.ratio < 0.9 || h.ratio > 1.1) reasons.push(`${h.name} 키가 화면과 ${Math.round(Math.abs(h.ratio - 1) * 100)}% 어긋납니다 (발·머리 위치 확인)`);
   }
@@ -246,9 +255,11 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
   if (tStart === null) return fail('공이 차이는 장면을 찾지 못했습니다. 공을 찍은 장면이 킥 전인지 확인해 주세요.', { calib });
 
   // 3) 추적: 관심 영역 = 멈춘 공 ~ 골대, 위로 골대 높이만큼 더
+  //    골대 일부만 보였으면 계산한 카메라로 네 모서리를 그려 쓴다 (화면 밖이면 관심 영역은 화면 끝에서 잘린다)
   t = now();
-  const gx = inp.goal.map((p) => p[0]);
-  const gy = inp.goal.map((p) => p[1]);
+  const goalImg: [number, number][] = partial ? goalObject(inp.goalKind).map((P) => calib.cam.proj(P)) : (inp.goal as [number, number][]);
+  const gx = goalImg.map((p) => p[0]);
+  const gy = goalImg.map((p) => p[1]);
   const gh = Math.max(...gy) - Math.min(...gy);
   const gw = Math.max(...gx) - Math.min(...gx);
   const margin = 3 * inp.ball.d;
@@ -272,7 +283,7 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
   });
   const runTrack = async (quality: 'full' | 'slow') => {
     // 킥 순간 추정은 몇 프레임 늦을 수 있어 조금 앞에서부터 찾는다
-    const tracker = new BallTracker({ rest: inp.ball, goalCenter, goalCorners: inp.goal, tStart: tStart - 0.08, scale: s });
+    const tracker = new BallTracker({ rest: inp.ball, goalCenter, goalCorners: goalImg, tStart: tStart - 0.08, scale: s });
     let shift: [number, number] = [0, 0];
     let maxMotion = 0;
     const stats = await src.scan(
@@ -329,13 +340,16 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
   if (fit.nUsed < 12 || fit.tSpan < 0.3) reasons.push(`날아가는 구간이 짧습니다 (${fit.nUsed}점, ${fit.tSpan.toFixed(2)}초)`);
   if (!(speed > 20 && speed < 160)) reasons.push(`속도 ${speed.toFixed(0)} km/h 는 비현실적입니다`);
   if (maxMotion > 40 * s) reasons.push('카메라가 많이 움직였습니다 — 삼각대나 고정된 곳에서 찍으면 정확해집니다');
+  // 골대 일부만으로는 카메라 위치가 공 크기 하나에 기대어 범위가 넓어진다. 너무 넓으면 숫자를 내지 않는다
+  if (partial && range[1] / range[0] > 1.6) reasons.push('골대 일부만 보여서 거리를 정할 수 없습니다 — 골대가 더 많이 보이게 찍어 주세요');
   const hard = reasons.length > 0;
   // 이 구도에선 골대·공만으로 초점거리가 정해지지 않아 폰 화각 사전값이 결과를 좌우한다.
   // 그래서 기기 화각이 레퍼런스로 확인된 경우(focalPrior σ ≤ 0.03)에만 '측정', 나머지는 '추정'.
   const knownLens = !!inp.focalPrior && inp.focalPrior.sigma <= 0.03;
   const tight = (range[1] - range[0]) / 2 / speed <= 0.05;
   let grade: Grade = 'failed';
-  if (!hard) grade = knownLens && tight && fit.nUsed >= 18 && fit.rmsPx <= 2 * s ? 'measured' : 'estimated';
+  if (!hard) grade = !partial && knownLens && tight && fit.nUsed >= 18 && fit.rmsPx <= 2 * s ? 'measured' : 'estimated';
+  if (!hard && partial) reasons.push('골대 일부만 보여 범위가 넓습니다 — 골대 전체가 보이면 더 정확해집니다');
 
   return {
     grade,

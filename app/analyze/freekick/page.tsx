@@ -4,11 +4,14 @@
  * 대각선 뒤에서 찍은 프리킥 측정 (베타).
  * 영상은 이 기기에서만 분석한다 — 서버로 보내는 것은 없다 (트래픽·서버 비용 0).
  * 사용자가 한 장면에서 골대 네 모서리와 공을 찍으면, 나머지(킥 순간·공 추적·3D 궤적)는 자동.
+ * 골대가 화면 밖으로 잘리거나 가려졌으면 그 모서리는 '보이는 끝'을 찍거나 건너뛴다 —
+ * 기둥 하나가 땅부터 꼭대기까지 보이고 크로스바가 조금 보이면 계산한다 (범위가 넓어진다).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, ImageIcon, Loader2, RotateCcw, Undo2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, EyeOff, ImageIcon, Loader2, RotateCcw, Scissors, Undo2 } from "lucide-react";
 import { analyzeRearview, type RearviewResult } from "@/lib/rearview/analyze";
+import { CORNER_STEPS, EDGE_STEPS, GOAL_TOO_LITTLE, goalHeightPx, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
 import { VideoFrameSource, processingSize } from "@/lib/rearview/browser";
 import { GOALS, goalObject, type GoalKind } from "@/lib/rearview/camera";
 import { fitRestBall, toGray } from "@/lib/rearview/track";
@@ -19,16 +22,12 @@ const BALLS = [
   { id: "3", label: "3호 (저학년)", m: 0.185 },
 ] as const;
 
-const STEPS = [
-  "골대 왼쪽 기둥 아래 (땅에 닿는 곳)",
-  "골대 오른쪽 기둥 아래",
-  "골대 오른쪽 위 모서리",
-  "골대 왼쪽 위 모서리",
-  "공 한가운데",
-] as const;
+/** 골대 모서리 차례(왼쪽 아래 → 오른쪽 아래 → 오른쪽 위 → 왼쪽 위) — 그다음 공 */
+const STEPS = [...CORNER_STEPS, "공 한가운데"] as const;
 
 type Phase = "pick" | "mark" | "running" | "result";
 type Pt = [number, number];
+type Mode = GoalMode;
 
 const MAX_FILE = 300 * 1024 * 1024;
 
@@ -47,7 +46,11 @@ export default function FreekickPage() {
   const [duration, setDuration] = useState(0);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [tapTime, setTapTime] = useState(0);
-  const [pts, setPts] = useState<Pt[]>([]);
+  /** 0~3 골대 차례(안 보이면 null), 4 공 */
+  const [pts, setPts] = useState<(Pt | null)[]>([]);
+  const [modes, setModes] = useState<Mode[]>([]);
+  /** 지금 찍을 골대 차례를 모서리로 찍는지, 보이는 끝으로 찍는지 */
+  const [stepMode, setStepMode] = useState<"corner" | "edge">("corner");
   const [ballD, setBallD] = useState<number | null>(null);
   const [ballScale, setBallScale] = useState(1);
   const [goalKind, setGoalKind] = useState<GoalKind>("adult");
@@ -78,6 +81,8 @@ export default function FreekickPage() {
     setError(null);
     setResult(null);
     setPts([]);
+    setModes([]);
+    setStepMode("corner");
     setBallD(null);
     setBallScale(1);
     setUrl((old) => {
@@ -126,10 +131,10 @@ export default function FreekickPage() {
 
   // 공 원 맞춤 (공을 찍었을 때, 장면이 바뀌었을 때)
   const measureBall = useCallback(
-    (ball: Pt, goal: Pt[]) => {
+    (ball: Pt, goalPts: (Pt | null)[], goalModes: Mode[]) => {
       const c = frameCanvas.current;
       if (!c) return;
-      const gh = Math.abs((goal[0][1] + goal[1][1]) / 2 - (goal[2][1] + goal[3][1]) / 2) || c.height * 0.15;
+      const gh = goalHeightPx(goalPts, goalModes, c.height * 0.15) || c.height * 0.15;
       const R = Math.round(Math.max(40, 0.35 * gh));
       const x0 = Math.round(ball[0]) - R;
       const y0 = Math.round(ball[1]) - R;
@@ -150,8 +155,8 @@ export default function FreekickPage() {
   );
 
   useEffect(() => {
-    if (pts.length === 5 && ballD === null) measureBall(pts[4], pts.slice(0, 4));
-  }, [pts, ballD, measureBall]);
+    if (pts.length === 5 && pts[4] && ballD === null) measureBall(pts[4], pts.slice(0, 4), modes);
+  }, [pts, modes, ballD, measureBall]);
 
   // 표시 좌표 ↔ 처리 좌표
   const toProc = (e: React.PointerEvent<HTMLCanvasElement>): Pt | null => {
@@ -171,6 +176,7 @@ export default function FreekickPage() {
     let idx = -1;
     let best = 22 * perPx;
     pts.forEach((q, i) => {
+      if (!q) return;
       const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (d < best) {
         best = d;
@@ -180,6 +186,10 @@ export default function FreekickPage() {
     if (idx < 0) {
       if (pts.length >= 5) return;
       idx = pts.length;
+      if (idx < 4) {
+        setModes((old) => [...old, stepMode]);
+        setStepMode("corner");
+      }
       setPts((old) => [...old, p]);
     }
     setDrag({ idx, x: p[0], y: p[1] });
@@ -196,6 +206,20 @@ export default function FreekickPage() {
     setDrag(null);
   };
 
+  /** 지금 골대 차례가 아예 안 보임 → 건너뛰기 */
+  const skipStep = () => {
+    if (pts.length >= 4) return;
+    setPts((old) => [...old, null]);
+    setModes((old) => [...old, "none"]);
+    setStepMode("corner");
+  };
+  const undo = () => {
+    if (pts.length <= 4) setModes((m) => m.slice(0, pts.length - 1));
+    setPts((p) => p.slice(0, -1));
+    setStepMode("corner");
+    setBallD(null);
+  };
+
   // 겹쳐 그리기 + 돋보기
   useEffect(() => {
     const c = overlayRef.current;
@@ -207,16 +231,17 @@ export default function FreekickPage() {
     const u = size.width / 640;
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.lineWidth = 2 * u;
-    if (pts.length >= 2) {
-      ctx.strokeStyle = "#39FF14";
+    // 골대 변: 양 끝이 같은 선 위에 있을 때만 잇는다 (골라인은 두 아래 모서리를 다 찍었을 때)
+    ctx.strokeStyle = "#39FF14";
+    for (const [pa, pb] of goalSides(pts, modes)) {
       ctx.beginPath();
-      const g = pts.slice(0, Math.min(4, pts.length));
-      g.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-      if (g.length === 4) ctx.closePath();
+      ctx.moveTo(pa[0], pa[1]);
+      ctx.lineTo(pb[0], pb[1]);
       ctx.stroke();
     }
     pts.forEach((p, i) => {
-      ctx.fillStyle = i === 4 ? "#04d9ff" : "#39FF14";
+      if (!p) return;
+      ctx.fillStyle = i === 4 ? "#04d9ff" : modes[i] === "edge" ? "#FFD400" : "#39FF14";
       ctx.beginPath();
       ctx.arc(p[0], p[1], 4 * u, 0, Math.PI * 2);
       ctx.fill();
@@ -224,10 +249,11 @@ export default function FreekickPage() {
       ctx.font = `${10 * u}px sans-serif`;
       ctx.fillText(String(i + 1), p[0] + 5 * u, p[1] - 5 * u);
     });
-    if (pts.length === 5 && ballD) {
+    const bp = pts[4];
+    if (pts.length === 5 && bp && ballD) {
       ctx.strokeStyle = "#04d9ff";
       ctx.beginPath();
-      ctx.arc(pts[4][0], pts[4][1], (ballD * ballScale) / 2, 0, Math.PI * 2);
+      ctx.arc(bp[0], bp[1], (ballD * ballScale) / 2, 0, Math.PI * 2);
       ctx.stroke();
     }
     const L = loupeRef.current;
@@ -252,13 +278,15 @@ export default function FreekickPage() {
         }
       }
     }
-  }, [pts, drag, size, ballD, ballScale, phase]);
+  }, [pts, modes, drag, size, ballD, ballScale, phase]);
 
   const ballM = BALLS.find((b) => b.id === ballId)?.m ?? 0.22;
 
   const run = async () => {
     const v = videoRef.current;
-    if (!v || pts.length < 5 || !ballD) return;
+    const ballPt = pts[4];
+    if (!v || pts.length < 5 || !ballPt || !ballD) return;
+    const gi = goalInput(pts, modes);
     const snap = document.createElement("canvas");
     const fc = frameCanvas.current;
     if (fc) {
@@ -273,9 +301,10 @@ export default function FreekickPage() {
       const src = new VideoFrameSource(v);
       const r = await analyzeRearview(src, {
         tapTime,
-        goal: pts.slice(0, 4),
+        goal: gi.goal,
+        goalLines: gi.lines,
         goalKind,
-        ball: { u: pts[4][0], v: pts[4][1], d: ballD * ballScale },
+        ball: { u: ballPt[0], v: ballPt[1], d: ballD * ballScale },
         ballM,
         heights: [],
         onProgress: (stage, p) => setProgress({ stage, p }),
@@ -340,8 +369,10 @@ export default function FreekickPage() {
     setResult(null);
   };
 
-  const canRun = pts.length === 5 && !!ballD;
+  const goalOk = goalTapsOk(pts.slice(0, 4), modes);
+  const canRun = pts.length === 5 && !!ballD && goalOk;
   const step = Math.min(pts.length, 4);
+  const stepText = pts.length < 4 && stepMode === "edge" ? EDGE_STEPS[pts.length] : STEPS[Math.min(pts.length, 4)];
   const cross = result?.goalCross;
   const crossbar = GOALS[goalKind].h;
 
@@ -381,7 +412,7 @@ export default function FreekickPage() {
             <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm text-gray-300">
               <p className="font-bold text-white mb-2">이렇게 찍으면 잘 잽니다</p>
               <ul className="list-disc pl-5 space-y-1">
-                <li>공 뒤쪽 대각선, <strong>골대 네 모서리가 모두</strong> 보이게</li>
+                <li>공 뒤쪽 대각선, <strong>골대 네 모서리가 모두</strong> 보이게 — 어렵다면 적어도 <strong>기둥 하나(땅~꼭대기)와 크로스바 일부</strong></li>
                 <li>폰은 <strong>삼각대나 고정된 곳</strong>에 — 따라 돌리지 않기</li>
                 <li><strong>기본(1×) 카메라</strong>로, 줌·광각(0.5×) 없이 가로로</li>
                 <li>60fps 가 있으면 켜기. 킥 앞 2초 ~ 공이 골대에 닿을 때까지</li>
@@ -447,15 +478,40 @@ export default function FreekickPage() {
                 {pts.length < 5 ? (
                   <p>
                     <span className="text-gray-400">공이 제자리에 놓인 장면(차기 전)을 고른 뒤, 차례로 찍어 주세요 — </span>
-                    <strong className="text-[var(--color-neon-green)]">
-                      {pts.length + 1}. {STEPS[pts.length]}
+                    <strong className={stepMode === "edge" && pts.length < 4 ? "text-[#FFD400]" : "text-[var(--color-neon-green)]"}>
+                      {pts.length + 1}. {stepText}
                     </strong>
                   </p>
                 ) : (
                   <p className="text-gray-300">찍은 점은 끌어서 옮길 수 있습니다. 파란 원이 공 테두리에 맞는지 확인해 주세요.</p>
                 )}
-                {pts.length > 0 && pts.length < 5 && step > 0 && (
-                  <p className="mt-1 text-xs text-gray-500">모서리는 흰 파이프의 한가운데를 찍습니다. 누른 채 움직이면 확대돼 보입니다.</p>
+                {pts.length < 4 && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStepMode((m) => (m === "edge" ? "corner" : "edge"))}
+                      className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs ${
+                        stepMode === "edge" ? "border-[#FFD400] bg-[#FFD400]/15 text-[#FFD400]" : "border-white/20 text-gray-300"
+                      }`}
+                    >
+                      <Scissors size={14} /> {stepMode === "edge" ? "모서리가 보이면 다시 누르기" : "가려짐·화면 밖 — 보이는 끝 찍기"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={skipStep}
+                      className="flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-xs text-gray-300"
+                    >
+                      <EyeOff size={14} /> 아예 안 보임
+                    </button>
+                  </div>
+                )}
+                {pts.length < 5 && step > 0 && (
+                  <p className="mt-2 text-xs text-gray-500">모서리는 흰 파이프의 한가운데를 찍습니다. 누른 채 움직이면 확대돼 보입니다.</p>
+                )}
+                {pts.length >= 4 && !goalOk && (
+                  <p className="mt-2 text-xs text-yellow-200">
+                    {GOAL_TOO_LITTLE} (되돌리기로 고칠 수 있습니다)
+                  </p>
                 )}
               </div>
               {pts.length === 5 && ballD && (
@@ -507,10 +563,7 @@ export default function FreekickPage() {
               <div className="flex gap-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    setPts((p) => p.slice(0, -1));
-                    setBallD(null);
-                  }}
+                  onClick={undo}
                   disabled={!pts.length}
                   className="flex items-center gap-2 rounded-xl border border-white/20 px-4 py-3 text-sm disabled:opacity-40"
                 >
