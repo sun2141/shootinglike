@@ -27,6 +27,11 @@ def sidecar_update(video, kick, meta, clicks, flag=None):
     if clicks is not None or flag:
         c = d.setdefault("clicks", {}).setdefault(str(kick), {})
         if clicks:
+            # 골대는 네 모서리(goal) 아니면 일부(goal_partial) 하나만 — 새로 찍은 쪽이 이긴다
+            if "goal" in clicks:
+                c.pop("goal_partial", None)
+            if "goal_partial" in clicks:
+                c.pop("goal", None)
             c.update(clicks)
         if flag:
             c[flag] = True

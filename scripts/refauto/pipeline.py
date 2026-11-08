@@ -12,7 +12,7 @@ import scan
 import track as trk
 from video import Reader, probe
 
-VERSION = "refauto-3"   # 2: 가려진 골대 기둥 검출, 실패한 킥에도 coord_w · 3: 가려진 기둥 조각 기준 완화
+VERSION = "refauto-4"   # 2: 가려진 골대 기둥 검출, 실패한 킥에도 coord_w · 3: 가려진 기둥 조각 기준 완화 · 4: 골대 일부만 보여도 보정
 # OpenCV 판(특히 영상 디코더)이 바뀌면 프레임 픽셀이 조금씩 달라져 검출 결과가 바뀐다 → 판이 바뀌면 다시 계산
 VERSION += f"+cv{cv2.__version__}"
 
@@ -77,11 +77,21 @@ def grade(res):
     why = []
     d = res["calib"]
     fitr = res["fit"]
-    if max(d["goal_px"][2:]) > 4 and not res.get("scene_verified"):
+    tops = [x for x in d["goal_px"][2:] if x is not None]      # 골대 일부만 보이면 안 보인 모서리는 None
+    if tops and max(tops) > 4 and not res.get("scene_verified"):
         why.append("골대 위 모서리가 모델과 4px 넘게 어긋남")
     f_ok = d.get("line_far_inliers", 0) >= 40 and d.get("line_rms_m", 9) < 0.3 and d.get("f_stiffness", 0) > 8
     if not f_ok:
         why.append("페널티 박스 선·아크가 부족해 초점거리가 확실하지 않음")
+    if d.get("goal_partial"):
+        n_person0 = sum(1 for h in d.get("heights", []) if h["name"] != "더미")
+        if d.get("goal_line_px", 0) > 3:
+            why.append(f"보이는 기둥·크로스바가 골대 모델과 {d['goal_line_px']:.1f}px 어긋남")
+        if f_ok or n_person0 or res.get("scene_verified"):
+            why.append("골대 일부만 보임 — 보이는 기둥·크로스바와 다른 기준으로 계산")
+        else:
+            # 골대 일부만으로는 거리 축척이 폰 화각 기본값에 기대게 된다 (시험에서 30% 넘게 틀리기도 함) → 사람 확인
+            why.append("골대 일부만 보이고 경기장 선·사람 키 기준도 부족해 거리 축척을 정할 수 없음")
     for h in d.get("heights", []):
         if not 0.92 < h["ratio"] < 1.08:
             why.append(f"{h['name']} 높이가 {h['ratio']:.2f}배로 어긋남")
@@ -99,9 +109,27 @@ def grade(res):
         why.append("사람 키 기준이 없음 — 경기장 선만으로는 초점거리가 5% 안팎 작게 잡히는 경향 (확인 페이지에서 키커를 한 번 찍으면 확정)")
     if not why:
         return "A", why
-    soft = ("초점거리", "사람 키 기준")
+    soft = ("초점거리", "사람 키 기준", "골대 일부만 보임 —")
     only_soft = all(any(s in w for s in soft) for w in why)
     return ("B" if only_soft else "review"), why
+
+
+def manual_partial(c):
+    """관리자 화면에서 찍은 골대 일부 {corners: [BL,BR,TR,TL 중 안 보이면 None], lines: {postL|postR|bar: 점들}}
+    → detect.goal_partial 과 같은 모양. 보이는 기둥 높이(post_px)는 위·아래가 다 찍힌 기둥으로."""
+    corners = [None if p is None else [float(p[0]), float(p[1])] for p in (c.get("corners") or [None] * 4)][:4]
+    corners += [None] * (4 - len(corners))
+    hs = [abs(a[1] - b[1]) for a, b in ((corners[0], corners[3]), (corners[1], corners[2])) if a and b]
+    if hs:
+        post_px = sum(hs) / len(hs)
+    elif corners[2] and corners[3]:
+        post_px = float(np.hypot(corners[2][0] - corners[3][0], corners[2][1] - corners[3][1])) / 3
+    else:
+        return None
+    lines = {k: [[float(x), float(y)] for x, y in v] for k, v in (c.get("lines") or {}).items()
+             if k in ("postL", "postR", "bar") and len(v) >= 2}
+    return {"partial": True, "manual": True, "side": None, "corners": corners, "lines": lines,
+            "post_px": post_px, "bar_to_edge": None}
 
 
 def process(video, out_dir, log=print):
@@ -142,19 +170,36 @@ def process(video, out_dir, log=print):
         s = rd.scale
         mk = manual.get(str(kn + 1), {})
         # 2) 골대
-        g = {"corners": mk["goal"], "bottom_ok": [True, True]} if "goal" in mk else detect.goal(ref)
+        # 사람이 찍은 골대가 이긴다: 네 모서리(goal) → 그대로, 일부(goal_partial) → 자동 검출을 건너뛴다
+        if "goal" in mk:
+            g = {"corners": mk["goal"], "bottom_ok": [True, True]}
+        elif "goal_partial" in mk:
+            g = None
+        else:
+            g = detect.goal(ref)
         gl = g["corners"] if g else None
-        if gl is None:
-            rec.update(status="not_measurable", reasons=["골대를 찾지 못함 (골대가 화면에 온전히 보여야 함)"])
+        # 골대가 잘리거나 가려졌으면: 기둥 하나 + 크로스바 일부(또는 두 기둥 꼭대기)만으로 보정한다
+        # 관리자 화면에서 골대 일부를 손으로 찍었으면(goal_partial) 그것을 쓴다
+        if gl is None and "goal_partial" in mk:
+            gp = manual_partial(mk["goal_partial"])
+        else:
+            gp = detect.goal_partial(ref) if gl is None and "goal" not in mk else None
+        if gl is None and gp is None:
+            rec.update(status="not_measurable", reasons=["골대를 찾지 못함 (기둥 하나와 그 위 크로스바 일부는 보여야 함)"])
             results.append(rec)
             continue
+        if gp:
+            seen = [c for c in gp["corners"] if c is not None]
+            gh_part = gp["post_px"]
+            if gp["corners"][2] and gp["corners"][3]:
+                gh_part = max(gh_part, np.hypot(*np.subtract(gp["corners"][2], gp["corners"][3])) / 3)
         # 1) 멈춘 공
         (fx, fy), (sx, sy) = np.array(g0[0][1:]) * s, np.array(g0[min(3, len(g0) - 1)][1:]) * s
         v = np.array([sx - fx, sy - fy]) / max(1, min(3, len(g0) - 1))
         if "ball" in mk:
             b = (mk["ball"][0], mk["ball"][1], mk["ball"][2], 0)
         else:
-            gh = abs(np.mean([gl[0][1], gl[1][1]]) - np.mean([gl[2][1], gl[3][1]]))
+            gh = abs(np.mean([gl[0][1], gl[1][1]]) - np.mean([gl[2][1], gl[3][1]])) if gl else gh_part
             # 공(22cm)은 골대 높이(2.44m)의 1/11. 카메라에 더 가까이 있으므로 그보다 크게 보이되 5배를 넘지 않는다
             b = detect.rest_ball(ref, after, (fx, fy), v, dmin=max(5, 0.06 * gh), dmax=0.6 * gh)
         if b is None:
@@ -168,20 +213,25 @@ def process(video, out_dir, log=print):
         if meta.get("kicker_cm") and "kicker" in mk:
             foot, head = mk["kicker"]
             heights.append((tuple(foot), tuple(head), meta["kicker_cm"] / 100 + 0.015, 3.0, "키커"))
-        gb = max(gl[0][1], gl[1][1])
+        if gl:
+            gb = max(gl[0][1], gl[1][1])
+        else:   # 골대 아래끝: 보이면 그 높이, 안 보이면 꼭대기에서 기둥 높이만큼 아래
+            bots = [c[1] for c in gp["corners"][:2] if c is not None]
+            gb = max(bots) if bots else max(c[1] for c in seen) + gh_part
         ex = [(d["x"] - d["w"], d["top"] - 5, d["x"] + d["w"], d["bottom"] + 8) for d in ds]
         lines = detect.line_points(ref, gb - 8, ex)
         bm = BALL_M.get(int(meta.get("ball") or 5), 0.22)
-        obs = {"goal": gl, "goal_kind": meta.get("goal") or "adult",
-               "goal_sigma": [5 if g["bottom_ok"][0] else 20, 5 if g["bottom_ok"][1] else 20, 1.5, 1.5],
+        obs = {"goal_kind": meta.get("goal") or "adult",
+               **({"goal": gl, "goal_sigma": [5 if g["bottom_ok"][0] else 20, 5 if g["bottom_ok"][1] else 20, 1.5, 1.5]}
+                  if gl else {"goal_partial": gp}),
                "heights": heights, "ball": (b[0], b[1], b[2], bm), "lines": lines,
                "use_lines": meta.get("pitch", "adult") == "adult"}
         root = out_dir.parent
         has_person = any(h[4] != "더미" for h in heights)
-        known = None if (has_person or "goal" in mk) else scene_lookup(root, ref)
+        known = None if (has_person or "goal" in mk or "goal_partial" in mk) else scene_lookup(root, ref)
         if known:
             cam = calib.Cam.from_dict(known["cam"])
-            diag = calib.diagnose(cam, obs, calib.goal_object(meta.get("goal") or "adult"), np.array(gl, float), heights,
+            diag = calib.diagnose(cam, obs, calib.goal_object(meta.get("goal") or "adult"), np.array(gl, float) if gl else None, heights,
                                   obs["ball"], lines if obs["use_lines"] else None)
             diag["f_stiffness"] = known["calib"].get("f_stiffness", 0)
             diag["reused_scene"] = known["sig"]
@@ -231,10 +281,12 @@ def process(video, out_dir, log=print):
         obs_t = [(t, x, y) for _, t, x, y, _ in pts[:150]]
         fitr = physics.fit_flight(cam, P0, obs_t)
         pts = pts[:fitr['n_used']]
+        if gp:
+            rec["goal_partial"] = gp       # 화면에서 찾은 골대 조각 (goal 은 계산한 네 모서리, 화면 밖일 수 있음)
         rec.update(notes=diag.get("dropped", []), n_frames=int(cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FRAME_COUNT)),
                    ref_frame=int(max(0, i0 - 4)) if moving > 4 else int((pre0 + pre1) // 2))
         rec.update(cam=cam.to_dict(), calib=diag, fit=fitr, track_points=len(pts), camera_motion_px=round(moving, 1),
-                   ball_px=round(b[2], 1), goal=gl, dummies=ds, track=[p[:4] for p in pts])
+                   ball_px=round(b[2], 1), goal=gl or diag.get("goal_est"), dummies=ds, track=[p[:4] for p in pts])
         st, why = grade(rec)
         if mk.get("rejected"):
             st = "rejected"

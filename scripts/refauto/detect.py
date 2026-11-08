@@ -289,6 +289,255 @@ def _goal(img, relaxed):
     return {"corners": [BL.tolist(), BR.tolist(), TR.tolist(), TL.tolist()], "bottom_ok": bottom_ok}
 
 
+# ---------------------------------------------------------------- 골대 일부만 보일 때
+def _grass_mask(img):
+    """경기장 잔디 = 화면 아래쪽에 닿는 큰 잔디 덩어리 (가는 흰 선은 건너 잇고, 나무·산의 초록은 뺀다)."""
+    H, W = img.shape[:2]
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    g0 = ((hsv[:, :, 0] > 30) & (hsv[:, :, 0] < 95) & (hsv[:, :, 1] > 35)).astype(np.uint8)
+    nG, labG, stG, _ = cv2.connectedComponentsWithStats(
+        cv2.morphologyEx(g0, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(9, H // 40)))))
+    bottom = set(np.unique(labG[int(0.85 * H):])) - {0}
+    keep = [k for k in bottom if stG[k, 4] > 0.05 * H * W]
+    return np.isin(labG, keep) & (g0 > 0)
+
+
+def _post_fit(wm, p):
+    """세로 기둥 조각 → 기둥 중심선 x = a·y + b (줄마다 흰 구간의 가운데를 모아 직선 맞춤)."""
+    x, y, w, h = [int(v) for v in p]
+    ys = np.arange(y + 2, y + h - 1)
+    xs = []
+    for yy in ys:
+        row = np.where(wm[yy, max(0, x - 3):x + w + 3])[0]
+        xs.append(row.mean() + max(0, x - 3) if 0 < len(row) <= w + 4 else np.nan)
+    xs = np.array(xs, float)
+    ok = ~np.isnan(xs)
+    if ok.sum() < 5:
+        return None
+    return np.polyfit(ys[ok], xs[ok], 1)
+
+
+def _post_thick(wm, p):
+    """기둥 두께 px: 줄마다 기둥 근처 흰 구간 길이의 중앙값 (연결 성분 폭은 그물·배경이 붙어 부풀 수 있다)."""
+    x, y, w, h = [int(v) for v in p]
+    lens = [len(r) for yy in range(y + 2, y + h - 1)
+            for r in [np.where(wm[yy, max(0, x - 3):x + w + 3])[0]] if 0 < len(r) <= w + 4]
+    return float(np.median(lens)) if lens else float(w)
+
+
+def _longest_run(flags):
+    best = run = 0
+    for f in flags:
+        run = run + 1 if f else 0
+        best = max(best, run)
+    return best
+
+
+def _trace_bar(wm, x0, dirn, th, ylim):
+    """기둥 꼭대기에서 옆으로 크로스바를 따라간다. 열마다 예상 높이 근처의 얇은 흰 구간 중심을 모은다.
+    반환: (점들 Nx2, 화면 끝까지 갔는지, 크로스바 두께 중앙값 px)."""
+    H, W = wm.shape
+    pts, runs_len, miss, y_pred, slope = [], [], 0, None, 0.0
+    gap = max(8, int(0.015 * W))
+    thick = 3 * th + 6
+    x = int(round(x0))
+    while 0 <= x < W:
+        if y_pred is None:
+            lo, hi = ylim
+        else:
+            lo, hi = y_pred - 4 - 0.3 * miss, y_pred + 5 + 0.3 * miss
+        lo, hi = int(max(0, lo)), int(min(H, hi))
+        col = np.where(wm[lo:hi, x])[0]
+        hit = None
+        if len(col):
+            runs = [r for r in np.split(col, np.where(np.diff(col) > 1)[0] + 1) if len(r) <= thick]
+            if runs:
+                ref = y_pred if y_pred is not None else 0.5 * (ylim[0] + ylim[1])
+                run = min(runs, key=lambda r: abs(r.mean() + lo - ref))
+                hit = run.mean() + lo
+        if hit is not None:
+            pts.append((x, hit))
+            runs_len.append(len(run))
+            miss = 0
+            if len(pts) >= 6:
+                P = np.array(pts[-40:])
+                if np.ptp(P[:, 0]) > 3:
+                    slope, icpt = np.polyfit(P[:, 0], P[:, 1], 1)
+                    y_pred = slope * (x + dirn) + icpt
+                else:
+                    y_pred = hit
+            else:
+                y_pred = hit
+        else:
+            miss += 1
+            if miss > gap or (not pts and abs(x - x0) > gap):
+                break
+            if y_pred is not None:
+                y_pred += slope * dirn
+        x += dirn
+    P = np.array(pts, float) if pts else np.zeros((0, 2))
+    # 크로스바는 곧다: 앞부분 직선에서 벗어나기 시작하면(뒤 지붕선·울타리로 옮겨 탐) 거기서 자른다
+    k = min(len(P), 30)
+    while k < len(P):
+        c = np.polyfit(P[:k, 0], P[:k, 1], 1)
+        nxt = P[k:k + 20]
+        bad = np.where(np.abs(nxt[:, 1] - np.polyval(c, nxt[:, 0])) > 3 + 0.5 * th)[0]
+        if len(bad):
+            k += int(bad[0])
+            break
+        k += len(nxt)
+    P, runs_len = P[:k], runs_len[:k]
+    edge = len(P) > 0 and (P[-1, 0] <= gap + 2 or P[-1, 0] >= W - gap - 3)
+    return P, bool(edge), (float(np.median(runs_len)) if runs_len else 0.0)
+
+
+def goal_partial(img):
+    """골대가 화면에 다 안 들어오거나 일부가 가려졌을 때: 기둥 + 그 꼭대기에서 이어지는 크로스바를 찾는다.
+    반환 dict(partial=True, corners=[BL,BR,TR,TL] (모르면 None), lines={'postL'|'postR'|'bar': [[u,v],...]},
+    post_px=보이는 기둥 높이, side='L'|'R' (찾은 기둥), bar_to_edge) 또는 None.
+    받는 조건: 모서리 2개 이상 — 한 기둥의 위·아래(골대 높이), 또는 두 기둥의 꼭대기(골대 너비).
+    울타리·건물·그물과 구별: 기둥은 크로스바 위로 이어지지 않고, 크로스바는 기둥 바깥쪽으로 같은 굵기로 이어지지 않으며,
+    크로스바는 그물 줄보다 굵고, 아래끝을 쓰는 기둥은 잔디에 닿아 있고 길이가 두께의 8배를 넘는다."""
+    H, W = img.shape[:2]
+    wm = _white(img)
+    th = max(3, int(round(W / 640)))
+    vert = cv2.morphologyEx(wm, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (th, max(12, H // 60))))
+    nv, _, sv, _ = cv2.connectedComponentsWithStats(vert)
+    raw = sorted([list(sv[k][:4]) for k in range(1, nv) if sv[k, 2] < W / 40], key=lambda p: p[1])
+    merged = []                                       # 더미·사람에 가려 위아래로 끊긴 기둥 조각을 잇는다
+    for p in raw:
+        for m in merged:
+            if abs((m[0] + m[2] / 2) - (p[0] + p[2] / 2)) < 5 and 0 <= p[1] - (m[1] + m[3]) < 60:
+                x0 = min(m[0], p[0]); x1 = max(m[0] + m[2], p[0] + p[2])
+                m[0], m[2], m[3] = x0, x1 - x0, p[1] + p[3] - m[1]
+                break
+        else:
+            merged.append(list(p))
+    posts = [p for p in merged if p[3] > H / 40 and p[2] < max(p[3] / 5, th + 3)
+             and 0.02 * W < p[0] and p[0] + p[2] < 0.98 * W and p[1] > 0.03 * H]
+    if not posts:
+        return None
+    grass = _grass_mask(img)
+
+    def grass_below(p):
+        x, y, w, h = p
+        cx, b = x + w / 2, y + h
+        win = grass[int(b + 2):int(b + 2 + max(6, 0.15 * h)), int(max(0, cx - 2 * w - 3)):int(cx + 2 * w + 4)]
+        return float(win.mean()) if win.size else 0.0
+
+    def grass_gap(x, y):
+        """(x, y) 에서 아래로 내려가 경기장 잔디가 처음 나오기까지의 거리 px (없으면 H)."""
+        col = grass[int(max(0, y)):, int(max(0, x - 2)):int(x + 3)].any(1)
+        hit = np.where(col)[0]
+        return float(hit[0]) if len(hit) else float(H)
+
+    def run_above(p):
+        """기둥 꼭대기 바로 위로 끊김 없이 이어지는 흰 세로선 길이 (울타리 기둥이면 길다)."""
+        cx = int(p[0] + p[2] / 2)
+        col = wm[:max(0, int(p[1] - 2)), max(0, cx - 1):cx + 2].any(1)[::-1]
+        stop = np.where(~col)[0]
+        return int(stop[0]) if len(stop) else len(col)
+
+    def outside_cover(x_from, x_to, cb, thick):
+        """크로스바 직선을 기둥 바깥쪽으로 늘린 자리에 크로스바만큼 굵은 흰 선이 끊김 없이 이어지는 비율 (울타리 가로대면 높다).
+        뒤 현수막 글씨·테두리처럼 가늘거나 띄엄띄엄한 흰색은 세지 않는다."""
+        xs = np.arange(int(max(0, min(x_from, x_to))), int(min(W, max(x_from, x_to))))
+        if len(xs) < 4:
+            return 0.0
+        ys = np.round(np.polyval(cb, xs)).astype(int)
+        need = max(2, int(0.6 * thick))
+        hit = [_longest_run(wm[max(0, y - 3 - need):y + 4 + need, x]) >= need for x, y in zip(xs, ys)]
+        return _longest_run(hit) / len(hit)
+
+    def line_pts(c, y0, y1):
+        return [[float(np.polyval(c, y)), float(y)] for y in np.linspace(y0, y1, 6)]
+
+    best = None
+    for p in posts:
+        ph = p[3]
+        if run_above(p) > 0.3 * ph:
+            continue                                  # 울타리 기둥: 위로 계속 이어진다
+        cl = _post_fit(wm, p)
+        if cl is None:
+            continue
+        pt = _post_thick(wm, p)
+        top_x = float(np.polyval(cl, p[1]))
+        for dirn in (1, -1):
+            P, edge, bthick = _trace_bar(wm, top_x + dirn * (p[2] / 2 + 2), dirn, th, (p[1] - 4, p[1] + 3 * th + 8))
+            blen = np.ptp(P[:, 0]) if len(P) > 1 else 0
+            if blen < max(15, 0.5 * ph) or bthick < max(2.0, 0.3 * pt):
+                continue                              # 짧거나 그물 줄처럼 가는 선은 크로스바가 아니다
+            cb = np.polyfit(P[:, 0], P[:, 1], 1)
+            if abs(cb[0]) > 0.5 or np.std(P[:, 1] - np.polyval(cb, P[:, 0])) > 1.5 + th:
+                continue
+            outer = top_x - dirn * (p[2] / 2 + 4)
+            if outside_cover(outer, outer - dirn * max(20, 0.4 * ph), cb, bthick) > 0.7:
+                continue                              # 기둥 바깥쪽으로도 이어지는 가로대 = 울타리·광고판
+            side = "L" if dirn == 1 else "R"         # 크로스바가 오른쪽으로 뻗으면 왼쪽 기둥
+            a_, b_ = cl
+            c_, d_ = cb
+            yt = (c_ * b_ + d_) / (1 - c_ * a_)
+            top = [a_ * yt + b_, yt]
+            corners = [None, None, None, None]        # BL BR TR TL
+            ti, bi = (3, 0) if side == "L" else (2, 1)
+            corners[ti] = top
+            bottom_y = p[1] + p[3]
+            if bottom_y < H - 3 and grass_below(p) > 0.6 and ph > H / 18:
+                corners[bi] = [float(np.polyval(cl, bottom_y)), float(bottom_y)]
+            lines = {("postL" if side == "L" else "postR"): line_pts(cl, p[1] + 0.1 * ph, bottom_y - 2)}
+            # 크로스바 위에 꼭대기가 놓인 다른 기둥(아래는 가려졌을 수 있음) — 크로스바 끝 쪽에 가장 가까운 것
+            far = None
+            xe = P[-1, 0]
+            for q in sorted(posts, key=lambda q: abs(q[0] + q[2] / 2 - xe)):
+                if q is p:
+                    continue
+                qx = q[0] + q[2] / 2
+                inside = (qx - top_x) * dirn > 0.3 * blen and (xe - qx) * dirn > -(q[2] + 8)
+                if not inside or abs(q[1] - np.polyval(cb, qx)) > max(6, 0.08 * q[3]) or run_above(q) > 0.3 * q[3]:
+                    continue
+                cq = _post_fit(wm, q)
+                if cq is not None:
+                    far = (q, cq)
+                    break
+            if far and (xe - (far[0][0] + far[0][2] / 2)) * dirn > max(far[0][2] + 8, 0.25 * abs(far[0][0] - top_x)):
+                continue                              # 크로스바는 반대쪽 기둥에서 끝난다 (그 너머로 이어지면 뒤 현수막 테두리 등)
+            fti = fbi = None
+            if far:
+                q, cq = far
+                a2, b2 = cq
+                y2 = (c_ * b2 + d_) / (1 - c_ * a2)
+                fti, fbi = (2, 1) if side == "L" else (3, 0)
+                corners[fti] = [a2 * y2 + b2, y2]
+                qb = q[1] + q[3]
+                lines["postR" if side == "L" else "postL"] = line_pts(cq, q[1] + 0.1 * q[3], qb - 2)
+                if qb < H - 3 and grass_below(q) > 0.6 and q[3] > H / 18:
+                    corners[fbi] = [float(np.polyval(cq, qb)), float(qb)]
+                span = abs(corners[fti][0] - top[0])
+                if span < 15 * max(bthick, 1.0):
+                    continue                          # 글씨·창틀처럼 굵고 짧은 '골대'
+                if corners[bi] is None and corners[fbi] is None:
+                    # 두 기둥 꼭대기만 보임(아래는 더미에 가림): 잔디가 골대 높이쯤 아래에서 시작하고, 보이는 기둥이 골대 비율보다 길지 않아야
+                    gap_ = min(grass_gap(top[0], p[1] + ph), grass_gap(corners[fti][0], qb))
+                    gg = gap_ + min(ph, q[3])
+                    if (gap_ < H and not 0.15 * span < gg < 1.2 * span) or max(ph, q[3]) > 0.7 * span:
+                        continue                      # (밤 영상처럼 잔디가 안 잡히면 거리 확인은 건너뛴다)
+            elif not edge and blen < 1.2 * ph:
+                continue                              # 화면 안에서 끝나는 짧은 가로선(창틀 등)은 크로스바로 보지 않는다
+            if corners[bi] is not None and ph < 8 * pt:
+                continue                              # 골대 파이프는 길이에 비해 가늘다 (2.44 m · 지름 12 cm)
+            n_known = sum(c is not None for c in corners)
+            if n_known < 2:
+                continue
+            idx = np.linspace(0, len(P) - 1, min(10, len(P))).astype(int)
+            lines["bar"] = P[idx].tolist()
+            score = 1000 * n_known + blen + ph
+            if best is None or score > best[0]:
+                best = (score, {"partial": True, "side": side,
+                                "corners": [None if c is None else [float(c[0]), float(c[1])] for c in corners],
+                                "lines": lines, "post_px": float(ph), "bar_to_edge": edge})
+    return best[1] if best else None
+
+
 # ---------------------------------------------------------------- 더미
 def dummies(img, goal_c=None):
     """노란 더미: 노란 몸통 위끝 ~ 어두운 받침 아래끝 (받침 포함 높이를 쓰기 위해)."""
