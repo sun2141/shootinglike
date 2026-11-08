@@ -78,8 +78,32 @@ export function ShotDiagram({ kind, className = "" }: { kind: ShotKind; classNam
   );
 }
 
-/** 구도 그림 + 요령 네 가지 */
-export function ShootingGuide({ kind, compact = false }: { kind: ShotKind; compact?: boolean }) {
+/**
+ * 구도 그림 + 요령 네 가지.
+ * fit: 스크롤 없는 화면용 — 그림이 남는 높이를 채우고(작아질 수 있음), 요령은 2×2 로 촘촘하게.
+ */
+export function ShootingGuide({ kind, compact = false, fit = false }: { kind: ShotKind; compact?: boolean; fit?: boolean }) {
+  if (fit)
+    return (
+      <div className="flex h-full min-h-0 flex-col gap-2">
+        {!compact && (
+          <div className="flex min-h-[72px] flex-1 items-center justify-center">
+            <ShotDiagram kind={kind} className="h-full max-h-[200px] w-full" />
+          </div>
+        )}
+        <ul className="grid shrink-0 grid-cols-2 gap-1.5">
+          {SHOT_TIPS[kind].map((t, i) => (
+            <li key={t.title} className="flex gap-2 rounded-xl border border-white/10 bg-black/20 px-2.5 py-2">
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-bold text-white">{i + 1}</span>
+              <span className="min-w-0">
+                <span className="block text-[13px] font-bold leading-tight text-white">{t.title}</span>
+                <span className="mt-0.5 block break-keep text-[11px] leading-snug text-gray-400">{t.text}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
   return (
     <div className="flex flex-col gap-3">
       {!compact && <ShotDiagram kind={kind} className="w-full max-w-[320px] mx-auto" />}

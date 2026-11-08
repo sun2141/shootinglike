@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* 한손 조작: <html data-hand="left|right"> (app/layout.tsx 의 첫 스크립트가 그리기 전에 넣는다).
+   기본은 오른엄지 — 왼엄지일 때만 lefty: 로 뒤집는다. */
+@custom-variant lefty (&:where([data-hand="left"], [data-hand="left"] *));
+
 @theme {
   --color-neon-green: #39FF14;
   --color-neon-blue: #04d9ff;
@@ -34,6 +38,8 @@
       radial-gradient(at 50% 0%, hsla(225,39%,30%,0.1) 0, transparent 50%), 
       radial-gradient(at 100% 0%, hsla(339,49%,30%,0.1) 0, transparent 50%);
     min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: clip; /* 대각선 전환 중 화면이 옆으로 삐져나와도 가로 스크롤이 생기지 않게 */
   }
 }
 
@@ -50,4 +56,45 @@
   .glass-card {
     @apply bg-black/40 backdrop-blur-md border border-white/10 rounded-2xl;
   }
+}
+
+/* ── 대각선 전환: 엄지 구석에서 반대편 위(골대 쪽)로 공처럼 들어온다 ── */
+@keyframes diag-in-right {
+  from { opacity: 0; transform: translate(14%, 18%) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes diag-in-left {
+  from { opacity: 0; transform: translate(-14%, 18%) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+/* 화면 전환 때 공 하나가 엄지 쪽 아래에서 반대편 위로 휘어 날아가며 작아진다 (멀어지는 원근) */
+@keyframes diag-ball-right {
+  0% { opacity: 0; transform: translate(82vw, 84dvh) scale(1.5); }
+  12% { opacity: 1; }
+  55% { transform: translate(52vw, 34dvh) scale(0.9); }
+  100% { opacity: 0; transform: translate(10vw, 5dvh) scale(0.35); }
+}
+@keyframes diag-ball-left {
+  0% { opacity: 0; transform: translate(10vw, 84dvh) scale(1.5); }
+  12% { opacity: 1; }
+  55% { transform: translate(40vw, 34dvh) scale(0.9); }
+  100% { opacity: 0; transform: translate(82vw, 5dvh) scale(0.35); }
+}
+@layer utilities {
+  .diag-in { animation: diag-in-right 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  [data-hand="left"] .diag-in { animation-name: diag-in-left; }
+  .diag-ball {
+    position: fixed; left: 0; top: 0; z-index: 60; width: 22px; height: 22px; border-radius: 9999px;
+    background: radial-gradient(circle at 35% 35%, #fff 0 45%, #cfcfcf 70%, #8a8a8a 100%);
+    box-shadow: 0 0 14px rgba(57, 255, 20, 0.55);
+    pointer-events: none; opacity: 0;
+    animation: diag-ball-right 0.55s cubic-bezier(0.3, 0.6, 0.3, 1) forwards;
+  }
+  [data-hand="left"] .diag-ball { animation-name: diag-ball-left; }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .diag-in { animation: none; }
+  .diag-ball { display: none; }
 }

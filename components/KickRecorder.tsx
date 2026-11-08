@@ -8,7 +8,9 @@
  * 길이를 짧게 끊는 게 정확도를 올리는 가장 확실한 방법이다.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Circle, Loader2, RefreshCw, Square, Video } from "lucide-react";
+import { Circle, Loader2, Square, Video } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { ThumbScreen, btnLight, btnSecondary, DockRow } from "@/components/thumb/ThumbScreen";
 
 const MAX_SECONDS = 4;
 const MIN_FPS = 50;
@@ -138,22 +140,69 @@ export function KickRecorder({ onRecorded, onCancel }: Props) {
     }, 100);
   }, [onRecorded, stopRecording, stopStream]);
 
+  const cancel = () => {
+    stopStream();
+    onCancel();
+  };
+
   if (status === "error") {
     return (
-      <div className="w-full rounded-2xl border border-yellow-300/30 bg-yellow-300/10 p-6 text-sm text-yellow-100">
-        <p>{error}</p>
-        <button onClick={onCancel} className="mt-4 rounded-full border border-white/20 px-5 py-2 font-bold text-white hover:bg-white/10">
-          돌아가기
-        </button>
-      </div>
+      <ThumbScreen
+        back={{ label: "돌아가기", onClick: onCancel }}
+        top={<h1 className="text-2xl font-bold">킥 촬영</h1>}
+        dock={
+          <button onClick={onCancel} className={btnSecondary}>
+            돌아가기
+          </button>
+        }
+      >
+        <div className="my-auto rounded-2xl border border-yellow-300/30 bg-yellow-300/10 p-5 text-sm text-yellow-100">{error}</div>
+      </ThumbScreen>
     );
   }
 
   const lowFps = fps !== null && fps < MIN_FPS;
 
+  // 스크롤 없는 한 화면: 위 = 찍기 전 확인, 가운데 = 카메라, 엄지 구석 = 촬영 버튼
   return (
-    <div className="w-full flex flex-col gap-4">
-      <div className="relative w-full overflow-hidden rounded-2xl bg-black aspect-video">
+    <ThumbScreen
+      back={{ label: "취소", onClick: cancel }}
+      top={
+        <>
+          <h1 className="text-2xl font-bold">킥 촬영</h1>
+          <p className="mt-1 break-keep text-xs leading-relaxed text-gray-400">
+            공이 날아가는 방향과 <strong className="text-gray-200">직각(옆)</strong>에서 폰을 세워 두고 · 공이 동전만 하게 ·
+            누르고 바로 차면 {MAX_SECONDS}초에 자동으로 멈춰요
+          </p>
+        </>
+      }
+      dock={
+        <>
+          {lowFps && (
+            <p className="break-keep rounded-xl bg-yellow-400/10 px-3 py-2 text-[11px] leading-snug text-yellow-200">
+              이 기기는 {fps}fps 로만 찍혀요. 빠른 슛은 측정이 안 될 수 있어요 — 기본 카메라 앱에서 60fps(슬로모션)로 찍어 앨범에서 고르는 편이 정확해요.
+            </p>
+          )}
+          <DockRow>
+            <button onClick={cancel} className={btnSecondary}>
+              취소
+            </button>
+            {status === "recording" ? (
+              <button onClick={stopRecording} className={cn(btnLight, "bg-red-500 text-white")}>
+                <Square size={18} />
+                지금 멈추기
+              </button>
+            ) : (
+              <button onClick={startRecording} disabled={status !== "ready"} className={btnLight}>
+                {status === "ready" ? <Circle size={18} /> : <Video size={18} />}
+                촬영 시작
+              </button>
+            )}
+          </DockRow>
+        </>
+      }
+    >
+      <div className="relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl bg-black">
         <video ref={videoRef} playsInline muted className="h-full w-full object-cover" />
 
         {/* 구도 가이드 — 공은 아래 선 위에, 킥 방향은 화면을 가로지르게 */}
@@ -183,51 +232,6 @@ export function KickRecorder({ onRecorded, onCancel }: Props) {
           </div>
         )}
       </div>
-
-      {lowFps && (
-        <p className="text-xs text-yellow-200">
-          이 기기가 {fps}fps 로만 촬영합니다. 30fps 영상은 빠른 슛의 궤적이 남지 않아 측정이 안 될 수 있습니다.
-          기본 카메라 앱에서 60fps(또는 슬로모션)로 찍어 &apos;앨범에서 선택&apos; 하는 편이 정확합니다.
-        </p>
-      )}
-
-      <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-black/20 p-4 text-xs text-gray-400">
-        <span className="font-bold text-white text-sm">찍기 전 확인</span>
-        <span>· 공이 날아가는 방향과 <strong className="text-gray-200">직각(옆)</strong>에 서서, 폰을 세워두고 찍어주세요</span>
-        <span>· 공이 화면에서 동전만 하게 보이도록 거리를 맞춰주세요 (너무 멀면 못 잽니다)</span>
-        <span>· 버튼을 누르고 바로 차면 됩니다. {MAX_SECONDS}초에서 자동으로 멈춥니다</span>
-      </div>
-
-      <div className="flex gap-3">
-        <button
-          onClick={() => {
-            stopStream();
-            onCancel();
-          }}
-          className="flex items-center justify-center gap-2 rounded-full border border-white/20 px-5 py-3 font-bold hover:bg-white/10"
-        >
-          <RefreshCw size={18} />
-          취소
-        </button>
-        {status === "recording" ? (
-          <button
-            onClick={stopRecording}
-            className="flex flex-1 items-center justify-center gap-2 rounded-full bg-red-500 px-6 py-3 font-bold text-white hover:bg-red-400"
-          >
-            <Square size={18} />
-            지금 멈추기
-          </button>
-        ) : (
-          <button
-            onClick={startRecording}
-            disabled={status !== "ready"}
-            className="flex flex-1 items-center justify-center gap-2 rounded-full bg-white px-6 py-3 font-bold text-black transition-transform hover:scale-105 disabled:opacity-50"
-          >
-            {status === "ready" ? <Circle size={18} /> : <Video size={18} />}
-            촬영 시작
-          </button>
-        )}
-      </div>
-    </div>
+    </ThumbScreen>
   );
 }

@@ -4,12 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
-  ArrowLeft,
   Camera,
+  ChevronRight,
   ImageIcon,
   Loader2,
   Play,
   RefreshCw,
+  Settings2,
   Share2,
 } from "lucide-react";
 import Link from "next/link";
@@ -30,6 +31,10 @@ import { mergeMeasurement, measurementNotes, speedOnlyResult } from "@/lib/analy
 import { ShareCard } from "@/components/ShareCard";
 import { KickRecorder } from "@/components/KickRecorder";
 import { ShootingGuide } from "@/components/ShootingGuide";
+import { ThumbScreen, DockRow, btnLight, btnPrimary, btnSecondary } from "@/components/thumb/ThumbScreen";
+import { DeckCard, SwipeDeck } from "@/components/thumb/SwipeDeck";
+import { chunk } from "@/lib/chunk";
+import { FitBox } from "@/components/thumb/FitBox";
 import html2canvas from "html2canvas";
 
 const MAX_CLIENT_VIDEO_SIZE_BYTES = 100 * 1024 * 1024;
@@ -533,60 +538,279 @@ export default function AnalyzePage() {
   };
 
   // 자세 분석 모델 상태 — 구속 측정은 모델 없이도 되므로, 사용자에게는 준비 중일 때만 짧게 알린다
+  /** 첫 화면 가운데를 촬영 요령 대신 추가 설정(키·공 규격)으로 바꿔 보기 */
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const modelStatusText = isModelLoading ? "준비 중…" : modelError ? "자세 분석 없이 측정" : "";
   const uncertainty = analysisResult?.speedUncertainty ?? null;
 
-  return (
-    <div className="min-h-screen flex flex-col px-4 py-6 sm:p-8 relative">
-      <header className="w-full max-w-4xl mx-auto flex flex-col gap-4 mb-12 sm:flex-row sm:items-center sm:justify-between">
-        <Link href="/start" className="text-gray-400 hover:text-white flex items-center gap-2 transition-colors">
-          <ArrowLeft size={20} />
-          <span>측정 고르기</span>
-        </Link>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="text-sm text-[var(--color-neon-green)] flex items-center justify-center gap-2">
-            {isModelLoading && <Loader2 size={14} className="animate-spin" />}
-            {modelError && <AlertTriangle size={14} className="text-yellow-300" />}
-            {modelStatusText}
-          </div>
-        </div>
-      </header>
+  const shareCardHost = (
+    <div className="absolute -left-[9999px] -top-[9999px]">
+      {analysisResult && (
+        <ShareCard
+          ref={shareCardRef}
+          speed={analysisResult.estimatedSpeedKmh}
+          formScore={analysisResult.formResult.score}
+          kickType={analysisResult.kickType}
+        />
+      )}
+    </div>
+  );
 
-      <main className="flex-1 w-full max-w-4xl mx-auto flex flex-col items-center">
-        {isRecording ? (
-          <div className="w-full max-w-2xl mt-6 flex flex-col gap-4">
-            <h2 className="text-xl font-bold">킥 촬영</h2>
-            <KickRecorder
-              onRecorded={(file) => {
-                setIsRecording(false);
-                acceptVideoFile(file);
-              }}
-              onCancel={() => setIsRecording(false)}
-            />
-          </div>
-        ) : !videoUrl ? (
-          <div className="w-full max-w-2xl mt-12 flex flex-col gap-6">
-            <div className="bg-white/5 backdrop-blur-sm border border-white/20 rounded-3xl p-8 flex flex-col items-center">
-              <h2 className="text-2xl font-bold mb-2">구속 측정 · 옆에서 찍은 영상</h2>
-              <p className="text-gray-400 text-sm max-w-sm text-center mb-4 break-keep">
-                아래처럼 찍은 영상을 골라 주세요. 조건이 맞지 않으면 속도 대신 이유를 알려드립니다.
-              </p>
-              <div className="w-full max-w-md mb-6">
-                <ShootingGuide kind="side" />
+  // 촬영 모드는 카메라 화면 전체를 쓴다 (KickRecorder 가 자체 한손 화면)
+  if (isRecording)
+    return (
+      <KickRecorder
+        onRecorded={(file) => {
+          setIsRecording(false);
+          acceptVideoFile(file);
+        }}
+        onCancel={() => setIsRecording(false)}
+      />
+    );
+
+  const failed = analysisResult?.confidence === "failed";
+  const ballLabel = BALL_SPECS.find((b) => b.id === ballSizeId)?.label ?? "공 규격";
+  const modelLine = modelStatusText ? (
+    <p className="mt-1 flex items-center gap-1.5 text-xs text-[var(--color-neon-green)] lefty:flex-row-reverse">
+      {isModelLoading && <Loader2 size={13} className="animate-spin" />}
+      {modelError && <AlertTriangle size={13} className="text-yellow-300" />}
+      {modelStatusText}
+    </p>
+  ) : null;
+
+  /* ── 결과 카드 (좌우로 넘김) ── */
+  const resultCards: { label: string; node: React.ReactNode }[] = [];
+  if (analysisResult) {
+    resultCards.push({
+      label: "구속",
+      node: (
+        <DeckCard className="items-center justify-center border-t-4 border-t-[var(--color-neon-green)] text-center">
+          <div className="text-sm text-gray-400">구속</div>
+          {failed ? (
+            <>
+              <div className="mt-1 text-3xl font-black text-yellow-300">판정 보류</div>
+              <div className="mt-2 break-keep text-xs text-gray-300">스케일을 검증하지 못해 속도를 기록하지 않았어요. 옆으로 넘겨 이유를 보세요.</div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-2">
+                <span className="text-6xl font-black leading-none">{analysisResult.estimatedSpeedKmh}</span>
+                <span className="font-mono text-sm font-bold text-[var(--color-neon-green)]">km/h</span>
               </div>
-              {/* 꼭 필요하지 않은 입력은 접어 둔다: 공 규격(기본 5호)·키(자세 분석용) */}
-              <details className="group w-full max-w-md mb-6 rounded-xl border border-white/10 bg-black/20">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm">
-                  <span className="font-bold text-white">추가 설정 (선택)</span>
-                  <span className="text-xs text-gray-400">
-                    {BALL_SPECS.find((b) => b.id === ballSizeId)?.label ?? "공 규격"} · 키 {playerHeightCm || "-"}cm
-                    <span className="ml-1 inline-block transition-transform group-open:rotate-180">▾</span>
-                  </span>
-                </summary>
-              <div className="flex flex-col gap-2 px-3 pb-3">
+              {uncertainty && (
+                <div className="mt-2 text-xs text-gray-300">
+                  실제는 {uncertainty.lowKmh}~{uncertainty.highKmh} km/h 사이 · 믿을 만한 정도 {GRADE_LABEL[uncertainty.grade]}
+                </div>
+              )}
+              <div className="mt-1 text-xs text-gray-500">
+                {measurement?.gravityCheck ? "중력 검산 통과" : `공 위치 ${analysisResult.trajectoryPoints}곳으로 계산`}
+              </div>
+            </>
+          )}
+          {analysisResult.referenceDistance && analysisResult.estimatedDistanceMeters !== undefined && (
+            <div className="mt-1 text-xs text-[var(--color-neon-blue)]">날아간 거리 {analysisResult.estimatedDistanceMeters.toFixed(1)} m</div>
+          )}
+          {uncertainty?.grade === "low" && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-yellow-300/30 bg-yellow-300/10 px-3 py-2 text-left text-xs text-yellow-100">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+              <span className="break-keep">촬영 조건이 좋지 않아 참고용이에요. 다음 카드의 안내대로 다시 찍으면 정확해져요.</span>
+            </div>
+          )}
+        </DeckCard>
+      ),
+    });
+    if (measurement)
+      resultCards.push({
+        label: "검증",
+        node: (
+          <DeckCard className={`justify-center border-t-4 ${measurement.verified ? "border-t-[var(--color-neon-blue)]/60" : "border-t-yellow-400/70"}`}>
+            <h3 className="mb-3 flex items-center gap-2 text-base font-bold">
+              <Activity size={18} className={measurement.verified ? "text-[var(--color-neon-blue)]" : "text-yellow-400"} />
+              {measurement.verified ? "측정 검증 통과" : "속도 판정 보류 — 이유"}
+            </h3>
+            {measurement.verified ? (
+              <>
+                <div className="grid grid-cols-2 gap-3 text-center">
+                  {[
+                    ["발사각", measurement.launchAngleDeg !== null ? `${measurement.launchAngleDeg.toFixed(0)}°` : "—"],
+                    ["체공시간", measurement.flightTimeS !== null ? `${measurement.flightTimeS.toFixed(2)}초` : "—"],
+                    ["비행거리", measurement.straightDistanceM !== null ? `${measurement.straightDistanceM.toFixed(1)}m` : "—"],
+                    ["잰 중력 (9.8 정상)", measurement.gravityCheck ? measurement.gravityCheck.measuredVerticalAccel.toFixed(1) : "—"],
+                  ].map(([k, v]) => (
+                    <div key={k} className="rounded-xl bg-black/30 py-2">
+                      <div className="text-[11px] text-gray-500">{k}</div>
+                      <div className="text-xl font-bold">{v}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-3 break-keep text-xs leading-snug text-gray-400">
+                  날아가는 공은 중력대로(9.8 m/s²) 떨어져요. 영상에서 잰 값이 여기에 맞아야 거리 계산이 맞은 것이라, 통과한 기록만 저장·공유돼요.
+                </p>
+              </>
+            ) : (
+              <>
+                <ul className="space-y-1.5">
+                  {measurementNotes(measurement)
+                    .slice(0, 4)
+                    .map((note, index) => (
+                      <li key={index} className="flex items-start gap-2 text-[13px] leading-snug text-yellow-100/90">
+                        <span className="text-yellow-400">!</span>
+                        <span className="break-keep">{note}</span>
+                      </li>
+                    ))}
+                </ul>
+                <p className="mt-3 text-[11px] text-gray-400">잘 나오는 조건: 옆에서 직각 · 60fps · 공이 너무 작지 않게 · 폰 고정 · 킥 앞뒤 2~3초</p>
+              </>
+            )}
+          </DeckCard>
+        ),
+      });
+    resultCards.push({
+      label: "자세",
+      node: (
+        <DeckCard className="relative justify-center gap-4 border-t-4 border-t-[var(--color-neon-blue)] text-center">
+          <div>
+            <div className="text-sm text-gray-400">자세 점수</div>
+            <div className="text-5xl font-black leading-tight">{analysisResult.formResult.score}</div>
+            <div className="font-mono text-sm font-bold text-[var(--color-neon-blue)]">/ 100점</div>
+            <div className="mt-1 text-xs text-gray-500">차는 자세를 본 점수예요</div>
+          </div>
+          <div className="mx-auto w-full max-w-[16rem] rounded-xl bg-black/30 py-2.5">
+            <div className="text-xs text-gray-400">킥 유형</div>
+            <div className="text-xl font-bold">{analysisResult.kickType}</div>
+          </div>
+        </DeckCard>
+      ),
+    });
+    chunk(analysisResult.feedbacks, 3).forEach((group, gi, all) =>
+      resultCards.push({
+        label: all.length > 1 ? `피드백 ${gi + 1}` : "피드백",
+        node: (
+          <DeckCard className="justify-center border-t-4 border-t-[var(--color-neon-green)]/50">
+            <h3 className="mb-3 flex items-center gap-2 text-base font-bold">
+              <Activity size={18} className="text-[var(--color-neon-green)]" />
+              자세 피드백
+            </h3>
+            <ul className="space-y-2.5">
+              {group.map((feedback, index) => (
+                <li key={index} className="flex items-start gap-2.5 text-sm leading-snug text-gray-300">
+                  <span className="text-[var(--color-neon-green)]">✓</span>
+                  <span className="break-keep">{feedback}</span>
+                </li>
+              ))}
+            </ul>
+          </DeckCard>
+        ),
+      }),
+    );
+  }
+
+  /* ── 위: 반대편 위 구석 (보기만) ── */
+  const top = !videoUrl ? (
+    <div key="t-start" className="diag-in">
+      <h1 className="text-2xl font-bold">구속 측정</h1>
+      <p className="mt-1 break-keep text-sm text-gray-400">옆에서 찍은 영상 · 조건이 안 맞으면 속도 대신 이유를 알려드려요</p>
+      {modelLine}
+    </div>
+  ) : analysisResult ? (
+    <div key="t-result" className="diag-in">
+      <h1 className="text-2xl font-bold">측정 결과</h1>
+      <p className="mt-1 text-sm text-gray-400">옆으로 넘겨 검증 · 자세 · 피드백</p>
+    </div>
+  ) : isAnalyzing ? (
+    <div key="t-run" className="w-full">
+      <h1 className="flex items-center gap-2 text-2xl font-bold lefty:flex-row-reverse">
+        <Activity size={20} className="animate-pulse text-[var(--color-neon-green)]" />
+        분석 중 {analysisProgress}%
+      </h1>
+      <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-white/10">
+        <div className="h-full bg-[var(--color-neon-green)] transition-all" style={{ width: `${analysisProgress}%` }} />
+      </div>
+      <p className="mt-1.5 text-xs text-gray-500">화면을 끄지 말고 기다려 주세요</p>
+    </div>
+  ) : (
+    <div key="t-ready" className="diag-in">
+      <h1 className="text-2xl font-bold">이 영상으로 잴까요?</h1>
+      <p className="mt-1 break-keep text-sm text-gray-400">킥 앞뒤 2~3초만 있으면 충분해요</p>
+      {modelLine}
+    </div>
+  );
+
+  /* ── 엄지 구석: 누르는 것 ── */
+  const dock = !videoUrl ? (
+    <>
+      <button
+        type="button"
+        onClick={() => setSettingsOpen((o) => !o)}
+        aria-pressed={settingsOpen}
+        className="flex h-10 max-w-full items-center gap-1.5 self-end truncate rounded-full border border-white/15 bg-white/5 px-3.5 text-xs text-gray-300 lefty:self-start"
+      >
+        <Settings2 size={14} className="shrink-0" />
+        {settingsOpen ? "촬영 요령 보기" : `추가 설정 · ${ballLabel} · 키 ${playerHeightCm || "-"}cm`}
+      </button>
+      <DockRow>
+        <label className={`${btnSecondary} cursor-pointer`}>
+          <input type="file" accept="video/*" className="hidden" onChange={handleFileUpload} />
+          <ImageIcon size={18} className="text-[var(--color-neon-blue)]" />
+          앨범에서
+        </label>
+        <button type="button" onClick={() => setIsRecording(true)} className={btnPrimary}>
+          <Camera size={18} />
+          바로 촬영
+        </button>
+      </DockRow>
+    </>
+  ) : analysisResult ? (
+    <DockRow>
+      <button
+        onClick={handleShare}
+        disabled={isSharing || failed}
+        className={btnSecondary}
+        aria-label="결과 공유"
+      >
+        {isSharing ? <Loader2 size={18} className="animate-spin" /> : <Share2 size={18} />}
+        공유
+      </button>
+      <button onClick={reloadForAnotherVideo} disabled={isPersistingAnalysis} className={btnLight}>
+        {isPersistingAnalysis ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />}
+        {isPersistingAnalysis ? "결과 저장 중" : "다른 영상 분석"}
+      </button>
+    </DockRow>
+  ) : isAnalyzing ? (
+    <button disabled className={btnSecondary}>
+      <Loader2 size={18} className="animate-spin" />
+      분석 중…
+    </button>
+  ) : (
+    <DockRow>
+      <button onClick={resetVideo} className={btnSecondary}>
+        <RefreshCw size={18} />
+        다른 영상
+      </button>
+      <button onClick={startAnalysis} disabled={isModelLoading} className={btnLight}>
+        {isModelLoading ? <Loader2 className="animate-spin" size={18} /> : <Play size={18} />}
+        {isModelLoading ? "준비 중" : "측정 시작"}
+      </button>
+    </DockRow>
+  );
+
+  return (
+    <>
+      <ThumbScreen back={{ label: "측정 고르기", href: "/start" }} top={top} dock={dock}>
+        {!videoUrl ? (
+          <div key={settingsOpen ? "m-settings" : "m-guide"} className="diag-in flex min-h-0 flex-1 flex-col gap-2">
+            {modelError && (
+              <div className="flex shrink-0 items-start gap-2 rounded-xl border border-yellow-300/30 bg-yellow-300/10 px-3 py-2 text-xs text-yellow-100">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                <span className="break-keep">{modelError}</span>
+              </div>
+            )}
+            {settingsOpen ? (
+              /* 꼭 필요하지 않은 입력: 공 규격(기본 5호)·키(자세 분석용) */
+              <div className="flex min-h-0 flex-1 flex-col justify-center gap-2">
                 <label className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-black/20 px-4 py-3">
                   <span className="text-sm font-bold text-white">차는 사람 키</span>
-                  <div className="flex items-center gap-2">
+                  <span className="flex items-center gap-2">
                     <input
                       type="number"
                       min="120"
@@ -597,20 +821,19 @@ export default function AnalyzePage() {
                         setPlayerHeightCm(e.target.value);
                         setPlayerHeightProvided(true);
                       }}
-                      className="w-24 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-right text-sm font-bold text-white outline-none focus:border-[var(--color-neon-green)]"
+                      className="w-24 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-right text-base font-bold text-white outline-none focus:border-[var(--color-neon-green)]"
                       aria-label="Player height in centimeters"
                     />
-                    <span className="text-xs font-mono text-gray-400">cm</span>
-                  </div>
+                    <span className="font-mono text-xs text-gray-400">cm</span>
+                  </span>
                 </label>
-
                 {/* The ball is a ruler of known size, so the height is optional. */}
                 <label className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-black/20 px-4 py-3">
                   <span className="text-sm font-bold text-white">공 규격</span>
                   <select
                     value={ballSizeId}
                     onChange={(e) => setBallSizeId(e.target.value as BallSizeId)}
-                    className="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white outline-none focus:border-[var(--color-neon-green)]"
+                    className="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-base font-bold text-white outline-none focus:border-[var(--color-neon-green)]"
                     aria-label="Ball size"
                   >
                     {BALL_SPECS.map((spec) => (
@@ -620,73 +843,47 @@ export default function AnalyzePage() {
                     ))}
                   </select>
                 </label>
-
-                <p className="px-1 text-xs text-gray-500 break-keep">
-                  구속은 크기가 정해진 <strong className="text-gray-300">공</strong>을 자로 삼아 계산하고, 날아가는 공이 중력대로
-                  떨어지는지 한 번 더 확인합니다. 키는 자세 분석에만 쓰여 구속에는 영향이 없습니다.
+                <p className="break-keep px-1 text-xs leading-snug text-gray-500">
+                  구속은 크기가 정해진 <strong className="text-gray-300">공</strong>을 자로 삼아 계산하고, 날아가는 공이 중력대로 떨어지는지 한 번 더
+                  확인해요. 키는 자세 분석에만 쓰여 구속에는 영향이 없어요.
                 </p>
+                {DATASET_UPLOAD_ENABLED && (
+                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-5 w-5 cursor-pointer accent-[var(--color-neon-green)]"
+                      checked={optIn}
+                      onChange={(e) => setOptIn(e.target.checked)}
+                    />
+                    <span className="flex flex-col">
+                      <span className="text-sm font-bold text-white">AI 학습 데이터 제공 동의 (선택)</span>
+                      <span className="mt-0.5 text-xs text-gray-400">동의하면 영상이 안전하게 저장되어 프리킥 전용 AI 모델 학습에 쓰여요.</span>
+                    </span>
+                  </label>
+                )}
               </div>
-              </details>
-
-              {modelError && (
-                <div className="w-full max-w-md mb-6 flex items-start gap-3 rounded-xl border border-yellow-300/30 bg-yellow-300/10 p-4 text-sm text-yellow-100">
-                  <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-                  <span>{modelError}</span>
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row gap-4 w-full max-w-md">
-                <button
-                  type="button"
-                  onClick={() => setIsRecording(true)}
-                  className="flex-1 flex flex-col items-center justify-center gap-3 bg-white/10 hover:bg-white/20 border border-white/20 rounded-xl p-4 transition-colors group"
-                >
-                  <Camera size={30} className="text-[var(--color-neon-green)] group-hover:scale-110 transition-transform" />
-                  <span className="font-bold text-sm">여기서 바로 촬영</span>
-                  <span className="text-[11px] text-gray-400">구도 안내 · 60fps 요청 · 4초 자동 정지</span>
-                </button>
-
-                <label className="flex-1 flex flex-col items-center justify-center gap-3 bg-white/10 hover:bg-white/20 border border-white/20 rounded-xl p-4 cursor-pointer transition-colors group">
-                  <input type="file" accept="video/*" className="hidden" onChange={handleFileUpload} />
-                  <ImageIcon size={30} className="text-[var(--color-neon-blue)] group-hover:scale-110 transition-transform" />
-                  <span className="font-bold text-sm">앨범에서 선택</span>
-                </label>
+            ) : (
+              <div className="min-h-0 flex-1">
+                <ShootingGuide kind="side" fit />
               </div>
-            </div>
-
+            )}
             <Link
               href="/analyze/freekick"
-              className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-neon-blue)]/40 bg-[var(--color-neon-blue)]/10 p-4 text-sm hover:bg-[var(--color-neon-blue)]/20 transition-colors"
+              className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-[var(--color-neon-blue)]/40 bg-[var(--color-neon-blue)]/10 px-3 py-2 text-xs lefty:flex-row-reverse"
             >
-              <span>
-                <span className="block font-bold text-white">프리킥을 공 뒤 대각선에서 찍었나요?</span>
-                <span className="block text-xs text-gray-400 mt-1">골대가 보이는 뒤쪽 구도는 프리킥 측정(베타)에서 잽니다</span>
+              <span className="text-gray-300">공 뒤 대각선에서 찍었나요?</span>
+              <span className="flex shrink-0 items-center font-bold text-[var(--color-neon-blue)]">
+                프리킥 측정 <ChevronRight size={14} />
               </span>
-              <span className="shrink-0 font-bold text-[var(--color-neon-blue)]">프리킥 측정 →</span>
             </Link>
-
-            {DATASET_UPLOAD_ENABLED && (
-            <label className="flex items-start gap-3 p-4 bg-white/5 border border-white/10 rounded-xl cursor-pointer hover:bg-white/10 transition-colors">
-              <input
-                type="checkbox"
-                className="mt-1 w-5 h-5 accent-[var(--color-neon-green)] cursor-pointer"
-                checked={optIn}
-                onChange={(e) => setOptIn(e.target.checked)}
-              />
-              <div className="flex flex-col">
-                <span className="font-bold text-sm text-white">AI 학습 데이터 제공 동의 (선택)</span>
-                <span className="text-xs text-gray-400 mt-1">
-                  동의 시 업로드하신 영상이 안전하게 저장되며, 더 정확한 프리킥 전용 AI 모델을 훈련하는 데 사용됩니다.
-                </span>
-              </div>
-            </label>
-            )}
           </div>
         ) : (
-          <div className="w-full flex flex-col items-center gap-8">
-            <div
-              className="relative w-full max-w-3xl max-h-[60svh] bg-black rounded-xl overflow-hidden border border-white/10 shadow-[0_0_30px_rgba(0,0,0,0.5)]"
-              style={{ aspectRatio: videoPreviewAspectRatio }}
+          <div className="flex min-h-0 flex-1 flex-col gap-3">
+            {/* 영상은 단계가 바뀌어도 같은 요소 — 결과가 나오면 높이만 줄인다 (그려 둔 궤적 유지) */}
+            <FitBox
+              aspect={videoPreviewAspectRatio}
+              className={analysisResult ? "h-[34%] flex-none" : ""}
+              boxClassName="rounded-xl border border-white/10 bg-black"
             >
               <video
                 key={videoUrl}
@@ -712,7 +909,7 @@ export default function AnalyzePage() {
               >
                 브라우저가 영상 미리보기를 지원하지 않습니다.
               </video>
-              <canvas ref={canvasRef} className="absolute inset-0 h-full w-full object-contain pointer-events-none" />
+              <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full object-contain" />
 
               {videoPreviewError && (
                 <div className="absolute inset-0 flex items-center justify-center bg-black/80 px-6 text-center text-sm text-yellow-100">
@@ -720,194 +917,26 @@ export default function AnalyzePage() {
                 </div>
               )}
 
-              {isAnalyzing && (
-                <div className="absolute top-4 right-4 bg-black/50 backdrop-blur-md px-4 py-2 rounded-full flex items-center gap-2 border border-white/10 text-sm font-mono text-[var(--color-neon-green)]">
-                  <Activity size={16} className="animate-pulse" />
-                  분석 중 {analysisProgress}%
-                </div>
-              )}
-
-              {impactDetected && (
-                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-[var(--color-neon-green)]/20 text-[var(--color-neon-green)] border border-[var(--color-neon-green)] px-6 py-2 rounded-full font-bold animate-bounce font-mono">
+              {impactDetected && !analysisResult && (
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 animate-bounce whitespace-nowrap rounded-full border border-[var(--color-neon-green)] bg-[var(--color-neon-green)]/20 px-5 py-1.5 font-mono text-sm font-bold text-[var(--color-neon-green)]">
                   킥 순간을 찾았어요
                 </div>
               )}
-            </div>
-
-            {!isAnalyzing && !analysisResult && (
-              <div className="flex flex-col sm:flex-row gap-4">
-                <button onClick={resetVideo} className="px-6 py-3 rounded-full font-bold border border-white/20 hover:bg-white/10 transition-colors flex items-center justify-center gap-2">
-                  <RefreshCw size={18} />
-                  다른 영상
-                </button>
-                <button
-                  onClick={startAnalysis}
-                  disabled={isModelLoading}
-                  className="px-8 py-3 rounded-full font-bold bg-white text-black hover:scale-105 transition-transform disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                >
-                  {isModelLoading ? <Loader2 className="animate-spin" size={20} /> : <Play size={20} />}
-                  {isModelLoading ? "준비 중" : "측정 시작"}
-                </button>
-              </div>
-            )}
+            </FitBox>
 
             {analysisResult && (
-              <div className="w-full max-w-3xl flex flex-col gap-6 animate-in slide-in-from-bottom-8 fade-in duration-700">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <div className="glass-card p-6 flex flex-col items-center text-center border-t-4 border-t-[var(--color-neon-green)] hover:-translate-y-2 transition-transform duration-300 shadow-[0_0_20px_rgba(57,255,20,0.1)] hover:shadow-[0_0_30px_rgba(57,255,20,0.3)]">
-                    <div className="text-gray-400 text-sm mb-2 font-mono tracking-wider">구속</div>
-                    {analysisResult.confidence === "failed" ? (
-                      <>
-                        <div className="text-3xl font-black text-yellow-300">판정 보류</div>
-                        <div className="mt-2 text-xs text-gray-300">스케일을 검증하지 못해 속도를 기록하지 않았습니다</div>
-                        <div className="mt-3 text-[10px] font-mono tracking-widest text-gray-500">
-                          아래 이유를 보고 다시 찍어 주세요
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-br from-white to-gray-400 drop-shadow-sm">{analysisResult.estimatedSpeedKmh}</div>
-                        <div className="text-sm text-[var(--color-neon-green)] mt-2 font-mono font-bold tracking-widest">km/h</div>
-                        {uncertainty && (
-                          <div className="mt-2 text-xs font-mono text-gray-300">
-                            실제는 {uncertainty.lowKmh}~{uncertainty.highKmh} km/h 사이 · 믿을 만한 정도 {GRADE_LABEL[uncertainty.grade]}
-                          </div>
-                        )}
-                        <div className="mt-3 text-xs text-gray-500">
-                          {measurement?.gravityCheck ? "중력 검산 통과" : `공 위치 ${analysisResult.trajectoryPoints}곳으로 계산`}
-                        </div>
-                      </>
-                    )}
-                    {analysisResult.referenceDistance && analysisResult.estimatedDistanceMeters !== undefined && (
-                      <div className="mt-2 text-xs text-[var(--color-neon-blue)]">
-                        날아간 거리 {analysisResult.estimatedDistanceMeters.toFixed(1)} m
-                      </div>
-                    )}
+              <SwipeDeck labels={resultCards.map((c) => c.label)}>
+                {resultCards.map((c) => (
+                  <div key={c.label} className="h-full">
+                    {c.node}
                   </div>
-
-                  <div className="glass-card p-6 flex flex-col items-center text-center border-t-4 border-t-[var(--color-neon-blue)] hover:-translate-y-2 transition-transform duration-300 shadow-[0_0_20px_rgba(0,255,255,0.1)] hover:shadow-[0_0_30px_rgba(0,255,255,0.3)]">
-                    <div className="text-gray-400 text-sm mb-2 font-mono tracking-wider">자세 점수</div>
-                    <div className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-br from-white to-gray-400 drop-shadow-sm">{analysisResult.formResult.score}</div>
-                    <div className="text-sm text-[var(--color-neon-blue)] mt-2 font-mono font-bold tracking-widest">/ 100점</div>
-                    <div className="mt-3 text-xs text-gray-500">차는 자세를 본 점수예요</div>
-                  </div>
-
-                  <div className="glass-card p-6 flex flex-col items-center justify-center text-center border-t-4 border-t-purple-500 hover:-translate-y-2 transition-transform duration-300 shadow-[0_0_20px_rgba(168,85,247,0.1)] hover:shadow-[0_0_30px_rgba(168,85,247,0.3)] relative group">
-                    <div className="text-gray-400 text-sm mb-2 font-mono tracking-wider">킥 유형</div>
-                    <div className="text-2xl font-bold text-white group-hover:text-purple-400 transition-colors">{analysisResult.kickType}</div>
-                    <button
-                      onClick={handleShare}
-                      disabled={isSharing || analysisResult.confidence === "failed"}
-                      className="absolute top-4 right-4 p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors text-white disabled:opacity-50"
-                      title="Share result"
-                    >
-                      {isSharing ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />}
-                    </button>
-                  </div>
-                </div>
-
-                {uncertainty?.grade === "low" && (
-                  <div className="flex items-start gap-3 rounded-xl border border-yellow-300/30 bg-yellow-300/10 p-4 text-sm text-yellow-100">
-                    <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-                    <span>
-                      측정 조건이 좋지 않아 이 구속은 참고용입니다. 아래 안내를 반영해 다시 촬영하면 정확도가 올라갑니다.
-                    </span>
-                  </div>
-                )}
-
-                {measurement && (
-                  <div className={`glass-card p-6 border-t-4 ${measurement.verified ? "border-t-[var(--color-neon-blue)]/60" : "border-t-yellow-400/70"}`}>
-                    <h3 className="text-lg font-bold mb-3 flex items-center gap-2">
-                      <Activity size={20} className={measurement.verified ? "text-[var(--color-neon-blue)]" : "text-yellow-400"} />
-                      {measurement.verified ? "측정 검증 통과" : "속도 판정 보류"}
-                    </h3>
-                    {measurement.verified ? (
-                      <>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
-                          <div>
-                            <div className="text-[10px] font-mono tracking-widest text-gray-500">발사각</div>
-                            <div className="text-xl font-bold">{measurement.launchAngleDeg !== null ? `${measurement.launchAngleDeg.toFixed(0)}°` : "—"}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] font-mono tracking-widest text-gray-500">체공시간</div>
-                            <div className="text-xl font-bold">{measurement.flightTimeS !== null ? `${measurement.flightTimeS.toFixed(2)}초` : "—"}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] font-mono tracking-widest text-gray-500">비행거리</div>
-                            <div className="text-xl font-bold">{measurement.straightDistanceM !== null ? `${measurement.straightDistanceM.toFixed(1)}m` : "—"}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] font-mono tracking-widest text-gray-500">잰 중력 (9.8 이 정상)</div>
-                            <div className="text-xl font-bold">{measurement.gravityCheck ? `${measurement.gravityCheck.measuredVerticalAccel.toFixed(1)}` : "—"}</div>
-                          </div>
-                        </div>
-                        <p className="mt-4 text-xs text-gray-400">
-                          날아가는 공은 중력 때문에 정해진 만큼(9.8 m/s²) 떨어집니다. 영상에서 잰 값이 여기에 맞아야 거리 계산이 맞은 것이라,
-                          이 확인을 통과한 기록만 저장·공유됩니다.
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <p className="text-sm text-gray-300 mb-3">
-                          이 영상으로는 속도를 믿을 만하게 잴 수 없어 기록으로 남기지 않았습니다. 아래 이유를 참고해 다시 찍어 주세요.
-                        </p>
-                        <ul className="space-y-2">
-                          {measurementNotes(measurement).slice(0, 4).map((note, index) => (
-                            <li key={index} className="flex items-start gap-3 text-sm text-yellow-100/90">
-                              <span className="text-yellow-400 mt-0.5">!</span>
-                              <span>{note}</span>
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="mt-4 text-xs text-gray-400">
-                          잘 나오는 조건: 옆에서 직각 · 60fps · 공이 너무 작지 않게 · 폰 고정 · 킥 앞뒤 2~3초
-                        </p>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                <div className="glass-card p-6 border-t-4 border-t-[var(--color-neon-green)]/50">
-                  <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-                    <Activity size={20} className="text-[var(--color-neon-green)]" />
-                    자세 피드백
-                  </h3>
-                  <ul className="space-y-3">
-                    {analysisResult.feedbacks.map((feedback, index) => (
-                      <li key={index} className="flex items-start gap-3 text-gray-300">
-                        <span className="text-[var(--color-neon-green)] mt-1">✓</span>
-                        <span>{feedback}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="flex justify-center mt-6">
-                  <button
-                    onClick={reloadForAnotherVideo}
-                    disabled={isPersistingAnalysis}
-                    className="px-8 py-4 rounded-full font-bold bg-gradient-to-r from-white/10 to-white/5 hover:from-[var(--color-neon-green)]/20 hover:to-[var(--color-neon-blue)]/20 border border-white/20 hover:border-white/40 transition-all hover:-translate-y-1 hover:shadow-[0_10px_40px_-10px_rgba(255,255,255,0.2)] flex items-center gap-3 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {isPersistingAnalysis ? <Loader2 size={20} className="animate-spin" /> : <ArrowLeft size={20} />}
-                    {isPersistingAnalysis ? "결과 저장 중" : "다른 영상 분석하기"}
-                  </button>
-                </div>
-              </div>
+                ))}
+              </SwipeDeck>
             )}
           </div>
         )}
-      </main>
-
-      <div className="absolute -left-[9999px] -top-[9999px]">
-        {analysisResult && (
-          <ShareCard
-            ref={shareCardRef}
-            speed={analysisResult.estimatedSpeedKmh}
-            formScore={analysisResult.formResult.score}
-            kickType={analysisResult.kickType}
-          />
-        )}
-      </div>
-    </div>
+      </ThumbScreen>
+      {shareCardHost}
+    </>
   );
 }

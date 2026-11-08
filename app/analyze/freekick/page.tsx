@@ -8,10 +8,13 @@
  * 기둥 하나가 땅부터 꼭대기까지 보이고 크로스바가 조금 보이면 계산한다 (범위가 넓어진다).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, EyeOff, ImageIcon, Loader2, RotateCcw, Scissors, Undo2 } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, EyeOff, ImageIcon, Loader2, RotateCcw, Scissors, Undo2 } from "lucide-react";
 import { GoalMap } from "@/components/GoalMap";
 import { ShootingGuide } from "@/components/ShootingGuide";
+import { ThumbScreen, DockRow, btnLight, btnPrimary, btnSecondary } from "@/components/thumb/ThumbScreen";
+import { DeckCard, SwipeDeck } from "@/components/thumb/SwipeDeck";
+import { chunk } from "@/lib/chunk";
+import { FitBox } from "@/components/thumb/FitBox";
 import { analyzeRearview, type RearviewResult } from "@/lib/rearview/analyze";
 import { CORNER_STEPS, EDGE_STEPS, GOAL_TOO_LITTLE, goalHeightPx, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
 import { VideoFrameSource, processingSize } from "@/lib/rearview/browser";
@@ -419,421 +422,474 @@ export default function FreekickPage() {
   const cross = result?.goalCross;
   const crossbar = GOALS[goalKind].h;
 
-  return (
-    <div className="min-h-screen flex flex-col px-4 py-6 sm:p-8">
-      <header className="w-full max-w-3xl mx-auto flex items-center justify-between mb-6">
-        <Link href="/start" className="text-gray-400 hover:text-white flex items-center gap-2 transition-colors">
-          <ArrowLeft size={20} />
-          <span>측정 고르기</span>
-        </Link>
-        <span className="text-xs text-[var(--color-neon-green)]">베타</span>
-      </header>
-
-      <main className="flex-1 w-full max-w-3xl mx-auto flex flex-col gap-5">
-        <div>
-          <h1 className="text-2xl font-bold">프리킥 측정 · 공 뒤 대각선</h1>
-          <p className="mt-1 text-sm text-gray-400 break-keep">
-            골대가 보이게 찍은 영상으로 공 속도·거리·골라인 높이를 잽니다. 영상은 이 폰 안에서만 분석되고 어디에도 올라가지 않습니다.
-          </p>
-        </div>
-
-        {error && (
-          <div className="flex items-start gap-3 rounded-xl border border-yellow-300/30 bg-yellow-300/10 p-4 text-sm text-yellow-100">
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {phase === "pick" && (
-          <div className="flex flex-col gap-4">
-            <label className="flex flex-col items-center justify-center gap-3 bg-white/10 hover:bg-white/20 border border-white/20 rounded-xl p-8 cursor-pointer transition-colors">
-              <input type="file" accept="video/*" className="hidden" onChange={onFile} />
-              <ImageIcon size={32} className="text-[var(--color-neon-blue)]" />
-              <span className="font-bold">영상 고르기 / 촬영하기</span>
-              <span className="text-xs text-gray-400">고른 뒤 화면을 몇 번 눌러 골대와 공을 알려 주면 나머지는 자동이에요 (1분 안팎)</span>
-            </label>
-            <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-              <p className="mb-3 text-sm font-bold text-white">이렇게 찍으면 잘 잽니다</p>
-              <ShootingGuide kind="rear" />
+  /* ── 결과 카드 ── */
+  const resultCards: { label: string; node: React.ReactNode }[] = [];
+  if (phase === "result" && result) {
+    if (result.grade === "failed") {
+      chunk(result.reasons, 3).forEach((group, gi, all) =>
+        resultCards.push({
+          label: all.length > 1 ? `이유 ${gi + 1}` : "이유",
+          node: (
+            <DeckCard className="justify-center border-yellow-300/30 bg-yellow-300/10 text-sm text-yellow-100">
+              <p className="mb-1 font-bold">측정하지 못했어요</p>
+              <p className="mb-2 text-xs text-yellow-100/80">아래 이유를 보고 점을 고치거나 다시 찍어 주세요.</p>
+              <ul className="list-disc space-y-1 pl-5">
+                {group.map((r) => (
+                  <li key={r} className="break-keep">
+                    {r}
+                  </li>
+                ))}
+              </ul>
+            </DeckCard>
+          ),
+        }),
+      );
+    } else {
+      resultCards.push({
+        label: "속도",
+        node: (
+          <DeckCard className="items-center justify-center text-center">
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-bold ${result.grade === "measured" ? "bg-[var(--color-neon-green)] text-black" : "bg-white/15 text-white"}`}
+            >
+              {result.grade === "measured" ? "측정" : "추정"}
+            </span>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-6xl font-black leading-none text-[var(--color-neon-green)]">{result.speedKmh?.toFixed(0)}</span>
+              <span className="text-lg text-gray-300">km/h</span>
             </div>
-          </div>
-        )}
-
-        {/* 영상 — 표시와 분석에 함께 쓴다 */}
-        <div className={phase === "pick" ? "hidden" : "flex flex-col gap-3"}>
-          <div className="relative w-full overflow-hidden rounded-xl border border-white/10 bg-black">
-            {url && (
-              <video
-                ref={videoRef}
-                src={url}
-                playsInline
-                muted
-                preload="auto"
-                onLoadedMetadata={onLoaded}
-                onSeeked={onSeeked}
-                onLoadedData={grabFrame}
-                className={phase === "result" ? "hidden" : "block w-full h-auto"}
-              />
+            {result.speedRange && (
+              <p className="mt-2 break-keep text-sm text-gray-400">
+                실제는 {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h 사이일 가능성이 커요
+              </p>
             )}
-            {phase === "mark" && (
-              <canvas
-                ref={overlayRef}
-                className={`absolute inset-0 w-full h-full ${stage === "scene" ? "pointer-events-none" : "touch-none cursor-crosshair"}`}
-                onPointerDown={onDown}
-                onPointerMove={onMove}
-                onPointerUp={onUp}
-                onPointerCancel={onUp}
-              />
-            )}
-            {phase === "mark" && (
-              <canvas
-                ref={loupeRef}
-                width={160}
-                height={160}
-                className={`pointer-events-none absolute top-2 ${drag && size && drag.x < size.width / 2 ? "right-2" : "left-2"} w-28 h-28 rounded-lg border border-white/40 ${drag ? "" : "hidden"}`}
-              />
-            )}
-            {phase === "result" && <canvas ref={resultRef} className="block w-full h-auto" />}
-          </div>
-
-          {phase === "mark" && (
-            <>
-              {/* 단계 표시: 장면 → 골대 → 공 → 확인 */}
-              <ol className="grid grid-cols-4 gap-1 text-center text-xs">
-                {STAGES.map((st, i) => {
-                  const cur = STAGES.findIndex((x) => x.id === stage);
-                  return (
-                    <li
-                      key={st.id}
-                      className={`rounded-lg py-1.5 ${i === cur ? "bg-[var(--color-neon-green)] font-bold text-black" : i < cur ? "bg-white/15 text-white" : "bg-white/5 text-gray-500"}`}
-                    >
-                      {i + 1}. {st.label}
+          </DeckCard>
+        ),
+      });
+      resultCards.push({
+        label: "거리·높이",
+        node: (
+          <DeckCard className="justify-center">
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+              <div className="rounded-xl bg-black/30 p-3">
+                <dt className="text-xs text-gray-400">골라인까지 거리</dt>
+                <dd className="text-xl font-bold">{result.distanceM?.toFixed(1)} m</dd>
+              </div>
+              <div className="rounded-xl bg-black/30 p-3">
+                <dt className="text-xs text-gray-400">발사각</dt>
+                <dd className="text-xl font-bold">{result.elevDeg?.toFixed(0)}°</dd>
+              </div>
+              {cross && (
+                <div className="col-span-2 rounded-xl bg-black/30 p-3">
+                  <dt className="text-xs text-gray-400">골라인 지날 때 높이</dt>
+                  <dd className="text-xl font-bold">
+                    {cross.z.toFixed(2)} m{" "}
+                    <span className="text-sm font-normal text-gray-400">
+                      {cross.z > crossbar ? `(크로스바 ${crossbar} m 위)` : Math.abs(cross.x) > GOALS[goalKind].w / 2 ? "(골대 옆)" : "(골대 안쪽 높이)"}
+                    </span>
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </DeckCard>
+        ),
+      });
+      const groups = chunk(result.reasons, 3);
+      (groups.length ? groups : [[]]).forEach((group, gi, all) =>
+        resultCards.push({
+          label: all.length > 1 ? `참고 ${gi + 1}` : "참고",
+          node: (
+            <DeckCard className="justify-center gap-3 text-xs">
+              {group.length > 0 && (
+                <ul className="list-disc space-y-1 pl-5 text-gray-300">
+                  {group.map((r) => (
+                    <li key={r} className="break-keep">
+                      {r}
                     </li>
-                  );
-                })}
-              </ol>
-
-              {stage === "scene" && (
-                <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
-                  <p className="break-keep">
-                    <strong className="text-[var(--color-neon-green)]">공이 바닥에 멈춰 있고 아직 차기 전</strong>인 장면으로 옮겨 주세요.
-                    골대가 잘 보이는 장면일수록 좋아요.
-                  </p>
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(0.01, duration)}
-                    step={0.01}
-                    value={tapTime}
-                    onChange={(e) => seekTo(Number(e.target.value))}
-                    className="w-full accent-[var(--color-neon-green)]"
-                    aria-label="장면 고르기"
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => seekTo(Math.max(0, tapTime - FRAME_STEP))}
-                      className="flex items-center gap-1 rounded-lg border border-white/20 px-3 py-2"
-                      aria-label="한 장면 앞으로"
-                    >
-                      <ChevronLeft size={16} /> 한 장면
-                    </button>
-                    <span className="flex-1 text-center font-mono text-xs text-gray-400">{tapTime.toFixed(2)}초</span>
-                    <button
-                      type="button"
-                      onClick={() => seekTo(Math.min(duration, tapTime + FRAME_STEP))}
-                      className="flex items-center gap-1 rounded-lg border border-white/20 px-3 py-2"
-                      aria-label="한 장면 뒤로"
-                    >
-                      한 장면 <ChevronRight size={16} />
-                    </button>
-                  </div>
-                  <button type="button" onClick={() => setStage("goal")} className="rounded-xl bg-[var(--color-neon-green)] px-4 py-3 font-bold text-black">
-                    이 장면에서 골대 찍기
-                  </button>
-                </div>
+                  ))}
+                </ul>
               )}
-
-              {stage === "goal" && (
-                <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
-                  <div className="flex items-center gap-4">
-                    <GoalMap modes={modes} current={goalN} edge={stepMode === "edge"} />
-                    <div className="min-w-0">
-                      <div className="text-xs text-gray-400">골대 {Math.min(goalN + 1, 4)}/4</div>
-                      {goalN < 4 ? (
-                        <p className="mt-1 break-keep">
-                          영상에서{" "}
-                          <strong className={stepMode === "edge" ? "text-[#FFD400]" : "text-[var(--color-neon-green)]"}>{goalText}</strong>을(를) 눌러 주세요
-                        </p>
-                      ) : (
-                        <p className="mt-1 break-keep text-yellow-200">{GOAL_TOO_LITTLE}</p>
-                      )}
-                    </div>
-                  </div>
-                  {goalN < 4 && (
-                    <p className="text-xs text-gray-500 break-keep">
-                      흰 파이프의 한가운데를 누르세요. 누른 채 움직이면 확대돼 보이고, 찍은 점은 끌어서 옮길 수 있어요.
-                    </p>
-                  )}
-                  {goalN < 4 && !hiddenAsk && stepMode === "corner" && (
-                    <button
-                      type="button"
-                      onClick={() => setHiddenAsk(true)}
-                      className="flex items-center justify-center gap-1.5 rounded-lg border border-white/20 px-3 py-2.5 text-gray-200"
-                    >
-                      <EyeOff size={15} /> 이 모서리가 안 보여요
-                    </button>
-                  )}
-                  {goalN < 4 && hiddenAsk && (
-                    <div className="flex flex-col gap-2 rounded-lg border border-[#FFD400]/40 bg-[#FFD400]/5 p-3">
-                      <p className="text-xs text-gray-300 break-keep">가려졌거나 화면 밖이군요. 둘 중 하나를 골라 주세요.</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStepMode("edge");
-                          setHiddenAsk(false);
-                        }}
-                        className="flex items-center gap-2 rounded-lg border border-[#FFD400]/60 px-3 py-2.5 text-left text-[#FFD400]"
-                      >
-                        <Scissors size={15} className="shrink-0" />
-                        <span>
-                          {goalN < 2 ? "기둥은 조금 보여요" : "크로스바는 조금 보여요"} → <strong>보이는 끝</strong>을 찍을게요
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={skipStep}
-                        className="flex items-center gap-2 rounded-lg border border-white/20 px-3 py-2.5 text-left text-gray-200"
-                      >
-                        <EyeOff size={15} className="shrink-0" /> 아예 안 보여요 → 건너뛰기
-                      </button>
-                      <button type="button" onClick={() => setHiddenAsk(false)} className="text-xs text-gray-400 underline">
-                        아니요, 보여요
-                      </button>
-                    </div>
-                  )}
-                  {goalN < 4 && stepMode === "edge" && (
-                    <button type="button" onClick={() => setStepMode("corner")} className="text-xs text-gray-400 underline">
-                      모서리가 보여요 — 모서리를 찍을게요
-                    </button>
-                  )}
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={undo}
-                      disabled={!pts.length}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/20 px-3 py-2.5 disabled:opacity-40"
-                    >
-                      <Undo2 size={15} /> 되돌리기
-                    </button>
-                    <button type="button" onClick={backToScene} className="flex-1 rounded-lg border border-white/20 px-3 py-2.5">
-                      장면 다시 고르기
-                    </button>
-                  </div>
-                </div>
+              {gi === all.length - 1 && (
+                <p className="break-keep leading-relaxed text-gray-400">
+                  &lsquo;추정&rsquo;은 폰 카메라의 화각을 정확히 몰라 범위로 보여 드린다는 뜻이에요. 위 그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공의
+                  길 — 영상 속 골대·공과 잘 겹칠수록 믿을 만해요.
+                </p>
               )}
+            </DeckCard>
+          ),
+        }),
+      );
+    }
+  }
 
-              {stage === "ball" && (
-                <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
-                  {pts.length < 5 ? (
+  const otherVideo = (cls: string, text: React.ReactNode) => (
+    <label className={`${cls} cursor-pointer`}>
+      {text}
+      <input type="file" accept="video/*" className="hidden" onChange={onFile} />
+    </label>
+  );
+
+  /* ── 위: 반대편 위 구석 = 안내·결과 (보기만) ── */
+  const errorBox = error && (
+    <div className="mb-2 flex w-full items-start gap-2 rounded-xl border border-yellow-300/30 bg-yellow-300/10 px-3 py-2 text-left text-xs text-yellow-100">
+      <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+      <span className="break-keep">{error}</span>
+    </div>
+  );
+  const stageIdx = STAGES.findIndex((x) => x.id === stage);
+  let top: React.ReactNode;
+  if (phase === "pick")
+    top = (
+      <div key="t-pick" className="diag-in">
+        <h1 className="text-2xl font-bold">프리킥 측정</h1>
+        <p className="mt-1 break-keep text-sm text-gray-400">
+          공 뒤 대각선 · <span className="text-[var(--color-neon-green)]">베타</span> — 영상은 이 폰 안에서만 분석되고 어디에도 올라가지 않아요
+        </p>
+      </div>
+    );
+  else if (phase === "mark")
+    top = (
+      <div className="w-full">
+        {/* 단계 표시: 장면 → 골대 → 공 → 확인 */}
+        <ol className="mb-2 grid grid-cols-4 gap-1 text-center text-[11px]">
+          {STAGES.map((st, i) => (
+            <li
+              key={st.id}
+              className={`rounded-lg py-1 ${i === stageIdx ? "bg-[var(--color-neon-green)] font-bold text-black" : i < stageIdx ? "bg-white/15 text-white" : "bg-white/5 text-gray-500"}`}
+            >
+              {i + 1}. {st.label}
+            </li>
+          ))}
+        </ol>
+        <div key={`t-${stage}`} className="diag-in text-sm">
+          {stage === "scene" && (
+            <p className="break-keep">
+              <strong className="text-[var(--color-neon-green)]">공이 바닥에 멈춰 있고 아직 차기 전</strong>인 장면으로 옮겨 주세요.
+              <span className="text-gray-400"> 골대가 잘 보일수록 좋아요.</span>
+            </p>
+          )}
+          {stage === "goal" && (
+            <div className="flex items-center gap-3 lefty:flex-row-reverse">
+              <div className="w-[34%] max-w-[140px] shrink-0">
+                <GoalMap modes={modes} current={goalN} edge={stepMode === "edge"} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs text-gray-400">골대 {Math.min(goalN + 1, 4)}/4</div>
+                {goalN < 4 ? (
+                  <>
                     <p className="break-keep">
-                      영상에서 <strong className="text-[var(--color-neon-blue)]">멈춰 있는 공의 한가운데</strong>를 눌러 주세요.
+                      영상에서 <strong className={stepMode === "edge" ? "text-[#FFD400]" : "text-[var(--color-neon-green)]"}>{goalText}</strong>을(를) 눌러 주세요
                     </p>
-                  ) : (
-                    <>
-                      <p className="break-keep">
-                        <strong className="text-[var(--color-neon-blue)]">파란 원</strong>이 공 테두리에 딱 맞나요? 안 맞으면 아래 막대로 크기를 맞춰 주세요.
-                      </p>
-                      {ballD && (
-                        <label className="flex items-center gap-3">
-                          <span className="shrink-0 text-gray-400">원 크기</span>
-                          <input
-                            type="range"
-                            min={0.6}
-                            max={1.6}
-                            step={0.01}
-                            value={ballScale}
-                            onChange={(e) => setBallScale(Number(e.target.value))}
-                            className="w-full accent-[var(--color-neon-blue)]"
-                            aria-label="공 원 크기 맞추기"
-                          />
-                        </label>
-                      )}
-                    </>
-                  )}
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={undo}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/20 px-3 py-2.5"
-                    >
-                      <Undo2 size={15} /> 되돌리기
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStage("check")}
-                      disabled={pts.length < 5 || !ballD}
-                      className="flex-1 rounded-lg bg-[var(--color-neon-green)] px-3 py-2.5 font-bold text-black disabled:opacity-40"
-                    >
-                      다음
-                    </button>
-                  </div>
-                </div>
+                    <p className="mt-0.5 break-keep text-[11px] leading-snug text-gray-500">흰 파이프 한가운데. 누른 채 움직이면 확대돼요, 찍은 점은 끌어서 옮겨요.</p>
+                  </>
+                ) : (
+                  <p className="break-keep text-yellow-200">{GOAL_TOO_LITTLE}</p>
+                )}
+              </div>
+            </div>
+          )}
+          {stage === "ball" &&
+            (pts.length < 5 ? (
+              <p className="break-keep">
+                영상에서 <strong className="text-[var(--color-neon-blue)]">멈춰 있는 공의 한가운데</strong>를 눌러 주세요.
+              </p>
+            ) : (
+              <p className="break-keep">
+                <strong className="text-[var(--color-neon-blue)]">파란 원</strong>이 공 테두리에 딱 맞나요? 안 맞으면 아래 막대로 크기를 맞춰 주세요.
+              </p>
+            ))}
+          {stage === "check" && (
+            <>
+              <p className="break-keep text-gray-300">마지막으로 골대와 공 크기를 확인해 주세요. 잘 모르겠으면 그대로 두세요.</p>
+              {partialGoal && (
+                <p className="mt-1.5 break-keep rounded-lg bg-[#FFD400]/10 px-3 py-1.5 text-xs text-yellow-100">
+                  골대가 일부만 보여서 결과가 범위로 넓게 나올 수 있어요. 골대 크기를 꼭 맞게 골라 주세요.
+                </p>
               )}
-
-              {stage === "check" && (
-                <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
-                  <p className="break-keep text-gray-300">마지막으로 골대와 공 크기를 확인해 주세요. 잘 모르겠으면 그대로 두세요.</p>
-                  <label className="flex flex-col gap-1 text-xs text-gray-400">
-                    골대 크기
-                    <select
-                      value={goalKind}
-                      onChange={(e) => setGoalKind(e.target.value as GoalKind)}
-                      className="rounded-lg border border-white/20 bg-white/10 px-3 py-2.5 text-sm font-bold text-white"
-                    >
-                      {(Object.keys(GOALS) as GoalKind[]).map((k) => (
-                        <option key={k} value={k} className="bg-black">
-                          {GOAL_LABEL[k]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs text-gray-400">
-                    공 크기
-                    <select
-                      value={ballId}
-                      onChange={(e) => setBallId(e.target.value as (typeof BALLS)[number]["id"])}
-                      className="rounded-lg border border-white/20 bg-white/10 px-3 py-2.5 text-sm font-bold text-white"
-                    >
-                      {BALLS.map((b) => (
-                        <option key={b.id} value={b.id} className="bg-black">
-                          {b.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {partialGoal && (
-                    <p className="rounded-lg bg-[#FFD400]/10 px-3 py-2 text-xs text-yellow-100 break-keep">
-                      골대가 일부만 보여서 결과가 범위로 넓게 나올 수 있어요. 골대 크기를 꼭 맞게 골라 주세요.
-                    </p>
-                  )}
-                  <div className="flex gap-2">
-                    <button type="button" onClick={() => setStage("ball")} className="rounded-lg border border-white/20 px-4 py-3">
-                      뒤로
-                    </button>
-                    <button
-                      type="button"
-                      onClick={run}
-                      disabled={!canRun}
-                      className="flex-1 rounded-lg bg-[var(--color-neon-green)] px-4 py-3 font-bold text-black disabled:opacity-40"
-                    >
-                      측정하기
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <label className="text-center text-xs text-gray-500 underline cursor-pointer">
-                다른 영상 고르기
-                <input type="file" accept="video/*" className="hidden" onChange={onFile} />
-              </label>
             </>
           )}
-
-          {phase === "running" && (
-            <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/5 p-4">
-              <div className="flex items-center gap-2 text-sm">
-                <Loader2 size={16} className="animate-spin text-[var(--color-neon-green)]" />
-                {progress.stage || "준비 중"}
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded bg-white/10">
-                <div className="h-full bg-[var(--color-neon-green)] transition-all" style={{ width: `${Math.round(progress.p * 100)}%` }} />
-              </div>
-              <p className="text-xs text-gray-500">영상을 천천히 재생하며 공을 따라갑니다. 화면을 끄지 말고 기다려 주세요.</p>
-            </div>
-          )}
-
-          {phase === "result" && result && (
-            <div className="flex flex-col gap-4">
-              {result.grade === "failed" ? (
-                <div className="rounded-xl border border-yellow-300/30 bg-yellow-300/10 p-4 text-sm text-yellow-100">
-                  <p className="font-bold mb-1">측정하지 못했어요</p>
-                  <p className="mb-2 text-xs text-yellow-100/80">아래 이유를 보고 점을 고치거나 다시 찍어 주세요.</p>
-                  <ul className="list-disc pl-5 space-y-1">
-                    {result.reasons.map((r) => (
-                      <li key={r}>{r}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-                  <div className="flex items-baseline gap-3">
-                    <span className="text-5xl font-black text-[var(--color-neon-green)]">{result.speedKmh?.toFixed(0)}</span>
-                    <span className="text-lg text-gray-300">km/h</span>
-                    <span
-                      className={`ml-auto rounded-full px-3 py-1 text-xs font-bold ${
-                        result.grade === "measured" ? "bg-[var(--color-neon-green)] text-black" : "bg-white/15 text-white"
-                      }`}
-                    >
-                      {result.grade === "measured" ? "측정" : "추정"}
-                    </span>
-                  </div>
-                  {result.speedRange && (
-                    <p className="mt-1 text-sm text-gray-400">
-                      실제는 {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h 사이일 가능성이 커요
-                    </p>
-                  )}
-                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                    <div className="rounded-lg bg-black/30 p-3">
-                      <dt className="text-xs text-gray-400">골라인까지 거리</dt>
-                      <dd className="text-lg font-bold">{result.distanceM?.toFixed(1)} m</dd>
-                    </div>
-                    <div className="rounded-lg bg-black/30 p-3">
-                      <dt className="text-xs text-gray-400">발사각</dt>
-                      <dd className="text-lg font-bold">{result.elevDeg?.toFixed(0)}°</dd>
-                    </div>
-                    {cross && (
-                      <div className="col-span-2 rounded-lg bg-black/30 p-3">
-                        <dt className="text-xs text-gray-400">골라인 지날 때 높이</dt>
-                        <dd className="text-lg font-bold">
-                          {cross.z.toFixed(2)} m{" "}
-                          <span className="text-sm font-normal text-gray-400">
-                            {cross.z > crossbar
-                              ? `(크로스바 ${crossbar} m 위)`
-                              : Math.abs(cross.x) > GOALS[goalKind].w / 2
-                                ? "(골대 옆)"
-                                : "(골대 안쪽 높이)"}
-                          </span>
-                        </dd>
-                      </div>
-                    )}
-                  </dl>
-                  {result.reasons.length > 0 && (
-                    <ul className="mt-3 list-disc pl-5 text-xs text-gray-400 space-y-1">
-                      {result.reasons.map((r) => (
-                        <li key={r}>{r}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <p className="mt-3 text-xs text-gray-500 break-keep">
-                    &lsquo;추정&rsquo;은 폰 카메라의 화각을 정확히 몰라 범위로 보여 드린다는 뜻이에요. 위 그림의 분홍 선은 계산한 골대,
-                    주황 선은 계산한 공의 길입니다 — 영상 속 골대·공과 잘 겹칠수록 믿을 만해요.
-                  </p>
-                </div>
-              )}
-              <div className="flex gap-3">
-                <button type="button" onClick={reset} className="flex items-center gap-2 rounded-xl border border-white/20 px-4 py-3 text-sm">
-                  <RotateCcw size={16} /> 점 고치기
-                </button>
-                <label className="flex-1 cursor-pointer rounded-xl bg-white/10 px-4 py-3 text-center text-sm font-bold">
-                  다른 영상
-                  <input type="file" accept="video/*" className="hidden" onChange={onFile} />
-                </label>
-              </div>
-            </div>
-          )}
         </div>
-      </main>
-    </div>
+      </div>
+    );
+  else if (phase === "running")
+    top = (
+      <div className="w-full">
+        <h1 className="flex items-center gap-2 text-xl font-bold lefty:flex-row-reverse">
+          <Loader2 size={18} className="animate-spin text-[var(--color-neon-green)]" />
+          {progress.stage || "준비 중"}
+        </h1>
+        <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-white/10">
+          <div className="h-full bg-[var(--color-neon-green)] transition-all" style={{ width: `${Math.round(progress.p * 100)}%` }} />
+        </div>
+        <p className="mt-1.5 text-xs text-gray-500">영상을 천천히 재생하며 공을 따라가요. 화면을 끄지 말고 기다려 주세요.</p>
+      </div>
+    );
+  else
+    top = (
+      <div key="t-result" className="diag-in">
+        <h1 className="text-2xl font-bold">{result?.grade === "failed" ? "측정하지 못했어요" : "프리킥 결과"}</h1>
+        <p className="mt-1 text-sm text-gray-400">{resultCards.length > 1 ? "옆으로 넘겨 자세히 보기" : "점을 고치거나 다시 찍어 주세요"}</p>
+      </div>
+    );
+
+  /* ── 엄지 구석: 누르는 것 ── */
+  let dock: React.ReactNode = null;
+  if (phase === "pick")
+    dock = otherVideo(
+      `${btnPrimary} flex-col gap-0.5`,
+      <>
+        <span className="flex items-center gap-2">
+          <ImageIcon size={18} /> 영상 고르기 / 촬영하기
+        </span>
+        <span className="text-[11px] font-medium opacity-70">고른 뒤 골대·공을 몇 번 눌러 주면 나머지는 자동 (1분 안팎)</span>
+      </>,
+    );
+  else if (phase === "mark" && stage === "scene")
+    dock = (
+      <>
+        <input
+          type="range"
+          min={0}
+          max={Math.max(0.01, duration)}
+          step={0.01}
+          value={tapTime}
+          onChange={(e) => seekTo(Number(e.target.value))}
+          className="h-8 w-full accent-[var(--color-neon-green)]"
+          aria-label="장면 고르기"
+        />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => seekTo(Math.max(0, tapTime - FRAME_STEP))}
+            className={`${btnSecondary} px-3`}
+            aria-label="한 장면 앞으로"
+          >
+            <ChevronLeft size={16} /> 한 장면
+          </button>
+          <span className="flex-1 text-center font-mono text-xs text-gray-400">{tapTime.toFixed(2)}초</span>
+          <button
+            type="button"
+            onClick={() => seekTo(Math.min(duration, tapTime + FRAME_STEP))}
+            className={`${btnSecondary} px-3`}
+            aria-label="한 장면 뒤로"
+          >
+            한 장면 <ChevronRight size={16} />
+          </button>
+        </div>
+        <button type="button" onClick={() => setStage("goal")} className={btnPrimary}>
+          이 장면에서 골대 찍기
+        </button>
+      </>
+    );
+  else if (phase === "mark" && stage === "goal")
+    dock = (
+      <>
+        {goalN < 4 && !hiddenAsk && stepMode === "corner" && (
+          <button type="button" onClick={() => setHiddenAsk(true)} className={btnSecondary}>
+            <EyeOff size={16} /> 이 모서리가 안 보여요
+          </button>
+        )}
+        {goalN < 4 && hiddenAsk && (
+          <div className="flex flex-col gap-1.5 rounded-2xl border border-[#FFD400]/40 bg-[#FFD400]/5 p-2.5 text-sm">
+            <p className="px-1 text-xs text-gray-300 break-keep">가려졌거나 화면 밖이군요. 둘 중 하나를 골라 주세요.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setStepMode("edge");
+                setHiddenAsk(false);
+              }}
+              className="flex min-h-11 items-center gap-2 rounded-xl border border-[#FFD400]/60 px-3 py-2 text-left text-[#FFD400]"
+            >
+              <Scissors size={15} className="shrink-0" />
+              <span>
+                {goalN < 2 ? "기둥은 조금 보여요" : "크로스바는 조금 보여요"} → <strong>보이는 끝</strong> 찍기
+              </span>
+            </button>
+            <div className="flex gap-1.5 lefty:flex-row-reverse">
+              <button type="button" onClick={() => setHiddenAsk(false)} className="min-h-11 rounded-xl px-3 text-xs text-gray-400 underline">
+                아니요, 보여요
+              </button>
+              <button type="button" onClick={skipStep} className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-white/20 px-3 text-gray-200">
+                <EyeOff size={15} className="shrink-0" /> 아예 안 보여요 → 건너뛰기
+              </button>
+            </div>
+          </div>
+        )}
+        {goalN < 4 && stepMode === "edge" && (
+          <button type="button" onClick={() => setStepMode("corner")} className="min-h-10 text-xs text-gray-400 underline">
+            모서리가 보여요 — 모서리를 찍을게요
+          </button>
+        )}
+        <DockRow>
+          <button type="button" onClick={backToScene} className={btnSecondary}>
+            장면 다시
+          </button>
+          <button type="button" onClick={undo} disabled={!pts.length} className={btnSecondary}>
+            <Undo2 size={16} /> 되돌리기
+          </button>
+        </DockRow>
+      </>
+    );
+  else if (phase === "mark" && stage === "ball")
+    dock = (
+      <>
+        {pts.length >= 5 && ballD && (
+          <label className="flex items-center gap-3 text-sm">
+            <span className="shrink-0 text-gray-400">원 크기</span>
+            <input
+              type="range"
+              min={0.6}
+              max={1.6}
+              step={0.01}
+              value={ballScale}
+              onChange={(e) => setBallScale(Number(e.target.value))}
+              className="h-8 w-full accent-[var(--color-neon-blue)]"
+              aria-label="공 원 크기 맞추기"
+            />
+          </label>
+        )}
+        <DockRow>
+          <button type="button" onClick={undo} className={btnSecondary}>
+            <Undo2 size={16} /> 되돌리기
+          </button>
+          <button type="button" onClick={() => setStage("check")} disabled={pts.length < 5 || !ballD} className={btnPrimary}>
+            다음
+          </button>
+        </DockRow>
+      </>
+    );
+  else if (phase === "mark" && stage === "check")
+    dock = (
+      <>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1 text-xs text-gray-400">
+            골대 크기
+            <select
+              value={goalKind}
+              onChange={(e) => setGoalKind(e.target.value as GoalKind)}
+              className="h-11 rounded-xl border border-white/20 bg-white/10 px-2 text-sm font-bold text-white"
+            >
+              {(Object.keys(GOALS) as GoalKind[]).map((k) => (
+                <option key={k} value={k} className="bg-black">
+                  {GOAL_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-gray-400">
+            공 크기
+            <select
+              value={ballId}
+              onChange={(e) => setBallId(e.target.value as (typeof BALLS)[number]["id"])}
+              className="h-11 rounded-xl border border-white/20 bg-white/10 px-2 text-sm font-bold text-white"
+            >
+              {BALLS.map((b) => (
+                <option key={b.id} value={b.id} className="bg-black">
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <DockRow>
+          <button type="button" onClick={() => setStage("ball")} className={btnSecondary}>
+            뒤로
+          </button>
+          <button type="button" onClick={run} disabled={!canRun} className={btnPrimary}>
+            측정하기
+          </button>
+        </DockRow>
+      </>
+    );
+  else if (phase === "running")
+    dock = (
+      <button disabled className={btnSecondary}>
+        <Loader2 size={18} className="animate-spin" /> 분석 중…
+      </button>
+    );
+  else if (phase === "result")
+    dock = (
+      <DockRow>
+        <button type="button" onClick={reset} className={btnSecondary}>
+          <RotateCcw size={16} /> 점 고치기
+        </button>
+        {otherVideo(btnLight, "다른 영상")}
+      </DockRow>
+    );
+
+  return (
+    <ThumbScreen
+      back={{ label: "측정 고르기", href: "/start" }}
+      extra={
+        phase === "mark"
+          ? otherVideo("flex h-11 items-center rounded-full px-2 text-xs text-gray-500 underline", "다른 영상")
+          : undefined
+      }
+      top={
+        <>
+          {errorBox}
+          {top}
+        </>
+      }
+      dock={dock}
+    >
+      {phase === "pick" && (
+        <div key="m-pick" className="diag-in min-h-0 flex-1">
+          <ShootingGuide kind="rear" fit />
+        </div>
+      )}
+
+      {/* 영상 — 표시와 분석에 함께 쓴다. 단계가 바뀌어도 같은 요소 (결과에선 높이만 줄인다) */}
+      <div className={phase === "pick" ? "hidden" : "flex min-h-0 flex-1 flex-col gap-3"}>
+        <FitBox
+          aspect={size ? size.width / size.height : 16 / 9}
+          className={phase === "result" && resultCards.length ? "h-[40%] flex-none" : ""}
+          boxClassName="rounded-xl border border-white/10 bg-black"
+        >
+          {url && (
+            <video
+              ref={videoRef}
+              src={url}
+              playsInline
+              muted
+              preload="auto"
+              onLoadedMetadata={onLoaded}
+              onSeeked={onSeeked}
+              onLoadedData={grabFrame}
+              className={phase === "result" ? "hidden" : "absolute inset-0 h-full w-full object-contain"}
+            />
+          )}
+          {phase === "mark" && (
+            <canvas
+              ref={overlayRef}
+              className={`absolute inset-0 h-full w-full ${stage === "scene" ? "pointer-events-none" : "touch-none cursor-crosshair"}`}
+              onPointerDown={onDown}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
+            />
+          )}
+          {phase === "mark" && (
+            <canvas
+              ref={loupeRef}
+              width={160}
+              height={160}
+              className={`pointer-events-none absolute top-2 ${drag && size && drag.x < size.width / 2 ? "right-2" : "left-2"} h-28 w-28 rounded-lg border border-white/40 ${drag ? "" : "hidden"}`}
+            />
+          )}
+          {phase === "result" && <canvas ref={resultRef} className="absolute inset-0 h-full w-full" />}
+        </FitBox>
+
+        {phase === "result" && resultCards.length > 0 && (
+          <SwipeDeck labels={resultCards.map((c) => c.label)}>
+            {resultCards.map((c) => (
+              <div key={c.label} className="h-full">
+                {c.node}
+              </div>
+            ))}
+          </SwipeDeck>
+        )}
+      </div>
+    </ThumbScreen>
   );
 }

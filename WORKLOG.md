@@ -5,6 +5,45 @@
 
 ---
 
+## 2026-11-09 · Codex — 모바일 테스트용 한손 UI 릴리스
+
+- 사용자 화면 5개와 촬영 모드의 한손 UI, 손 선택 저장, 카드 전환을 한 커밋으로 묶음. `main` 푸시가 Vercel `shooting-like` 운영 배포를 시작함.
+- 검증: 분석 테스트 60개 어서션, 변경 파일 ESLint, Prisma Client 재생성 후 전체 TypeScript 검사 통과.
+- 영향 파일: `app/` 사용자 화면과 레이아웃, `components/thumb/`, `components/KickRecorder.tsx`, `components/ShootingGuide.tsx`, `lib/hand.ts`, `lib/chunk.ts`, `WORKLOG.md`. USB 분리 스크립트의 로컬 실행 권한 변경은 별개로 유지.
+- 후속: iPhone Safari·Android Chrome에서 실영상 결과 카드와 양손 조작 확인. 대각선 뒤 구도의 비교 영상은 USB `05.MP4`.
+
+---
+
+## 2026-11-09 · Codex — 한손 UI 인수인계 및 다음 검증 순서
+
+- `main`과 로컬 `origin/main` 추적 브랜치는 `3be603b`. 11-09 한손 UI는 작업 트리에 미커밋 상태로 있음. `scripts/refauto/usb_eject.sh`의 실행 권한 변경도 별도로 남아 있음.
+- 우선 실영상으로 `/analyze`와 `/analyze/freekick`의 성공·실패 결과 화면을 휴대폰에서 확인. 왼손·오른손의 버튼 접근, 카드 넘김, 영상·궤적 잘림을 확인한 뒤 한손 UI를 커밋·배포할 수 있음. 대각선 검증용 `05.MP4`의 Mac 원장 값은 72.2 km/h.
+- USB 원장 기준 영상 48개, 킥 판정 자동 확정 5·수동 확정 2·확인 필요 18·측정 불가 28·제외 2. Mac의 `refauto`·`refcollect` 작업은 둘 다 등록되어 있음.
+- `06.MP4`는 골대 일부, 성인 골대 기본값으로 61.4 km/h가 나왔으며 기존 `accepted`로 수동 확정 상태. 실제 골대 규격을 확인하고 재계산한 뒤 확정값으로 사용할 것. 관리자 골대 일부 수정의 저장 → Mac 재계산 → 동기화도 확인할 것.
+- 이번 작업에서는 로그·작업 트리·Mac 등록 상태·USB 원장을 대조함. 앱 실영상 테스트와 배포 상태 확인은 후속으로 남김. 변경 파일 `WORKLOG.md`.
+
+---
+
+## 2026-11-09 · Claude — 사용자 화면 5개: 스크롤 없는 한 화면 + 한손(왼엄지/오른엄지) 조작
+
+사용자 결정: 대각선 = 배치 + 전환 애니메이션 / 손 = 첫 실행에 묻고 모든 화면 구석 ⇄ / 넘치는 내용 = 좌우로 넘기는 카드 / 범위 = 사용자 화면 5개(관리자 제외).
+- 개념: 엄지 쪽 아래 구석 = 누르는 것, 반대편 위 구석 = 보기만 하는 것(제목·안내·결과). 프리킥처럼 엄지 구석(공) → 반대편 위(골대) 대각선.
+- 손 저장: `lib/hand.ts` (localStorage `fk-hand`, `<html data-hand>`). `app/layout.tsx` 의 첫 `<script>` 가 그리기 전에 붙여 새로고침 깜박임 없음.
+  CSS 변형 `lefty:` (`app/globals.css` `@custom-variant`) 로 좌우를 뒤집는다 — 서버 컴포넌트에서도 됨. 기본은 오른엄지
+- 공용 부품 `components/thumb/`: `ThumbScreen`(100dvh 틀: top / 가운데 / dock + 맨 아래 줄 뒤로·⇄), `DockRow`(주 버튼이 엄지 쪽), `btnPrimary/Secondary/Light`,
+  `HandToggle`, `HandAsk`(첫 실행 질문, 관리자 경로 제외), `SwipeDeck`·`DeckCard`(좌우 넘김 + 이름표), `FitBox`(비율 지키며 남는 칸에 맞춤 — 영상+캔버스), `useHand`.
+  `lib/chunk.ts` (목록 나누기 — 서버 컴포넌트에서도 쓰므로 'use client' 파일에 두면 안 됨)
+- 전환: `app/template.tsx` — 화면이 엄지 구석에서 대각선으로 들어오고 공 하나가 반대편 위로 날아감(CSS 애니메이션, reduced-motion 이면 끔). /admin 은 그대로
+- 화면별: 홈(공=측정 시작 버튼이 엄지 구석, 공→골대 점선. 공통 촬영 요령 목록은 홈에서 빼고 /start#guide 로) · /start(구도 그림 2개 + 고르기 버튼은 독, 안내는 넘기는 카드) ·
+  /leaderboard(7명씩 카드 3장) · /analyze(요령↔추가 설정 전환, 영상은 결과 때 높이만 줄이고 결과는 구속/검증/자세/피드백 카드) ·
+  `KickRecorder`(자체 한손 화면) · /analyze/freekick(단계 안내는 위, 조작은 독. 영상 요소는 단계 내내 같은 요소 유지 — 좌표 계산 그대로)
+- `ShootingGuide` 에 `fit` 옵션(그림이 남는 높이 채움 + 요령 2×2)
+- 확인: tsc(변경 파일 오류 없음)·eslint 통과. 클라우드에서 next dev + 헤드리스 Chromium, 375×667·390×844 × 오른/왼엄지 44가지 상태에서
+  세로·가로 스크롤 0, 화면 밖 버튼 0. 프리킥 점 찍기 화면은 실제 영상(01, webm 변환)으로 확인. **결과 화면(측정 끝난 뒤 카드)은 실제 분석을 못 돌려 브라우저로 아직 못 봄**
+- 주의(Codex): 새 사용자 화면은 `ThumbScreen` 으로 감싸고, 누르는 요소는 `dock` 에. 좌우 뒤집기는 JS 대신 `lefty:` 클래스로
+
+---
+
 ## 2026-11-08 (4) · Claude — 사용자 화면 사용법 정리 (디자인 유지, 흐름·문구만)
 
 사용자 결정: 전체 흐름 한 번에, 홈에서 "어디서 찍었나요?" 를 묻는다.

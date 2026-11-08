@@ -1,12 +1,18 @@
 import Link from "next/link";
-import { ArrowLeft, Trophy } from "lucide-react";
+import { ChevronRight, Trophy } from "lucide-react";
 import type { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 import { getPrisma } from "@/lib/prisma";
+import { ThumbScreen, btnPrimary } from "@/components/thumb/ThumbScreen";
+import { DeckCard, SwipeDeck } from "@/components/thumb/SwipeDeck";
+import { chunk } from "@/lib/chunk";
 
 // Server component. 빌드 때 DB 에 붙지 않도록 페이지는 요청마다 그리되,
 // 순위 조회 결과는 60초 캐시한다 — 조회 수가 늘어도 DB 조회는 1분에 한 번.
 export const dynamic = 'force-dynamic';
+
+/** 한 장에 7명 — 작은 폰(높이 667)에서도 스크롤 없이 들어간다. 20명이면 3장 */
+const PER_PAGE = 7;
 
 const loadTop = unstable_cache(
   async () =>
@@ -32,66 +38,61 @@ export default async function LeaderboardPage() {
     console.error("DB connection error:", err);
     // Ignore error if DB is not connected yet, show empty list
   }
+  const pages = chunk(analyses, PER_PAGE);
 
   return (
-    <div className="min-h-screen flex flex-col px-4 py-6 sm:p-8 relative">
-      <header className="w-full max-w-4xl mx-auto flex items-center justify-between mb-12">
-        <Link href="/" className="text-gray-400 hover:text-white flex items-center gap-2 transition-colors">
-          <ArrowLeft size={20} />
-          <span>홈으로</span>
-        </Link>
-        <div className="font-mono text-sm tracking-widest text-[var(--color-neon-blue)]">
-          RANKINGS
-        </div>
-      </header>
-
-      <main className="flex-1 w-full max-w-4xl mx-auto">
-        <div className="flex items-center gap-4 mb-8 border-b border-white/10 pb-6">
-          <div className="w-12 h-12 rounded-full bg-[var(--color-neon-blue)]/20 flex items-center justify-center text-[var(--color-neon-blue)]">
-            <Trophy size={24} />
+    <ThumbScreen
+      back={{ label: "홈", href: "/" }}
+      top={
+        <div className="flex items-center gap-3 lefty:flex-row-reverse">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--color-neon-blue)]/20 text-[var(--color-neon-blue)]">
+            <Trophy size={22} />
           </div>
           <div>
-            <h1 className="text-2xl sm:text-3xl font-bold">구속 순위</h1>
-            <p className="text-gray-400 text-sm">중력 검산을 통과한 측정만 올라갑니다.</p>
+            <h1 className="text-2xl font-bold">구속 순위</h1>
+            <p className="text-sm text-gray-400">중력 검산을 통과한 측정만 올라가요.</p>
           </div>
         </div>
-
-        <div className="glass-card overflow-hidden">
-          <table className="w-full text-left">
-            <thead className="bg-white/5 border-b border-white/10">
-              <tr>
-                <th className="p-3 sm:p-4 text-sm font-medium text-gray-400 whitespace-nowrap">순위</th>
-                <th className="p-3 sm:p-4 text-sm font-medium text-gray-400">닉네임</th>
-                <th className="p-3 sm:p-4 text-sm font-medium text-gray-400 whitespace-nowrap">구속</th>
-                <th className="p-3 sm:p-4 text-sm font-medium text-gray-400 text-right whitespace-nowrap">폼</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {analyses.length > 0 ? analyses.map((analysis, index) => {
-                const i = index + 1;
-                return (
-                  <tr key={analysis.id} className="hover:bg-white/5 transition-colors">
-                    <td className="p-3 sm:p-4">
-                      <span className={`font-mono text-lg font-bold ${i === 1 ? 'text-yellow-400' : i === 2 ? 'text-gray-300' : i === 3 ? 'text-amber-600' : 'text-gray-500'}`}>
+      }
+      dock={
+        <Link href="/start" className={btnPrimary}>
+          내 구속 재러 가기 <ChevronRight size={18} />
+        </Link>
+      }
+    >
+      {pages.length ? (
+        <SwipeDeck labels={pages.map((p, i) => `${i * PER_PAGE + 1}–${i * PER_PAGE + p.length}위`)}>
+          {pages.map((page, pi) => (
+            <DeckCard key={pi} className="gap-0 p-0">
+              <ol className="flex h-full flex-col divide-y divide-white/5">
+                {page.map((a, j) => {
+                  const i = pi * PER_PAGE + j + 1;
+                  return (
+                    <li key={a.id} className="flex min-h-0 flex-1 items-center gap-3 px-4">
+                      <span
+                        className={`w-9 shrink-0 font-mono text-lg font-bold ${i === 1 ? 'text-yellow-400' : i === 2 ? 'text-gray-300' : i === 3 ? 'text-amber-600' : 'text-gray-500'}`}
+                      >
                         #{i}
                       </span>
-                    </td>
-                    <td className="p-3 sm:p-4 font-medium break-all">{analysis.user?.nickname || 'Unknown Player'}</td>
-                    <td className="p-3 sm:p-4 font-mono text-[var(--color-neon-green)] whitespace-nowrap">{analysis.estimatedSpeedKmh} km/h</td>
-                    <td className="p-3 sm:p-4 text-right font-mono text-[var(--color-neon-blue)] whitespace-nowrap">{analysis.formScore}</td>
-                  </tr>
-                )
-              }) : (
-                <tr>
-                  <td colSpan={4} className="p-8 text-center text-gray-500">
-                    아직 기록이 없습니다. 첫 기록을 남겨보세요.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </main>
-    </div>
+                      <span className="min-w-0 flex-1 truncate font-medium">{a.user?.nickname || 'Unknown Player'}</span>
+                      <span className="shrink-0 text-right">
+                        <span className="block font-mono text-[15px] font-bold leading-tight text-[var(--color-neon-green)]">{a.estimatedSpeedKmh} km/h</span>
+                        <span className="block font-mono text-[11px] text-[var(--color-neon-blue)]">폼 {a.formScore}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+                {/* 마지막 장이 덜 찼어도 줄 높이를 같게 */}
+                {Array.from({ length: PER_PAGE - page.length }, (_, k) => (
+                  <li key={`e${k}`} className="flex-1" aria-hidden />
+                ))}
+              </ol>
+            </DeckCard>
+          ))}
+        </SwipeDeck>
+      ) : (
+        <DeckCard className="items-center justify-center text-center text-gray-400">아직 기록이 없습니다. 첫 기록을 남겨보세요.</DeckCard>
+      )}
+    </ThumbScreen>
   );
 }
