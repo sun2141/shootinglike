@@ -69,7 +69,7 @@ export default function StartPage() {
           </div>
           {guide && (
             <div className="mt-4 flex flex-col gap-3">
-              <ShootingGuide kind={guide} />
+              <ShootingGuide kind={guide} compact />
               <Link href={SHOT[guide].href} className="rounded-xl bg-[var(--color-neon-green)] px-4 py-3 text-center font-bold text-black">
                 찍었으면 {SHOT[guide].measure}으로
               </Link>

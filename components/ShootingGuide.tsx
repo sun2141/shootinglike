@@ -64,14 +64,14 @@ export function ShotDiagram({ kind, className = "" }: { kind: ShotKind; classNam
         </>
       ) : (
         <>
-          {/* 위쪽에 골대, 가운데 공, 폰은 공 뒤 대각선 아래에서 공과 골대를 함께 본다 */}
-          <path d="M60 14 H140" stroke={line} strokeWidth="1.5" />
+          {/* 위쪽에 골대, 가운데 공, 폰은 공 뒤 대각선 아래에서 공과 골대를 함께 본다 (공과 골대가 모두 시야 안) */}
+          <path d="M40 14 H160" stroke={line} strokeWidth="1.5" />
           <rect x="80" y="8" width="40" height="7" fill="none" stroke="#fff" strokeWidth="3" />
-          <circle cx="112" cy="70" r="6" fill={ball} />
-          <path d="M108 60 Q104 38 100 22" stroke={path} strokeWidth="3" strokeDasharray="7 5" fill="none" />
-          <path d="M94 26 L100 14 L106 26 Z" fill={path} />
-          <path d="M150 104 L70 6 M150 104 L136 4" stroke={phone} strokeOpacity="0.5" strokeWidth="1.5" fill="none" />
-          <rect x="144" y="100" width="16" height="10" rx="2" fill={phone} transform="rotate(-35 152 105)" />
+          <path d="M154 106 L70 6 M154 106 L132 6" stroke={phone} strokeOpacity="0.5" strokeWidth="1.5" fill="none" />
+          <circle cx="136" cy="74" r="6" fill={ball} />
+          <path d="M131 65 Q116 40 102 24" stroke={path} strokeWidth="3" strokeDasharray="7 5" fill="none" />
+          <path d="M95 28 L100 15 L107 27 Z" fill={path} />
+          <rect x="146" y="100" width="16" height="10" rx="2" fill={phone} transform="rotate(-35 154 105)" />
         </>
       )}
     </svg>

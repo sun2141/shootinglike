@@ -539,9 +539,9 @@ export default function AnalyzePage() {
   return (
     <div className="min-h-screen flex flex-col px-4 py-6 sm:p-8 relative">
       <header className="w-full max-w-4xl mx-auto flex flex-col gap-4 mb-12 sm:flex-row sm:items-center sm:justify-between">
-        <Link href="/" className="text-gray-400 hover:text-white flex items-center gap-2 transition-colors">
+        <Link href="/start" className="text-gray-400 hover:text-white flex items-center gap-2 transition-colors">
           <ArrowLeft size={20} />
-          <span>홈으로</span>
+          <span>측정 고르기</span>
         </Link>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="text-sm text-[var(--color-neon-green)] flex items-center justify-center gap-2">
