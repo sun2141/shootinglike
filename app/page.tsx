@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import { Anton } from 'next/font/google';
-import { Activity, ChevronRight, Target, Timer, Trophy, Zap } from 'lucide-react';
+import { Camera, ChevronRight, Smartphone, Timer, Trophy, Zap } from 'lucide-react';
 
 /**
- * 사용자 화면: 홈 · 구속 측정(/analyze) · 프리킥 측정(/analyze/freekick, 베타) · 리더보드.
+ * 사용자 화면: 홈 · 측정 고르기(/start: 어디서 찍었나요?) → 구속 측정(/analyze) · 프리킥 측정(/analyze/freekick, 베타) · 리더보드.
  * 관리자 화면(/admin)은 여기서 링크하지 않는다 — 주소로 직접 들어간다.
  *
  * 화면 자체가 위에서 본 경기장 한 면: 위 골대·페널티 박스에 제목, 하프라인의 센터서클에 주 버튼,
@@ -15,11 +15,12 @@ const display = Anton({ weight: '400', subsets: ['latin'], display: 'swap' });
 const INK = '#0E3A1C'; // 진한 잔디색 — 글자·그림자 공통
 const CHALK = 'rgba(255,255,255,0.92)'; // 분필선
 
+// 두 구도(옆에서 · 공 뒤 대각선) 공통 요령. 구도별 요령은 측정 고르기(/start)에서 그림과 함께 보여 준다
 const TIPS = [
-  { icon: Target, title: '옆에서', text: '공이 날아가는 방향과 직각으로' },
-  { icon: Zap, title: '60fps 이상', text: '30fps 는 궤적이 남지 않아요' },
-  { icon: Activity, title: '폰 고정', text: '공이 동전만 하게 보이는 거리' },
-  { icon: Timer, title: '킥 앞뒤 3초', text: '짧을수록 정확해요' },
+  { icon: Smartphone, title: '폰 고정', text: '세워 두고 공을 따라 돌리지 않기' },
+  { icon: Zap, title: '60fps', text: '빠른 슛도 끊기지 않게' },
+  { icon: Camera, title: '옆 또는 뒤 대각선', text: '어느 쪽인지는 측정 시작에서 골라요' },
+  { icon: Timer, title: '킥 앞뒤 2~3초', text: '짧을수록 정확해요' },
 ];
 
 const line = { borderColor: CHALK };
@@ -73,12 +74,12 @@ export default function Home() {
           <div className="absolute inset-x-[-14px] top-1/2 h-[2px] -translate-y-1/2" style={{ background: CHALK }} />
           <div className="absolute left-1/2 top-1/2 h-[236px] w-[236px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2" style={line} />
           <Link
-            href="/analyze"
+            href="/start"
             className="relative flex h-[176px] w-[176px] flex-col items-center justify-center rounded-full border-2 bg-white text-center transition-transform active:translate-y-[3px] focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-white"
             style={{ borderColor: INK, boxShadow: `0 6px 0 ${INK}` }}
           >
-            <span className="text-[22px] font-extrabold leading-tight">구속 측정</span>
-            <span className="mt-1 text-xs opacity-70">옆에서 찍은 슛 영상</span>
+            <span className="text-[22px] font-extrabold leading-tight">측정 시작</span>
+            <span className="mt-1 text-xs opacity-70">슛 영상 하나면 돼요</span>
             <span className="mt-3 flex h-8 w-8 items-center justify-center rounded-full text-white" style={{ background: INK }}>
               <ChevronRight size={18} />
             </span>
@@ -87,7 +88,7 @@ export default function Home() {
 
         {/* 아래 하프: 보조 버튼 둘 */}
         <div className="grid grid-cols-2 gap-3 px-1">
-          <KitButton href="/analyze/freekick" bg="#FFE15A" title="프리킥 측정" sub="공 뒤 대각선에서" tag="베타" />
+          <KitButton href="/start#guide" bg="#FFE15A" title="찍는 방법" sub="옆에서 · 뒤 대각선" icon={<Camera size={16} />} />
           <KitButton href="/leaderboard" bg="#A9E4FF" title="리더보드" sub="구속 순위" icon={<Trophy size={16} />} />
         </div>
 

@@ -29,6 +29,7 @@ import type { Measurement } from "@/lib/ballspeed/types";
 import { mergeMeasurement, measurementNotes, speedOnlyResult } from "@/lib/analysis/merge-measurement";
 import { ShareCard } from "@/components/ShareCard";
 import { KickRecorder } from "@/components/KickRecorder";
+import { ShootingGuide } from "@/components/ShootingGuide";
 import html2canvas from "html2canvas";
 
 const MAX_CLIENT_VIDEO_SIZE_BYTES = 100 * 1024 * 1024;
@@ -531,7 +532,8 @@ export default function AnalyzePage() {
     }
   };
 
-  const modelStatusText = modelError ? "MODEL ERROR" : isModelLoading ? "LOADING MODELS" : "ANALYSIS READY";
+  // 자세 분석 모델 상태 — 구속 측정은 모델 없이도 되므로, 사용자에게는 준비 중일 때만 짧게 알린다
+  const modelStatusText = isModelLoading ? "준비 중…" : modelError ? "자세 분석 없이 측정" : "";
   const uncertainty = analysisResult?.speedUncertainty ?? null;
 
   return (
@@ -542,7 +544,7 @@ export default function AnalyzePage() {
           <span>홈으로</span>
         </Link>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="font-mono text-sm tracking-widest text-[var(--color-neon-green)] flex items-center justify-center gap-2">
+          <div className="text-sm text-[var(--color-neon-green)] flex items-center justify-center gap-2">
             {isModelLoading && <Loader2 size={14} className="animate-spin" />}
             {modelError && <AlertTriangle size={14} className="text-yellow-300" />}
             {modelStatusText}
@@ -565,27 +567,25 @@ export default function AnalyzePage() {
         ) : !videoUrl ? (
           <div className="w-full max-w-2xl mt-12 flex flex-col gap-6">
             <div className="bg-white/5 backdrop-blur-sm border border-white/20 rounded-3xl p-8 flex flex-col items-center">
-              <h2 className="text-2xl font-bold mb-2">프리킥 영상 올리기</h2>
-              <p className="text-gray-400 text-sm max-w-sm text-center mb-4">
-                아래 네 가지를 지키면 대부분 측정됩니다. 하나라도 어긋나면 속도를 내보내지 않고 이유를 알려드립니다.
+              <h2 className="text-2xl font-bold mb-2">구속 측정 · 옆에서 찍은 영상</h2>
+              <p className="text-gray-400 text-sm max-w-sm text-center mb-4 break-keep">
+                아래처럼 찍은 영상을 골라 주세요. 조건이 맞지 않으면 속도 대신 이유를 알려드립니다.
               </p>
-              <ul className="w-full max-w-md mb-8 grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
-                {[
-                  ["옆에서", "공이 날아가는 방향과 직각으로. 뒤나 앞에서 찍으면 못 잽니다"],
-                  ["60fps 이상", "30fps 는 빠른 슛의 궤적이 남지 않습니다"],
-                  ["폰 고정", "들고 따라가지 말고 세워두세요"],
-                  ["킥 앞뒤 2~3초", "길게 찍을수록 엉뚱한 장면을 킥으로 볼 수 있습니다"],
-                ].map(([title, desc]) => (
-                  <li key={title} className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
-                    <div className="font-bold text-white">{title}</div>
-                    <div className="text-xs text-gray-400 mt-0.5">{desc}</div>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="w-full max-w-md mb-6 flex flex-col gap-2">
+              <div className="w-full max-w-md mb-6">
+                <ShootingGuide kind="side" />
+              </div>
+              {/* 꼭 필요하지 않은 입력은 접어 둔다: 공 규격(기본 5호)·키(자세 분석용) */}
+              <details className="group w-full max-w-md mb-6 rounded-xl border border-white/10 bg-black/20">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <span className="font-bold text-white">추가 설정 (선택)</span>
+                  <span className="text-xs text-gray-400">
+                    {BALL_SPECS.find((b) => b.id === ballSizeId)?.label ?? "공 규격"} · 키 {playerHeightCm || "-"}cm
+                    <span className="ml-1 inline-block transition-transform group-open:rotate-180">▾</span>
+                  </span>
+                </summary>
+              <div className="flex flex-col gap-2 px-3 pb-3">
                 <label className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-black/20 px-4 py-3">
-                  <span className="text-sm font-bold text-white">키 보정 (선택)</span>
+                  <span className="text-sm font-bold text-white">차는 사람 키</span>
                   <div className="flex items-center gap-2">
                     <input
                       type="number"
@@ -621,11 +621,12 @@ export default function AnalyzePage() {
                   </select>
                 </label>
 
-                <p className="px-1 text-xs text-gray-500">
-                  구속은 규격이 고정된 <strong className="text-gray-300">공 크기</strong>로 환산하고, 공중의 공이 받는
-                  중력(9.81 m/s²)과 맞는지 검산해 확인합니다. 키는 자세 분석에만 쓰이며 구속에는 영향을 주지 않습니다.
+                <p className="px-1 text-xs text-gray-500 break-keep">
+                  구속은 크기가 정해진 <strong className="text-gray-300">공</strong>을 자로 삼아 계산하고, 날아가는 공이 중력대로
+                  떨어지는지 한 번 더 확인합니다. 키는 자세 분석에만 쓰여 구속에는 영향이 없습니다.
                 </p>
               </div>
+              </details>
 
               {modelError && (
                 <div className="w-full max-w-md mb-6 flex items-start gap-3 rounded-xl border border-yellow-300/30 bg-yellow-300/10 p-4 text-sm text-yellow-100">
@@ -722,13 +723,13 @@ export default function AnalyzePage() {
               {isAnalyzing && (
                 <div className="absolute top-4 right-4 bg-black/50 backdrop-blur-md px-4 py-2 rounded-full flex items-center gap-2 border border-white/10 text-sm font-mono text-[var(--color-neon-green)]">
                   <Activity size={16} className="animate-pulse" />
-                  ANALYZING {analysisProgress}%
+                  분석 중 {analysisProgress}%
                 </div>
               )}
 
               {impactDetected && (
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-[var(--color-neon-green)]/20 text-[var(--color-neon-green)] border border-[var(--color-neon-green)] px-6 py-2 rounded-full font-bold animate-bounce font-mono">
-                  IMPACT DETECTED!
+                  킥 순간을 찾았어요
                 </div>
               )}
             </div>
@@ -745,7 +746,7 @@ export default function AnalyzePage() {
                   className="px-8 py-3 rounded-full font-bold bg-white text-black hover:scale-105 transition-transform disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {isModelLoading ? <Loader2 className="animate-spin" size={20} /> : <Play size={20} />}
-                  {isModelLoading ? "모델 불러오는 중" : "측정 시작"}
+                  {isModelLoading ? "준비 중" : "측정 시작"}
                 </button>
               </div>
             )}
@@ -760,7 +761,7 @@ export default function AnalyzePage() {
                         <div className="text-3xl font-black text-yellow-300">판정 보류</div>
                         <div className="mt-2 text-xs text-gray-300">스케일을 검증하지 못해 속도를 기록하지 않았습니다</div>
                         <div className="mt-3 text-[10px] font-mono tracking-widest text-gray-500">
-                          아래 이유를 보고 다시 촬영해 주세요
+                          아래 이유를 보고 다시 찍어 주세요
                         </div>
                       </>
                     ) : (
@@ -769,19 +770,17 @@ export default function AnalyzePage() {
                         <div className="text-sm text-[var(--color-neon-green)] mt-2 font-mono font-bold tracking-widest">km/h</div>
                         {uncertainty && (
                           <div className="mt-2 text-xs font-mono text-gray-300">
-                            {uncertainty.lowKmh}–{uncertainty.highKmh} km/h · 신뢰도 {GRADE_LABEL[uncertainty.grade]}
+                            실제는 {uncertainty.lowKmh}~{uncertainty.highKmh} km/h 사이 · 믿을 만한 정도 {GRADE_LABEL[uncertainty.grade]}
                           </div>
                         )}
-                        <div className="mt-3 text-[10px] font-mono tracking-widest text-gray-500">
-                          {measurement?.gravityCheck
-                            ? `중력검산 통과 · 환산 x${measurement.gravityCheck.scaleFactor.toFixed(2)}`
-                            : `FIT ${analysisResult.trajectoryPoints}PT`}
+                        <div className="mt-3 text-xs text-gray-500">
+                          {measurement?.gravityCheck ? "중력 검산 통과" : `공 위치 ${analysisResult.trajectoryPoints}곳으로 계산`}
                         </div>
                       </>
                     )}
                     {analysisResult.referenceDistance && analysisResult.estimatedDistanceMeters !== undefined && (
-                      <div className="mt-2 text-[10px] font-mono tracking-widest text-[var(--color-neon-blue)]">
-                        DIST {analysisResult.estimatedDistanceMeters.toFixed(1)} m
+                      <div className="mt-2 text-xs text-[var(--color-neon-blue)]">
+                        날아간 거리 {analysisResult.estimatedDistanceMeters.toFixed(1)} m
                       </div>
                     )}
                   </div>
@@ -789,10 +788,8 @@ export default function AnalyzePage() {
                   <div className="glass-card p-6 flex flex-col items-center text-center border-t-4 border-t-[var(--color-neon-blue)] hover:-translate-y-2 transition-transform duration-300 shadow-[0_0_20px_rgba(0,255,255,0.1)] hover:shadow-[0_0_30px_rgba(0,255,255,0.3)]">
                     <div className="text-gray-400 text-sm mb-2 font-mono tracking-wider">자세 점수</div>
                     <div className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-br from-white to-gray-400 drop-shadow-sm">{analysisResult.formResult.score}</div>
-                    <div className="text-sm text-[var(--color-neon-blue)] mt-2 font-mono font-bold tracking-widest">/ 100 pts</div>
-                    <div className="mt-3 text-[10px] font-mono tracking-widest text-gray-500">
-                      {analysisResult.framesAnalyzed} FRAMES · {analysisResult.formResult.source.toUpperCase()}
-                    </div>
+                    <div className="text-sm text-[var(--color-neon-blue)] mt-2 font-mono font-bold tracking-widest">/ 100점</div>
+                    <div className="mt-3 text-xs text-gray-500">차는 자세를 본 점수예요</div>
                   </div>
 
                   <div className="glass-card p-6 flex flex-col items-center justify-center text-center border-t-4 border-t-purple-500 hover:-translate-y-2 transition-transform duration-300 shadow-[0_0_20px_rgba(168,85,247,0.1)] hover:shadow-[0_0_30px_rgba(168,85,247,0.3)] relative group">
@@ -840,13 +837,13 @@ export default function AnalyzePage() {
                             <div className="text-xl font-bold">{measurement.straightDistanceM !== null ? `${measurement.straightDistanceM.toFixed(1)}m` : "—"}</div>
                           </div>
                           <div>
-                            <div className="text-[10px] font-mono tracking-widest text-gray-500">연직가속도</div>
+                            <div className="text-[10px] font-mono tracking-widest text-gray-500">잰 중력 (9.8 이 정상)</div>
                             <div className="text-xl font-bold">{measurement.gravityCheck ? `${measurement.gravityCheck.measuredVerticalAccel.toFixed(1)}` : "—"}</div>
                           </div>
                         </div>
                         <p className="mt-4 text-xs text-gray-400">
-                          공중의 공은 연직 가속도가 9.81 m/s² 입니다. 측정값이 여기에 맞아야 화면의 픽셀이 실제 거리로 제대로 환산된 것이라,
-                          이 검산을 통과한 기록만 저장·공유됩니다.
+                          날아가는 공은 중력 때문에 정해진 만큼(9.8 m/s²) 떨어집니다. 영상에서 잰 값이 여기에 맞아야 거리 계산이 맞은 것이라,
+                          이 확인을 통과한 기록만 저장·공유됩니다.
                         </p>
                       </>
                     ) : (
@@ -863,7 +860,7 @@ export default function AnalyzePage() {
                           ))}
                         </ul>
                         <p className="mt-4 text-xs text-gray-400">
-                          잘 나오는 조건: 옆에서 · 60fps · 공이 화면에서 10px 이상 · 폰 고정 · 킥 앞뒤 2초만
+                          잘 나오는 조건: 옆에서 직각 · 60fps · 공이 너무 작지 않게 · 폰 고정 · 킥 앞뒤 2~3초
                         </p>
                       </>
                     )}
@@ -873,7 +870,7 @@ export default function AnalyzePage() {
                 <div className="glass-card p-6 border-t-4 border-t-[var(--color-neon-green)]/50">
                   <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
                     <Activity size={20} className="text-[var(--color-neon-green)]" />
-                    AI Feedback
+                    자세 피드백
                   </h3>
                   <ul className="space-y-3">
                     {analysisResult.feedbacks.map((feedback, index) => (

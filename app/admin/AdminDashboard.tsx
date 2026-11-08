@@ -354,6 +354,7 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
           <SectionTitle>사용자 화면</SectionTitle>
           <div className="glass-card divide-y divide-white/5 overflow-hidden">
             <NavRow href="/" icon={<Smartphone size={18} />} color="#ffffff" title="홈" desc="/" />
+            <NavRow href="/start" icon={<Target size={18} />} color="#ffffff" title="측정 고르기" desc="/start · 어디서 찍었나요? (홈의 '측정 시작')" />
             <NavRow href="/analyze" icon={<Target size={18} />} color="#ffffff" title="구속 측정" desc="/analyze · 옆에서 찍은 영상" />
             <NavRow href="/analyze/freekick" icon={<Video size={18} />} color="#ffffff" title="프리킥 측정" desc="/analyze/freekick · 대각선 뒤" badge="베타" muted />
             <NavRow href="/leaderboard" icon={<Trophy size={18} />} color="#ffffff" title="구속 순위" desc="/leaderboard" />
