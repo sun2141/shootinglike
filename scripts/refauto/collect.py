@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -219,8 +220,18 @@ def ytdlp(args, timeout=600):
     return r
 
 
+# '최근 영상' 검색: yt-dlp 2026.10 부터 최신순 검색(ytsearchdate)이 빠져서 'Unsupported url scheme' 로 실패한다.
+# 대신 유튜브 검색 주소에 필터(sp)를 붙인다 — 업로드 날짜 '이번 달' + 종류 '동영상' (protobuf 12 04 08 04 10 01).
+# 유튜브가 정렬 기준(최신순)은 없앴지만 업로드 날짜 필터는 남아 있어 이쪽이 더 오래간다.
+RECENT_SP = "EgQIBBAB"
+
+
 def search(query, n, by_date=False):
-    r = ytdlp(["--flat-playlist", "-J", f"{'ytsearchdate' if by_date else 'ytsearch'}{n}:{query}"], timeout=180)
+    if by_date:
+        url = "https://www.youtube.com/results?" + urllib.parse.urlencode({"search_query": query, "sp": RECENT_SP})
+        r = ytdlp(["--flat-playlist", "-J", "--playlist-end", str(n), url], timeout=180)   # 검색 주소는 끝없이 넘겨지므로 개수 제한 필수
+    else:
+        r = ytdlp(["--flat-playlist", "-J", f"ytsearch{n}:{query}"], timeout=180)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or "").strip().splitlines()[-1:] or ["검색 실패"])
     d = json.loads(r.stdout or "{}")
@@ -337,7 +348,7 @@ def cycle(folder, base, dry_run=False, opts=None, log=print):
         sources = load_json(SOURCES_FILE, {})
         seen = st["seen"]
 
-        # 1) 검색 — 같은 검색어는 관련도순과 최신순을 번갈아 써서 날마다 새 영상이 나오게 한다
+        # 1) 검색 — 같은 검색어는 관련도순과 '이번 달 업로드'를 번갈아 써서 날마다 새 영상이 나오게 한다
         cur = st.get("cursor", 0)
         picked = [(QUERIES[(cur + i) % len(QUERIES)], ((cur + i) // len(QUERIES)) % 2 == 1) for i in range(o["queries"])]
         st["cursor"] = cur + o["queries"]
@@ -345,7 +356,7 @@ def cycle(folder, base, dry_run=False, opts=None, log=print):
         for q, by_date in picked:
             try:
                 res = search(q, o["per_query"], by_date)
-                log(f"검색 '{q}'{' (최신순)' if by_date else ''}: {len(res)}개")
+                log(f"검색 '{q}'{' (이번 달 업로드)' if by_date else ''}: {len(res)}개")
                 for e in res:
                     found.setdefault(e["id"], {**e, "query": q})
             except Exception as e:  # 검색 하나가 실패해도 나머지는 계속
