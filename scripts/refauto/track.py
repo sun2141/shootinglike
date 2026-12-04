@@ -51,7 +51,9 @@ def camera_moves(reader, i0, i1, step=6):
 
 
 def track(reader, guide, kick_frame, stop_frame, stab=None, R=40, ball_px=None):
-    """guide: [(frame, x, y)] 원본 좌표의 거친 궤적. 반환: [(frame, t, x, y, 지름px)] (기준 프레임 좌표)."""
+    """guide: [(frame, x, y)] 원본 좌표의 거친 궤적. 반환: [(frame, t, x, y, 지름px)] (기준 프레임 좌표).
+    지름은 공 덩어리의 짧은 축(2차 모멘트 4σ) — 빠른 공은 진행 방향으로 번지므로 그 수직 방향이 실제 지름에 가깝다.
+    (골대 없이 재기에서 프레임별 거리로 쓴다. 밝은 면만 잡혀 실제보다 0.84~0.92배로 작게 나온다 — 레퍼런스에서 보정)"""
     g = np.array(guide, float)
     buf = deque(maxlen=7)
     out, miss = [], 0
@@ -103,14 +105,20 @@ def track(reader, guide, kick_frame, stop_frame, stab=None, R=40, ball_px=None):
                     continue          # 다리·몸통 같은 큰 덩어리
             sc = d
             if best is None or sc < best[0]:
-                best = (sc, bx, by, max(st[k, 2], st[k, 3]), st[k, 4])
+                best = (sc, bx, by, k, st[k, 4])
         if best is None:
             miss += 1
             if miss > 6:
                 break
             continue
         miss = 0
-        _, bx, by, dia, area = best
+        _, bx, by, comp, area = best
+        ys, xs = np.nonzero(lab == comp)
+        if len(xs) > 2:
+            ev = np.linalg.eigvalsh(np.cov(np.vstack([xs, ys]).astype(float)))
+            dia = 4.0 * float(np.sqrt(max(ev[0], 1e-6)))
+        else:
+            dia = float(np.sqrt(area))
         pts.append((ci, bx, by))
         if stab is not None:
             Hm = stab.H(cf)

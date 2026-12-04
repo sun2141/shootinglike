@@ -157,7 +157,7 @@ def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
         "kick": k.get("kick"), "status": k.get("status"), "source": k.get("source", "auto"),
         "reasons": k.get("reasons", []), "notes": k.get("notes") or [],
         "speedKmh": f.get("speed_kmh"), "elevDeg": f.get("elev_deg"),
-        "distM": -f["P0"][1] if f.get("P0") else None, "rmsPx": f.get("rms_px"),
+        "distM": -f["P0"][1] if f.get("P0") and not f.get("no_goal") else None, "rmsPx": f.get("rms_px"),
         "trackPoints": k.get("track_points"),
         "data": {
             "coord_w": k.get("coord_w") or coord_w, "camera_motion_px": k.get("camera_motion_px"),
@@ -165,7 +165,8 @@ def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
             "goal_cross": f.get("goal_cross"), "goal": k.get("goal"),
             "calib": {x: calib.get(x) for x in ("f", "heights", "line_far_inliers", "line_rms_m", "ball_ratio", "reused_scene")},
             # 킥 지점(골대 좌표, m): x 가로(골대 가운데 0) · y 골라인까지(음수) · z 높이 — 페널티 지점(0, -11) 확인에 쓴다
-            "p0": [round(float(x), 3) for x in f["P0"]] if f.get("P0") else None,
+            "p0": [round(float(x), 3) for x in f["P0"]] if f.get("P0") and not f.get("no_goal") else None,
+            "no_goal": bool(f.get("no_goal")),      # 골대 없이 잰 킥 (골라인 거리 없음)
             **({"truth": truth.get("truth"), "penalty": truth.get("penalty")} if truth else {}),
         },
         "overlayImageId": ov_i["id"] if ov_i else None,

@@ -65,7 +65,7 @@ def make_handler(folder):
                     ks = []
                     for k in v.get("kicks", []):
                         ks.append({kk: k.get(kk) for kk in ("kick", "status", "reasons", "notes", "source", "ball_px", "goal", "track_points", "n_frames", "ref_frame", "camera_motion_px")} |
-                                  {"fit": {x: k["fit"].get(x) for x in ("speed_kmh", "elev_deg", "rms_px", "P0", "goal_cross")} if "fit" in k else None,
+                                  {"fit": {x: k["fit"].get(x) for x in ("speed_kmh", "elev_deg", "rms_px", "P0", "goal_cross", "no_goal")} if "fit" in k else None,
                                    "calib": {x: k.get("calib", {}).get(x) for x in ("f", "heights", "line_far_inliers", "line_rms_m", "reused_scene")},
                                    "frame_img": f"frames/{Path(v['file']).stem}_k{k.get('kick')}.jpg",
                                    "overlay_img": f"overlays/{Path(v['file']).stem}_k{k.get('kick')}.jpg"})
@@ -206,7 +206,7 @@ const sel=its.filter(i=>tab==='all'||i.k.status===tab);
 document.getElementById('grid').innerHTML=sel.map((i,n)=>{const k=i.k,f=k.fit,job=data.jobs[i.v.file];
 return `<div class="card">${k.fit?`<img loading="lazy" src="/img/${k.overlay_img}?t=${Date.now()}" alt="${i.v.file} 궤적">`:(k.kick?`<img loading="lazy" src="/img/${k.frame_img}" alt="${i.v.file}">`:'')}
 <div class="body"><div class="row"><span class="name">${i.v.file}${k.kick?' · 킥'+k.kick:''}</span><span class="pill ${k.status}">${KO[k.status]||k.status}</span></div>
-${f?`<div class="row"><span class="sp">${f.speed_kmh.toFixed(1)} km/h</span><span class="mut">발사각 ${f.elev_deg.toFixed(0)}° · 거리 ${(-f.P0[1]).toFixed(1)} m · 오차 ${f.rms_px.toFixed(1)}px</span></div>`:''}
+${f?`<div class="row"><span class="sp">${f.speed_kmh.toFixed(1)} km/h</span><span class="mut">발사각 ${f.elev_deg.toFixed(0)}° · ${f.no_goal?'골대 없이':'거리 '+(-f.P0[1]).toFixed(1)+' m'} · 오차 ${f.rms_px.toFixed(1)}px</span></div>`:''}
 ${(k.notes||[]).length?`<div class="mut">${k.notes.join(' · ')}</div>`:''}
 ${(k.reasons||[]).filter(x=>x).length?`<ul>${k.reasons.filter(x=>x).map(r=>`<li>${r}</li>`).join('')}</ul>`:''}
 ${job?`<div class="mut">${job}</div>`:''}

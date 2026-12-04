@@ -7,6 +7,7 @@ import numpy as np
 
 import calib
 import detect
+import goalless
 import physics
 import scan
 import track as trk
@@ -136,6 +137,7 @@ def process(video, out_dir, log=print):
     video = Path(video)
     meta = load_meta(video)
     info = probe(video)
+    info["sig"] = goalless.camera_sig(video, info)      # 같은 카메라인지 (골대 없이 재기의 렌즈 프로필)
     rd = Reader(video)
     results = []
     kicks, times, sc, _ = scan.find_kicks(video)
@@ -185,7 +187,13 @@ def process(video, out_dir, log=print):
         else:
             gp = detect.goal_partial(ref) if gl is None and "goal" not in mk else None
         if gl is None and gp is None:
-            rec.update(status="not_measurable", reasons=["골대를 찾지 못함 (기둥 하나와 그 위 크로스바 일부는 보여야 함)"])
+            lens = goalless.lens_for(out_dir.parent, info.get("sig"))
+            if lens is None:
+                rec.update(status="not_measurable", reasons=["골대를 찾지 못함 (기둥 하나와 그 위 크로스바 일부는 보여야 함)"])
+            else:
+                # 같은 카메라로 찍은 확정 레퍼런스가 있으면: 골대 없이 공 크기 + 중력으로
+                _goalless_kick(rec, rd, video, meta, mk, g0, s, k, ref, after, stab, moving, i0, pre0, pre1, lens,
+                               out_dir, fr_dir, kn, log)
             results.append(rec)
             continue
         if gp:
@@ -261,23 +269,13 @@ def process(video, out_dir, log=print):
             results.append(rec)
             continue
         # 4) 추적
-        guide = [(i, x * s, y * s) for i, x, y in g0]
-        # 스캔이 놓친 킥 직후 몇 프레임: 멈춘 공 위치에서 첫 스캔 점까지 잇는다
-        gap_px = np.hypot(guide[0][1] - b[0], guide[0][2] - b[1])
-        n_back = int(np.clip(round(gap_px / max(1.0, 1.4 * np.hypot(*v))), 0, 12))
-        if n_back:
-            guide = [(guide[0][0] - n_back, b[0], b[1])] + guide
-        pts = trk.track(rd, guide, guide[0][0] + 1, k["end"] + 90, stab, ball_px=b[2])
-        if len(pts) < 8:
-            rec.update(status="review", reasons=[f"공 추적 실패 ({len(pts)}점)"])
+        pts = _track_kick(rd, g0, s, b, v, k, stab)
+        if pts is None:
+            rec.update(status="review", reasons=["공 추적 실패"])
             results.append(rec)
             continue
-        pts = flight_part(pts)
         # 5) 궤적 맞춤
         P0 = cam.ground(np.array([[b[0], b[1]]]), bm / 2)[0]
-        # 킥 직후 공이 발·다리와 겹친 프레임은 뺀다 (멈춘 위치에서 공 지름 1.5배 이상 벗어난 뒤부터)
-        while len(pts) > 12 and np.hypot(pts[0][2] - b[0], pts[0][3] - b[1]) < 1.5 * b[2]:
-            pts = pts[1:]
         obs_t = [(t, x, y) for _, t, x, y, _ in pts[:150]]
         fitr = physics.fit_flight(cam, P0, obs_t)
         pts = pts[:fitr['n_used']]
@@ -286,7 +284,8 @@ def process(video, out_dir, log=print):
         rec.update(notes=diag.get("dropped", []), n_frames=int(cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FRAME_COUNT)),
                    ref_frame=int(max(0, i0 - 4)) if moving > 4 else int((pre0 + pre1) // 2))
         rec.update(cam=cam.to_dict(), calib=diag, fit=fitr, track_points=len(pts), camera_motion_px=round(moving, 1),
-                   ball_px=round(b[2], 1), goal=gl or diag.get("goal_est"), dummies=ds, track=[p[:4] for p in pts])
+                   ball_px=round(b[2], 1), goal=gl or diag.get("goal_est"), dummies=ds, track=[p[:4] for p in pts],
+                   track_dia=[round(p[4], 2) for p in pts])
         st, why = grade(rec)
         if mk.get("rejected"):
             st = "rejected"
@@ -300,6 +299,71 @@ def process(video, out_dir, log=print):
     good = [r for r in results if r.get("status") in ("A", "B", "review")]
     status = "freekick" if good else (results[0]["status"] if results else "not_freekick")
     return {"file": video.name, "status": status, "info": info, "meta": meta, "kicks": results}
+
+
+def _track_kick(rd, g0, s, b, v, k, stab):
+    """멈춘 공 b 에서 출발해 공을 따라간다 → 자유 비행 구간 점들 [(frame, t, x, y, 지름)] 또는 None."""
+    guide = [(i, x * s, y * s) for i, x, y in g0]
+    # 스캔이 놓친 킥 직후 몇 프레임: 멈춘 공 위치에서 첫 스캔 점까지 잇는다
+    gap_px = np.hypot(guide[0][1] - b[0], guide[0][2] - b[1])
+    n_back = int(np.clip(round(gap_px / max(1.0, 1.4 * np.hypot(*v))), 0, 12))
+    if n_back:
+        guide = [(guide[0][0] - n_back, b[0], b[1])] + guide
+    pts = trk.track(rd, guide, guide[0][0] + 1, k["end"] + 90, stab, ball_px=b[2])
+    if len(pts) < 8:
+        return None
+    pts = flight_part(pts)
+    # 킥 직후 공이 발·다리와 겹친 프레임은 뺀다 (멈춘 위치에서 공 지름 1.5배 이상 벗어난 뒤부터)
+    while len(pts) > 12 and np.hypot(pts[0][2] - b[0], pts[0][3] - b[1]) < 1.5 * b[2]:
+        pts = pts[1:]
+    return pts
+
+
+def _goalless_kick(rec, rd, video, meta, mk, g0, s, k, ref, after, stab, moving, i0, pre0, pre1, lens,
+                   out_dir, fr_dir, kn, log):
+    """골대가 안 보이는 킥: 같은 카메라 레퍼런스의 초점거리 + 공 크기 + 중력으로 잰다 (goalless.py). rec 을 채운다."""
+    W, H = ref.shape[1], ref.shape[0]
+    (fx, fy), (sx, sy) = np.array(g0[0][1:]) * s, np.array(g0[min(3, len(g0) - 1)][1:]) * s
+    v = np.array([sx - fx, sy - fy]) / max(1, min(3, len(g0) - 1))
+    if "ball" in mk:
+        b = (mk["ball"][0], mk["ball"][1], mk["ball"][2], 0)
+    else:
+        b = detect.rest_ball(ref, after, (fx, fy), v, dmin=5, dmax=0.08 * W)
+    common = dict(n_frames=int(cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FRAME_COUNT)),
+                  ref_frame=int(max(0, i0 - 4)) if moving > 4 else int((pre0 + pre1) // 2))
+    if b is None:
+        rec.update(status="review", reasons=["골대가 안 보여 공 크기로 재려 했지만 멈춘 공을 찾지 못함"], **common)
+        return
+    pts = _track_kick(rd, g0, s, b, v, k, stab)
+    if pts is None or len(pts) < 10:
+        rec.update(status="review", reasons=["골대가 안 보여 공 크기로 재려 했지만 공 추적 실패"], **common)
+        return
+    bm = BALL_M.get(int(meta.get("ball") or 5), 0.22)
+    fitr = goalless.fit_flight([(t, x, y) for _, t, x, y, _ in pts[:150]], [p[4] for p in pts[:150]], lens, (W, H),
+                               (b[0], b[1]), b[2], ball_d=bm)
+    if fitr is None:
+        rec.update(status="review", reasons=["골대 없이 궤적 맞춤 실패"], **common)
+        return
+    cam = fitr.pop("_cam")
+    fitr.pop("_x", None)
+    fitr.pop("_res", None)
+    pts = pts[:fitr["n_used"]]
+    rec.update(cam=cam.to_dict(), calib={"f": lens["f"], "goalless": True, "lens": rec_lens(lens), "heights": []},
+               fit=fitr, track_points=len(pts), camera_motion_px=round(moving, 1), ball_px=round(b[2], 1), goal=None,
+               dummies=[], track=[p[:4] for p in pts], track_dia=[round(p[4], 2) for p in pts], notes=[], **common)
+    st, why = goalless.grade(rec, lens)
+    if mk.get("rejected"):
+        st = "rejected"
+    elif mk.get("accepted"):
+        st, why = "manual", why + ["사람이 확인 페이지에서 확정"]
+    rec.update(status=st, reasons=why)
+    overlay(ref, cam, rec, out_dir / f"{video.stem}_k{kn + 1}.jpg")
+    rec["candidates"] = candidate_frames(rd, video, kn + 1, fr_dir, rec["n_frames"]) if moving <= 4 else []
+    log(f"  킥{kn + 1}: {fitr['speed_kmh']:.1f} km/h (골대 없이), 판정 {st} {'; '.join(why[1:])}")
+
+
+def rec_lens(lens):
+    return {x: lens.get(x) for x in ("f", "kr", "kd", "kd_measured", "refs")}
 
 
 def flight_part(pts, min_n=15):
@@ -334,6 +398,7 @@ def candidate_frames(rd, video, kick_no, fr_dir, n_frames, count=6):
 
 def overlay(ref, cam, rec, path):
     img = ref.copy()
+    no_goal = rec["fit"].get("no_goal")         # 골대 없이 잰 킥: 세계 좌표가 골대 기준이 아니라 경기장 선·골라인 거리를 그리지 않는다
     A = lambda x, y, z=0: np.array([x, y, z], float)
     segs = []
     for pts in ([A(-9.16, 0), A(-9.16, -5.5), A(9.16, -5.5), A(9.16, 0)],
@@ -344,7 +409,7 @@ def overlay(ref, cam, rec, path):
     ang = np.linspace(np.radians(-53), np.radians(53), 60)
     segs.append(np.array([[9.15 * np.sin(a), -11 - 9.15 * np.cos(a), 0] for a in ang]))
     fwd = cam.R.T @ [0, 0, 1]
-    for sgm in segs:
+    for sgm in ([] if no_goal else segs):
         sgm = sgm[((sgm - cam.C) @ fwd) > 0.5]
         if len(sgm) > 1:
             cv2.polylines(img, [cam.proj(sgm).astype(np.int32).reshape(-1, 1, 2)], False, (255, 0, 255), 2)
@@ -357,7 +422,8 @@ def overlay(ref, cam, rec, path):
     if len(P) > 1:
         cv2.polylines(img, [cam.proj(P).astype(np.int32).reshape(-1, 1, 2)], False, (0, 165, 255), 3)
     f = rec["fit"]
-    txt = f"{f['speed_kmh']:.0f} km/h  {f['elev_deg']:.0f} deg  {-f['P0'][1]:.1f} m  [{rec['status']}]"
+    dist = "no goal" if no_goal else f"{-f['P0'][1]:.1f} m"
+    txt = f"{f['speed_kmh']:.0f} km/h  {f['elev_deg']:.0f} deg  {dist}  [{rec['status']}]"
     cv2.rectangle(img, (15, 15), (30 + 17 * len(txt), 62), (0, 0, 0), -1)
     cv2.putText(img, txt, (25, 52), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
     path.parent.mkdir(parents=True, exist_ok=True)

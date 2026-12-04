@@ -78,7 +78,7 @@ def rows(led):
             yield {
                 "file": v["file"], "kick": k["kick"], "status": k["status"],
                 "speed_kmh": round(f["speed_kmh"], 1), "launch_deg": round(f["elev_deg"], 1),
-                "kick_to_goalline_m": round(-f["P0"][1], 1),
+                "kick_to_goalline_m": "" if f.get("no_goal") else round(-f["P0"][1], 1),
                 "goal_cross_z_m": round(f["goal_cross"]["z"], 2) if f.get("goal_cross") else "",
                 "kick_time_s": round(f["t_kick"], 3), "track_points": k.get("track_points"),
                 "fit_rms_px": round(f["rms_px"], 2), "focal_px": round(k["calib"]["f"]),
@@ -123,6 +123,12 @@ def run(folder, redo=False, only=None):
     vids = [p for p in vids if p not in fresh]
     seen, done, dups = {}, [], []
     known = {fp: lib.path_of(folder, v) for fp, v in led["videos"].items()}
+    # 골대 없이 재기용 렌즈 프로필: 확정 킥으로 카메라별 초점거리·공 크기 보정 (처리 전에 만들어 이번 실행에 쓴다)
+    try:
+        import goalless
+        goalless.update_lenses(out, led, folder, lib.path_of)
+    except Exception:
+        traceback.print_exc()
     for p in vids:
         if lib.paused():
             print("일시정지 요청 — 여기서 멈춥니다 (USB 안전 분리)")
@@ -165,6 +171,11 @@ def run(folder, redo=False, only=None):
         save_ledger(out, led)
         print(f"  → {status_ko(r)}")
         done.append(p.name)
+    try:
+        import goalless
+        goalless.update_lenses(out, led, folder, lib.path_of)    # 이번에 새로 확정된 킥도 반영 (다음 실행부터 쓴다)
+    except Exception:
+        traceback.print_exc()
     try:
         lib.organize(folder, led, dups, should_stop=lib.paused)
     except Exception:

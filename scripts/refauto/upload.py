@@ -40,7 +40,7 @@ def payload(v, k, meta):
         "sourceFilename": v["file"],
         "knownSpeedKmh": round(f["speed_kmh"], 1),
         "measuredSpeedKmh": round(f["speed_kmh"], 1),
-        "knownDistanceMeters": round(-f["P0"][1], 2),
+        "knownDistanceMeters": None if f.get("no_goal") else round(-f["P0"][1], 2),
         "videoWidth": info.get("width"), "videoHeight": info.get("height"),
         "durationSeconds": dur, "fps": info.get("fps"),
         "timingStartSeconds": t0 if t_end > t0 else None,
