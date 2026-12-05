@@ -20,6 +20,7 @@ import { CORNER_STEPS, EDGE_STEPS, GOAL_TOO_LITTLE, goalHeightPx, goalInput, goa
 import { VideoFrameSource, processingSize } from "@/lib/rearview/browser";
 import { GOALS, goalObject, type GoalKind } from "@/lib/rearview/camera";
 import { fitRestBall, toGray } from "@/lib/rearview/track";
+import { captureLabel, readCaptureInfo, type CaptureInfo } from "@/lib/capture-info";
 
 const BALLS = [
   { id: "5", label: "5호 (중학생 이상)", m: 0.22 },
@@ -79,6 +80,9 @@ export default function FreekickPage() {
   const [progress, setProgress] = useState<{ stage: string; p: number }>({ stage: "", p: 0 });
   const [result, setResult] = useState<RearviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 어떤 폰·렌즈로 찍었나 (파일 머리만 읽음). 아직은 기록·표시만 — 측정값에는 쓰지 않는다 */
+  const [capture, setCapture] = useState<CaptureInfo | null>(null);
+  const captureFor = useRef<File | null>(null);
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -100,6 +104,15 @@ export default function FreekickPage() {
     }
     setError(null);
     setResult(null);
+    setCapture(null);
+    captureFor.current = f;
+    readCaptureInfo(f)
+      .then((c) => {
+        if (captureFor.current === f) setCapture(c);
+      })
+      .catch(() => {
+        // 촬영 정보를 못 읽어도 측정은 그대로
+      });
     setPts([]);
     setModes([]);
     setStepMode("corner");
@@ -353,7 +366,7 @@ export default function FreekickPage() {
         onProgress: (stage, p) => setProgress({ stage, p }),
       });
       if (process.env.NODE_ENV !== "production") {
-        console.debug("[rearview]", JSON.stringify({ grade: r.grade, speed: r.speedKmh, range: r.speedRange, reasons: r.reasons, timings: r.timings, debug: r.debug && { ...r.debug, raw: r.debug.raw.slice(0, 40).map((q) => [+q.t.toFixed(3), Math.round(q.u), Math.round(q.v), q.dia]) }, n: r.track.length, ball: pts[4], ballD: ballD * ballScale, f: r.calib?.cam.f }));
+        console.debug("[rearview]", JSON.stringify({ grade: r.grade, speed: r.speedKmh, range: r.speedRange, reasons: r.reasons, timings: r.timings, debug: r.debug && { ...r.debug, raw: r.debug.raw.slice(0, 40).map((q) => [+q.t.toFixed(3), Math.round(q.u), Math.round(q.v), q.dia]) }, n: r.track.length, ball: pts[4], ballD: ballD * ballScale, f: r.calib?.cam.f, capture: capture && { ...capture, tags: undefined } }));
       }
       setResult(r);
       setPhase("result");
@@ -463,6 +476,7 @@ export default function FreekickPage() {
                 실제는 {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h 사이일 가능성이 커요
               </p>
             )}
+            {captureLabel(capture) && <p className="mt-1 break-keep text-xs text-gray-500">촬영: {captureLabel(capture)}</p>}
           </DeckCard>
         ),
       });

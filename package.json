@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node scripts/test-analysis.mjs",
+    "test:capture": "node scripts/test-capture-info.mts",
     "postinstall": "prisma generate",
     "jev:filter": "node scripts/jev-filter.mjs",
     "test:jev": "node scripts/test-jev-filter.mjs && node scripts/test-jev-collect.mjs",
