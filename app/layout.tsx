@@ -18,6 +18,16 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Freekick Master",
   description: "AI-powered freekick analysis app",
+  applicationName: "Freekick Master",
+  // iOS 홈 화면 추가: 주소창 없이 앱처럼 열리고, 아이콘 아래 이름은 'Freekick'.
+  // 아이콘(180px)은 app/apple-icon.png 파일 규칙으로 자동 연결된다.
+  appleWebApp: {
+    capable: true,
+    title: "Freekick",
+    statusBarStyle: "black-translucent",
+  },
+  // Next 는 표준 mobile-web-app-capable 만 내보내므로, 구형 iOS 용 이름도 함께 둔다.
+  other: { "apple-mobile-web-app-capable": "yes" },
 };
 
 // 노치·홈 바 영역까지 쓰고(safe-area 로 비켜 감), 확대로 한 화면 틀이 깨지지 않게

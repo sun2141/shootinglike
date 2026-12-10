@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-11 · Claude — 홈 화면 앱 아이콘 · PWA 설정
+
+- 축구공 + 네온 그린 궤적 아이콘을 새로 그림. `scripts/icons/make-icons.mjs`(sharp)로 `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `app/apple-icon.png`(180), `app/icon.svg` 생성. 디자인 바꾸면 이 스크립트만 고쳐 다시 실행.
+- `app/manifest.ts`: 이름 Freekick Master / Freekick, standalone, portrait, 배경·테마색 #0a0a0a, 아이콘 3종(any·maskable).
+- `app/layout.tsx`: `appleWebApp`(capable, title, black-translucent 상태바) + 구형 iOS 용 `apple-mobile-web-app-capable`.
+- 검증: tsc·ESLint 통과, 개발 서버에서 manifest·apple-touch-icon·아이콘 파일 200 확인.
+- 후속: 배포 후 폰에서 기존 홈 화면 바로가기를 지우고 다시 추가해야 새 아이콘이 보임.
+
+---
+
 ## 2026-12-10 · Claude — 찍는 방법 화면 2단 배치 · 영상 fps 표시
 
 - `/start#guide`(찍는 방법)를 측정 첫 화면과 같은 틀로: 위 구도 그림, 아래 2단(요령 세로 + 긴 버튼 '찍었으면 ○○ 측정'), 옆에서/대각선 전환은 긴 버튼 아래. 위쪽 설명이 잘리던 문제 해결.
