@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, EyeOff, ImageIcon, Loader2, RotateCcw, Scissors, Undo2 } from "lucide-react";
 import { GoalMap } from "@/components/GoalMap";
 import { ShotDiagram, ShotTips } from "@/components/ShootingGuide";
+import { FpsBadge } from "@/components/FpsBadge";
 import { ThumbScreen, DockRow, btnLight, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 import { DeckCard, SwipeDeck } from "@/components/thumb/SwipeDeck";
 import { chunk } from "@/lib/chunk";
@@ -577,10 +578,13 @@ export default function FreekickPage() {
         </ol>
         <div key={`t-${stage}`} className="diag-in text-sm">
           {stage === "scene" && (
-            <p className="break-keep">
-              <strong className="text-[var(--color-neon-green)]">공이 바닥에 멈춰 있고 아직 차기 전</strong>인 장면으로 옮겨 주세요.
-              <span className="text-gray-400"> 골대가 잘 보일수록 좋아요.</span>
-            </p>
+            <>
+              <p className="break-keep">
+                <strong className="text-[var(--color-neon-green)]">공이 바닥에 멈춰 있고 아직 차기 전</strong>인 장면으로 옮겨 주세요.
+                <span className="text-gray-400"> 골대가 잘 보일수록 좋아요.</span>
+              </p>
+              <FpsBadge fps={capture?.container.fps} className="mt-1.5" />
+            </>
           )}
           {stage === "goal" && (
             <div className="flex items-center gap-3 lefty:flex-row-reverse">
@@ -658,7 +662,7 @@ export default function FreekickPage() {
           <br />
           촬영하기
         </span>
-        <span className="text-[11px] font-medium leading-snug opacity-70">골대·공을 몇 번 누르면 나머지는 자동 (1분 안팎)</span>
+        <span className="text-[11px] font-medium leading-snug opacity-70">촬영은 60fps 로 맞추고</span>
       </>,
     );
   else if (phase === "mark" && stage === "scene")

@@ -29,6 +29,8 @@ import type { Measurement } from "@/lib/ballspeed/types";
 import { mergeMeasurement, measurementNotes, speedOnlyResult } from "@/lib/analysis/merge-measurement";
 import { ShareCard } from "@/components/ShareCard";
 import { ShotDiagram, ShotTips } from "@/components/ShootingGuide";
+import { FpsBadge } from "@/components/FpsBadge";
+import { readCaptureInfo } from "@/lib/capture-info";
 import { ThumbScreen, DockRow, btnLight, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 import { DeckCard, SwipeDeck } from "@/components/thumb/SwipeDeck";
 import { chunk } from "@/lib/chunk";
@@ -115,6 +117,9 @@ export default function AnalyzePage() {
   const [videoPreviewError, setVideoPreviewError] = useState<string | null>(null);
   const [isModelLoading, setIsModelLoading] = useState(true);
   const [modelError, setModelError] = useState<string | null>(null);
+  // 고른 영상의 fps (파일 머리에서 읽음) — 권장 60fps 인지 바로 보여 준다
+  const [videoFps, setVideoFps] = useState<number | null>(null);
+  const fpsFor = useRef<File | null>(null);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
@@ -328,6 +333,15 @@ export default function AnalyzePage() {
 
       const nextUrl = URL.createObjectURL(file);
       videoUrlRef.current = nextUrl;
+      setVideoFps(null);
+      fpsFor.current = file;
+      readCaptureInfo(file)
+        .then((c) => {
+          if (fpsFor.current === file) setVideoFps(c.container.fps);
+        })
+        .catch(() => {
+          // fps 를 못 읽어도 측정은 그대로
+        });
       setVideoFile(file);
       setVideoUrl(nextUrl);
       setAnalysisResult(null);
@@ -717,6 +731,7 @@ export default function AnalyzePage() {
     <div key="t-ready" className="diag-in">
       <h1 className="text-2xl font-bold">이 영상으로 잴까요?</h1>
       <p className="mt-1 break-keep text-sm text-gray-400">킥 앞뒤 2~3초만 있으면 충분해요</p>
+      <FpsBadge fps={videoFps} className="mt-1.5" />
       {modelLine}
     </div>
   );
@@ -733,7 +748,7 @@ export default function AnalyzePage() {
           <br />
           촬영하기
         </span>
-        <span className="text-[11px] font-medium leading-snug opacity-70">고르면 바로 준비돼요</span>
+        <span className="text-[11px] font-medium leading-snug opacity-70">촬영은 60fps 로 맞추고</span>
       </label>
       <button
         type="button"

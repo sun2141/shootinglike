@@ -87,13 +87,13 @@ const SHOT_TIPS_SHORT: Record<ShotKind, { title: string; text: string }[]> = {
   side: [
     { title: "옆에서 직각으로", text: "공 길 옆 5~10 m. 앞·뒤에서 찍으면 못 재요" },
     { title: "폰을 세워 고정", text: "삼각대나 물건에 기대 두고, 공을 따라 돌리지 않기" },
-    { title: "60fps 켜기", text: "30fps 는 빠른 슛이 끊겨 보여요" },
+    { title: "60fps 켜기", text: "카메라 설정에서 켜기. 고르면 fps 를 알려 드려요" },
     { title: "킥 앞뒤 2~3초만", text: "길면 엉뚱한 장면을 킥으로 볼 수 있어요" },
   ],
   rear: [
     { title: "골대가 보이게", text: "전체가 가장 좋고, 적어도 기둥 하나(땅~꼭대기)" },
     { title: "폰을 세워 고정", text: "삼각대나 물건에 기대 두고, 공을 따라 돌리지 않기" },
-    { title: "기본 카메라(1×)·가로", text: "줌·0.5× 광각은 쓰지 않기. 60fps 있으면 켜기" },
+    { title: "1× · 가로 · 60fps", text: "줌·0.5× 광각은 쓰지 않기. 고르면 fps 를 알려 드려요" },
     { title: "킥 2초 전부터", text: "공이 골대에 닿을 때까지 찍어 주세요" },
   ],
 };

@@ -8,9 +8,8 @@
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { SHOT, ShootingGuide, ShotDiagram, type ShotKind } from "@/components/ShootingGuide";
-import { ThumbScreen, btnPrimary, btnSecondary } from "@/components/thumb/ThumbScreen";
-import { DeckCard, SwipeDeck } from "@/components/thumb/SwipeDeck";
+import { SHOT, ShotDiagram, ShotTips, type ShotKind } from "@/components/ShootingGuide";
+import { ThumbScreen, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 
 const KINDS: ShotKind[] = ["side", "rear"];
 
@@ -26,35 +25,51 @@ export default function StartPage() {
   const [guideIdx, setGuideIdx] = useState(0);
   const guideKind = KINDS[guideIdx] ?? "side";
 
+  // 찍는 방법: 구속·프리킥 측정 첫 화면과 같은 틀 — 위 구도 그림, 아래 2단(요령 세로 배열 + 긴 버튼)
   if (mode === "guide")
     return (
       <ThumbScreen
         back={{ label: "고르기로", onClick: () => setChosen("choose") }}
         top={
-          <div key="g" className="diag-in">
+          <div key={`g-${guideKind}`} className="diag-in">
             <h1 className="text-2xl font-bold">이렇게 찍어 주세요</h1>
-            <p className="mt-1 break-keep text-sm text-gray-400">옆으로 넘겨 두 구도를 비교해 보세요.</p>
+            <p className="mt-1 break-keep text-sm text-gray-400">
+              <strong className="text-white">{SHOT[guideKind].title}</strong> · {SHOT[guideKind].good}
+            </p>
           </div>
         }
+        side={<ShotTips kind={guideKind} />}
         dock={
-          <Link href={SHOT[guideKind].href} className={btnPrimary}>
-            찍었으면 {SHOT[guideKind].measure}으로 <ChevronRight size={18} />
-          </Link>
+          <>
+            <Link href={SHOT[guideKind].href} className={btnTall}>
+              <span className="leading-tight">
+                찍었으면
+                <br />
+                {SHOT[guideKind].measure}
+              </span>
+              <ChevronRight size={24} />
+            </Link>
+            {/* 두 구도 바꿔 보기 — 엄지 쪽 단 안 */}
+            <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/15 bg-white/5 p-1" role="tablist">
+              {KINDS.map((k, i) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="tab"
+                  aria-selected={guideIdx === i}
+                  onClick={() => setGuideIdx(i)}
+                  className={`min-h-10 rounded-xl px-1 text-xs leading-tight ${guideIdx === i ? "bg-white font-bold text-black" : "text-gray-300"}`}
+                >
+                  {k === "side" ? "옆에서" : "대각선"}
+                </button>
+              ))}
+            </div>
+          </>
         }
       >
-        <SwipeDeck labels={KINDS.map((k) => SHOT[k].title)} onIndex={setGuideIdx}>
-          {KINDS.map((k) => (
-            <DeckCard key={k} className="gap-2 p-3">
-              <div className="shrink-0">
-                <div className="text-base font-bold">{SHOT[k].title}</div>
-                <div className="break-keep text-xs text-gray-400">{SHOT[k].good}</div>
-              </div>
-              <div className="min-h-0 flex-1">
-                <ShootingGuide kind={k} fit />
-              </div>
-            </DeckCard>
-          ))}
-        </SwipeDeck>
+        <div key={`gm-${guideKind}`} className="diag-in flex min-h-0 flex-1 items-center justify-center">
+          <ShotDiagram kind={guideKind} className="h-full max-h-[220px] w-full" />
+        </div>
       </ThumbScreen>
     );
 
