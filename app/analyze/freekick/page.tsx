@@ -10,8 +10,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, EyeOff, ImageIcon, Loader2, RotateCcw, Scissors, Undo2 } from "lucide-react";
 import { GoalMap } from "@/components/GoalMap";
-import { ShootingGuide } from "@/components/ShootingGuide";
-import { ThumbScreen, DockRow, btnLight, btnPrimary, btnSecondary } from "@/components/thumb/ThumbScreen";
+import { ShotDiagram, ShotTips } from "@/components/ShootingGuide";
+import { ThumbScreen, DockRow, btnLight, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 import { DeckCard, SwipeDeck } from "@/components/thumb/SwipeDeck";
 import { chunk } from "@/lib/chunk";
 import { FitBox } from "@/components/thumb/FitBox";
@@ -650,12 +650,15 @@ export default function FreekickPage() {
   let dock: React.ReactNode = null;
   if (phase === "pick")
     dock = otherVideo(
-      `${btnPrimary} flex-col gap-0.5`,
+      btnTall,
       <>
-        <span className="flex items-center gap-2">
-          <ImageIcon size={18} /> 영상 고르기 / 촬영하기
+        <ImageIcon size={26} />
+        <span className="leading-tight">
+          영상 고르기
+          <br />
+          촬영하기
         </span>
-        <span className="text-[11px] font-medium opacity-70">고른 뒤 골대·공을 몇 번 눌러 주면 나머지는 자동 (1분 안팎)</span>
+        <span className="text-[11px] font-medium leading-snug opacity-70">골대·공을 몇 번 누르면 나머지는 자동 (1분 안팎)</span>
       </>,
     );
   else if (phase === "mark" && stage === "scene")
@@ -846,10 +849,11 @@ export default function FreekickPage() {
         </>
       }
       dock={dock}
+      side={phase === "pick" ? <ShotTips kind="rear" /> : undefined}
     >
       {phase === "pick" && (
-        <div key="m-pick" className="diag-in min-h-0 flex-1">
-          <ShootingGuide kind="rear" fit />
+        <div key="m-pick" className="diag-in flex min-h-0 flex-1 items-center justify-center">
+          <ShotDiagram kind="rear" className="h-full max-h-[220px] w-full" />
         </div>
       )}
 

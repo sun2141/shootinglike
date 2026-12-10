@@ -51,7 +51,7 @@ export default function Home() {
             <span className="text-[12px] font-semibold tracking-tight">중력으로 측정하는 프리킥</span>
           </div>
           <h1
-            className={`${display.className} mt-3 text-[clamp(2.1rem,8dvh,4.4rem)] leading-[0.95] tracking-wide text-white`}
+            className={`${display.className} mt-3 text-[clamp(2rem,7dvh,4.4rem)] leading-[0.95] tracking-wide text-white`}
             style={{ textShadow: `3px 4px 0 ${INK}` }}
           >
             HOW FAST
@@ -64,7 +64,7 @@ export default function Home() {
           <div className="absolute left-1/2 top-full h-[44px] w-[104px] -translate-x-1/2 rounded-b-full border-2 border-t-0" style={line} />
         </section>
 
-        <p className="mx-auto mt-[58px] shrink-0 break-keep text-center text-[14px] font-medium leading-snug">
+        <p className="mx-auto mt-[52px] shrink-0 break-keep text-center text-[14px] font-medium leading-snug">
           영상 하나로 공 속도를 잽니다. 장비는 필요 없어요.
           <br />
           검산을 통과한 값만, 안 되면 이유를 알려드려요.
@@ -98,6 +98,9 @@ export default function Home() {
             </span>
           </Link>
         </div>
+
+        {/* 엄지 받침: 공(주 버튼) 가운데가 화면 아래에서 40~45% 높이에 오도록 띄운다. 화면이 낮으면 이 자리부터 줄어든다 */}
+        <div className="min-h-0 shrink basis-[calc(31dvh-84px)]" aria-hidden />
 
         <div className="mt-3 flex shrink-0 justify-end lefty:justify-start">
           <HandToggle tone="pitch" />

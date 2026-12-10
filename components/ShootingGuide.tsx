@@ -79,6 +79,42 @@ export function ShotDiagram({ kind, className = "" }: { kind: ShotKind; classNam
 }
 
 /**
+ * 요령 네 가지를 세로로 — 측정 화면 아래 2단 배치의 엄지 반대편 단.
+ * 블럭들이 단 높이를 나눠 채운다.
+ */
+/** 좁은 세로 단에 들어가게 줄인 요령 (내용은 SHOT_TIPS 와 같다) */
+const SHOT_TIPS_SHORT: Record<ShotKind, { title: string; text: string }[]> = {
+  side: [
+    { title: "옆에서 직각으로", text: "공 길 옆 5~10 m. 앞·뒤에서 찍으면 못 재요" },
+    { title: "폰을 세워 고정", text: "삼각대나 물건에 기대 두고, 공을 따라 돌리지 않기" },
+    { title: "60fps 켜기", text: "30fps 는 빠른 슛이 끊겨 보여요" },
+    { title: "킥 앞뒤 2~3초만", text: "길면 엉뚱한 장면을 킥으로 볼 수 있어요" },
+  ],
+  rear: [
+    { title: "골대가 보이게", text: "전체가 가장 좋고, 적어도 기둥 하나(땅~꼭대기)" },
+    { title: "폰을 세워 고정", text: "삼각대나 물건에 기대 두고, 공을 따라 돌리지 않기" },
+    { title: "기본 카메라(1×)·가로", text: "줌·0.5× 광각은 쓰지 않기. 60fps 있으면 켜기" },
+    { title: "킥 2초 전부터", text: "공이 골대에 닿을 때까지 찍어 주세요" },
+  ],
+};
+
+export function ShotTips({ kind }: { kind: ShotKind }) {
+  return (
+    <ul className="flex h-full min-h-0 flex-col gap-1.5">
+      {SHOT_TIPS_SHORT[kind].map((t, i) => (
+        <li key={t.title} className="flex min-h-0 flex-1 items-center gap-2 overflow-hidden rounded-xl border border-white/10 bg-black/20 px-2.5 py-1.5">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center self-start rounded-full bg-white/10 text-[11px] font-bold text-white">{i + 1}</span>
+          <span className="min-w-0">
+            <span className="block text-[13px] font-bold leading-tight text-white">{t.title}</span>
+            <span className="mt-0.5 block break-keep text-[11px] leading-snug text-gray-400">{t.text}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
  * 구도 그림 + 요령 네 가지.
  * fit: 스크롤 없는 화면용 — 그림이 남는 높이를 채우고(작아질 수 있음), 요령은 2×2 로 촘촘하게.
  */

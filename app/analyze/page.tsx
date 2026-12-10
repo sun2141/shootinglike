@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
-  Camera,
   ChevronRight,
   ImageIcon,
   Loader2,
@@ -29,9 +28,8 @@ import { analyzeVideo } from "@/lib/ballspeed";
 import type { Measurement } from "@/lib/ballspeed/types";
 import { mergeMeasurement, measurementNotes, speedOnlyResult } from "@/lib/analysis/merge-measurement";
 import { ShareCard } from "@/components/ShareCard";
-import { KickRecorder } from "@/components/KickRecorder";
-import { ShootingGuide } from "@/components/ShootingGuide";
-import { ThumbScreen, DockRow, btnLight, btnPrimary, btnSecondary } from "@/components/thumb/ThumbScreen";
+import { ShotDiagram, ShotTips } from "@/components/ShootingGuide";
+import { ThumbScreen, DockRow, btnLight, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 import { DeckCard, SwipeDeck } from "@/components/thumb/SwipeDeck";
 import { chunk } from "@/lib/chunk";
 import { FitBox } from "@/components/thumb/FitBox";
@@ -123,7 +121,6 @@ export default function AnalyzePage() {
   const [analysisResult, setAnalysisResult] = useState<PipelineResult | null>(null);
   // 속도 측정은 ballspeed(중력 검산) 모듈이 맡는다. 포즈 파이프라인은 자세 피드백·오버레이용.
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
-  const [isRecording, setIsRecording] = useState(false);
   const [impactDetected, setImpactDetected] = useState(false);
   const [isPersistingAnalysis, setIsPersistingAnalysis] = useState(false);
   const [referenceCalibration, setReferenceCalibration] = useState<ReferenceCalibrationSummary | null>(null);
@@ -556,18 +553,6 @@ export default function AnalyzePage() {
     </div>
   );
 
-  // 촬영 모드는 카메라 화면 전체를 쓴다 (KickRecorder 가 자체 한손 화면)
-  if (isRecording)
-    return (
-      <KickRecorder
-        onRecorded={(file) => {
-          setIsRecording(false);
-          acceptVideoFile(file);
-        }}
-        onCancel={() => setIsRecording(false)}
-      />
-    );
-
   const failed = analysisResult?.confidence === "failed";
   const ballLabel = BALL_SPECS.find((b) => b.id === ballSizeId)?.label ?? "공 규격";
   const modelLine = modelStatusText ? (
@@ -737,28 +722,48 @@ export default function AnalyzePage() {
   );
 
   /* ── 엄지 구석: 누르는 것 ── */
+  // 처음 화면: 프리킥 측정과 같은 버튼 하나 — 폰이 앨범/카메라 중 고르게 해 준다
   const dock = !videoUrl ? (
     <>
+      <label className={`${btnTall} cursor-pointer`}>
+        <input type="file" accept="video/*" className="hidden" onChange={handleFileUpload} />
+        <ImageIcon size={26} />
+        <span className="leading-tight">
+          영상 고르기
+          <br />
+          촬영하기
+        </span>
+        <span className="text-[11px] font-medium leading-snug opacity-70">고르면 바로 준비돼요</span>
+      </label>
       <button
         type="button"
         onClick={() => setSettingsOpen((o) => !o)}
         aria-pressed={settingsOpen}
-        className="flex h-10 max-w-full items-center gap-1.5 self-end truncate rounded-full border border-white/15 bg-white/5 px-3.5 text-xs text-gray-300 lefty:self-start"
+        className="flex min-h-10 w-full items-center gap-1.5 rounded-2xl border border-white/15 bg-white/5 px-3 py-1.5 text-left text-xs leading-snug text-gray-300"
       >
         <Settings2 size={14} className="shrink-0" />
-        {settingsOpen ? "촬영 요령 보기" : `추가 설정 · ${ballLabel} · 키 ${playerHeightCm || "-"}cm`}
+        <span className="min-w-0 break-keep">
+          {settingsOpen ? (
+            "설정 닫기"
+          ) : (
+            <>
+              추가 설정
+              <span className="block text-[11px] text-gray-500">
+                {ballLabel.split(" (")[0]} · 키 {playerHeightCm || "-"}cm
+              </span>
+            </>
+          )}
+        </span>
       </button>
-      <DockRow>
-        <label className={`${btnSecondary} cursor-pointer`}>
-          <input type="file" accept="video/*" className="hidden" onChange={handleFileUpload} />
-          <ImageIcon size={18} className="text-[var(--color-neon-blue)]" />
-          앨범에서
-        </label>
-        <button type="button" onClick={() => setIsRecording(true)} className={btnPrimary}>
-          <Camera size={18} />
-          바로 촬영
-        </button>
-      </DockRow>
+      <Link
+        href="/analyze/freekick"
+        className="flex w-full items-center justify-between gap-1 rounded-2xl border border-[var(--color-neon-blue)]/40 bg-[var(--color-neon-blue)]/10 px-3 py-1.5 text-xs leading-snug"
+      >
+        <span className="min-w-0 break-keep text-gray-300">
+          공 뒤 대각선? <strong className="text-[var(--color-neon-blue)]">프리킥 측정</strong>
+        </span>
+        <ChevronRight size={14} className="shrink-0 text-[var(--color-neon-blue)]" />
+      </Link>
     </>
   ) : analysisResult ? (
     <DockRow>
@@ -796,7 +801,7 @@ export default function AnalyzePage() {
 
   return (
     <>
-      <ThumbScreen back={{ label: "측정 고르기", href: "/start" }} top={top} dock={dock}>
+      <ThumbScreen back={{ label: "측정 고르기", href: "/start" }} top={top} dock={dock} side={!videoUrl ? <ShotTips kind="side" /> : undefined}>
         {!videoUrl ? (
           <div key={settingsOpen ? "m-settings" : "m-guide"} className="diag-in flex min-h-0 flex-1 flex-col gap-2">
             {modelError && (
@@ -863,19 +868,10 @@ export default function AnalyzePage() {
                 )}
               </div>
             ) : (
-              <div className="min-h-0 flex-1">
-                <ShootingGuide kind="side" fit />
+              <div className="flex min-h-0 flex-1 items-center justify-center">
+                <ShotDiagram kind="side" className="h-full max-h-[220px] w-full" />
               </div>
             )}
-            <Link
-              href="/analyze/freekick"
-              className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-[var(--color-neon-blue)]/40 bg-[var(--color-neon-blue)]/10 px-3 py-2 text-xs lefty:flex-row-reverse"
-            >
-              <span className="text-gray-300">공 뒤 대각선에서 찍었나요?</span>
-              <span className="flex shrink-0 items-center font-bold text-[var(--color-neon-blue)]">
-                프리킥 측정 <ChevronRight size={14} />
-              </span>
-            </Link>
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-3">
