@@ -26,6 +26,7 @@
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "@serwist/next": "^9.5.11",
+    "better-auth": "^1.7.30",
     "clsx": "^2.1.1",
     "framer-motion": "^12.39.0",
     "html2canvas": "^1.4.1",

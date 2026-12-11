@@ -1,0 +1,90 @@
+import { NextResponse } from "next/server";
+import { getMember } from "@/lib/auth";
+import { getPrisma } from "@/lib/prisma";
+
+export const runtime = "nodejs";
+
+/**
+ * 회원 개인 기록.
+ * GET    → { best, records } (최근 50개, 최신순)
+ * POST   { kind, speedKmh, speedLo?, speedHi?, distM?, elevDeg?, grade?, clientKey, source?, measuredAt? } → 저장 (같은 clientKey 면 그대로)
+ * DELETE ?id= → 내 기록 하나 지우기
+ * 로그인하지 않았으면 401.
+ */
+
+const noStore = { "Cache-Control": "private, no-store" };
+const KINDS = new Set(["freekick"]);
+const SOURCES = new Set(["measure", "device-best"]);
+
+const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+
+const select = {
+  id: true,
+  kind: true,
+  speedKmh: true,
+  speedLo: true,
+  speedHi: true,
+  distM: true,
+  elevDeg: true,
+  grade: true,
+  source: true,
+  measuredAt: true,
+} as const;
+
+export async function GET(req: Request) {
+  const me = await getMember(req.headers);
+  if (!me) return NextResponse.json({ error: "login_required" }, { status: 401, headers: noStore });
+  const prisma = getPrisma();
+  const [best, records] = await Promise.all([
+    prisma.memberRecord.findFirst({ where: { memberId: me.id, kind: "freekick" }, orderBy: [{ speedKmh: "desc" }, { measuredAt: "asc" }], select }),
+    prisma.memberRecord.findMany({ where: { memberId: me.id }, orderBy: { measuredAt: "desc" }, take: 50, select }),
+  ]);
+  return NextResponse.json({ best, records }, { headers: noStore });
+}
+
+export async function POST(req: Request) {
+  const me = await getMember(req.headers);
+  if (!me) return NextResponse.json({ error: "login_required" }, { status: 401, headers: noStore });
+  let b: Record<string, unknown>;
+  try {
+    b = await req.json();
+  } catch {
+    return NextResponse.json({ error: "bad_json" }, { status: 400, headers: noStore });
+  }
+  const kind = typeof b.kind === "string" && KINDS.has(b.kind) ? b.kind : null;
+  const speedKmh = num(b.speedKmh, 5, 250);
+  const clientKey = typeof b.clientKey === "string" && /^[\w.:-]{6,80}$/.test(b.clientKey) ? b.clientKey : null;
+  if (!kind || speedKmh === null || !clientKey) return NextResponse.json({ error: "bad_record" }, { status: 400, headers: noStore });
+  const at = typeof b.measuredAt === "number" ? new Date(b.measuredAt) : new Date();
+  const measuredAt = Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 864e5 ? new Date() : at;
+
+  const prisma = getPrisma();
+  const rec = await prisma.memberRecord.upsert({
+    where: { memberId_clientKey: { memberId: me.id, clientKey } },
+    update: {},
+    create: {
+      memberId: me.id,
+      kind,
+      speedKmh,
+      speedLo: num(b.speedLo, 0, 300),
+      speedHi: num(b.speedHi, 0, 300),
+      distM: num(b.distM, 0, 100),
+      elevDeg: num(b.elevDeg, -30, 90),
+      grade: typeof b.grade === "string" ? b.grade.slice(0, 20) : null,
+      source: typeof b.source === "string" && SOURCES.has(b.source) ? b.source : "measure",
+      clientKey,
+      measuredAt,
+    },
+    select,
+  });
+  return NextResponse.json({ record: rec }, { headers: noStore });
+}
+
+export async function DELETE(req: Request) {
+  const me = await getMember(req.headers);
+  if (!me) return NextResponse.json({ error: "login_required" }, { status: 401, headers: noStore });
+  const id = new URL(req.url).searchParams.get("id");
+  if (!id) return NextResponse.json({ error: "id_required" }, { status: 400, headers: noStore });
+  const { count } = await getPrisma().memberRecord.deleteMany({ where: { id, memberId: me.id } });
+  return NextResponse.json({ deleted: count }, { headers: noStore });
+}

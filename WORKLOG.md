@@ -5,6 +5,19 @@
 
 ---
 
+## 2026-12-11 · Claude — 선택형 회원가입 (카카오·네이버·구글) + 내 기록 서버 저장
+
+- 라이브러리: Better Auth 1.7 (`lib/auth.ts`, `app/api/auth/[...all]/route.ts`, 브라우저 `lib/auth-client.ts`). `BETTER_AUTH_SECRET` 이 없으면 로그인 자체가 꺼지고(503) 앱은 그대로. 제공자는 `KAKAO_/NAVER_/GOOGLE_CLIENT_ID·SECRET` 이 있을 때만 켜짐. 설정 방법: `docs/LOGIN_SETUP.md`.
+- 개인정보 최소: 별명·프로필 사진만. 이메일은 받지 않고 `<제공자>-<id>@members.kickguru.invalid` 로 계정 구분 → 제공자가 다르면 다른 계정(계정 잇기 끔). 카카오 이메일은 비즈 앱 심사가 필요해 scope 에서 뺌.
+- DB: 새 테이블 Member·MemberSession·MemberAccount·MemberVerification·MemberRecord (마이그레이션 `20261211150000_add_members`, 추가만). 리더보드용 익명 `User` 와 별개. 탈퇴하면 기록까지 cascade 삭제.
+- API: `/api/me/records` GET(최고+최근 50)·POST(clientKey 로 중복 방지)·DELETE.
+- 화면: `/me` 내 기록(비회원=이 폰 최고 + 엄지 쪽 카카오·네이버·구글 버튼, 회원=서버 최고·최근 목록·로그아웃·탈퇴 2단계 확인), `/privacy` 개인정보 처리방침, 홈 아래 줄에 '내 기록' 버튼.
+- 연동(`lib/my-records.ts`): 로그인하면 폰의 `fk-best-freekick` 을 'device-best' 로 한 번 올리고, 서버 최고가 높으면 폰 값도 올림. 로그인 표시는 localStorage `kg-member` — 비회원은 서버로 아무것도 안 보냄. 프리킥 결과가 나오면 회원만 POST.
+- 검증: tsc·ESLint·next build 통과. 로컬 Postgres 로 마이그레이션 SQL 적용·스키마 일치 확인, 세 제공자 인가 URL 생성, 기록 저장·중복·검증·폰 기록 올리기·탈퇴(cascade) 확인. 실제 키로 로그인 확인은 키 발급 후.
+- 인스타그램: 일반 사용자 로그인 API 없음(Basic Display 2024-12 종료) → 넣지 않음.
+
+---
+
 ## 2026-12-11 · Claude — 화면 위 흐릿한 부분 제거
 
 - 원인: `ThumbScreen` 배경 장식(ShotTrail)의 골대 그림(흰 사각 테두리)이 모든 화면 왼쪽 위 제목 바로 뒤에 옅게 깔려 제목이 번져 보였음 + 점선이 제목을 지나감. ShotTrail 과 `trail` prop 을 통째로 삭제(디자인 단순화).

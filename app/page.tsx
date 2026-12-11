@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Anton } from 'next/font/google';
-import { Camera, ChevronRight, Trophy } from 'lucide-react';
+import { Camera, ChevronRight, Trophy, UserRound } from 'lucide-react';
 import { HandToggle } from '@/components/thumb/HandToggle';
 
 /**
@@ -102,7 +102,15 @@ export default function Home() {
         {/* 엄지 받침: 공(주 버튼) 가운데가 화면 아래에서 40~45% 높이에 오도록 띄운다. 화면이 낮으면 이 자리부터 줄어든다 */}
         <div className="min-h-0 shrink basis-[calc(31dvh-84px)]" aria-hidden />
 
-        <div className="mt-3 flex shrink-0 justify-end lefty:justify-start">
+        <div className="mt-3 flex shrink-0 justify-end gap-2 lefty:flex-row-reverse lefty:justify-start">
+          {/* 가입은 선택 — 내 기록(로그인하면 서버에 저장) */}
+          <Link
+            href="/me"
+            className="flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-[#0E3A1C]/40 bg-white/70 px-3 text-xs font-bold transition-transform active:scale-95"
+          >
+            <UserRound size={15} />
+            내 기록
+          </Link>
           <HandToggle tone="pitch" />
         </div>
       </div>

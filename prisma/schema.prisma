@@ -7,10 +7,10 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  nickname  String   @unique
-  deviceId  String?  @unique
-  createdAt DateTime @default(now())
+  id        String     @id @default(cuid())
+  nickname  String     @unique
+  deviceId  String?    @unique
+  createdAt DateTime   @default(now())
   analyses  Analysis[]
 }
 
@@ -27,28 +27,28 @@ model Analysis {
 }
 
 model ReferenceVideo {
-  id                  String   @id @default(cuid())
-  label               String
-  sourceFilename      String?
-  sourceMimeType      String?
-  sourceSizeBytes     Int?
-  sourceUrl           String?
-  knownSpeedKmh       Float
-  measuredSpeedKmh    Float
-  knownDistanceMeters Float?
-  ballDisplacementPx  Float?
-  bodyHeightPx        Float?
-  metersPerPixel      Float?
-  videoWidth          Int?
-  videoHeight         Int?
-  durationSeconds     Float?
-  fps                 Float?
-  timingStartSeconds  Float?
-  timingEndSeconds    Float?
-  timingSpeedKmh      Float?
-  playerHeightCm      Float?
-  cameraAngle         String?
-  calibrationFactor   Float
+  id                     String   @id @default(cuid())
+  label                  String
+  sourceFilename         String?
+  sourceMimeType         String?
+  sourceSizeBytes        Int?
+  sourceUrl              String?
+  knownSpeedKmh          Float
+  measuredSpeedKmh       Float
+  knownDistanceMeters    Float?
+  ballDisplacementPx     Float?
+  bodyHeightPx           Float?
+  metersPerPixel         Float?
+  videoWidth             Int?
+  videoHeight            Int?
+  durationSeconds        Float?
+  fps                    Float?
+  timingStartSeconds     Float?
+  timingEndSeconds       Float?
+  timingSpeedKmh         Float?
+  playerHeightCm         Float?
+  cameraAngle            String?
+  calibrationFactor      Float
   // Quality of the app-side measurement that produced `measuredSpeedKmh`.
   // Relative 1-sigma uncertainty (0..1) and its grade, as reported by the
   // analysis pipeline. NULL means the row predates quality tracking and is
@@ -64,10 +64,10 @@ model ReferenceVideo {
   scaleUncertainty       Float?
   ballDiameterPx         Float?
   ballDiameterCm         Float?
-  isActive            Boolean  @default(true)
-  notes               String?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  isActive               Boolean  @default(true)
+  notes                  String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   @@index([isActive, createdAt])
 }
@@ -81,10 +81,10 @@ model ReferenceVideo {
 model RefautoVideo {
   id          String        @id
   file        String
-  status      String        // freekick | not_freekick | error
+  status      String // freekick | not_freekick | error
   reason      String?
-  meta        Json?         // 영상별 정보 (키커 키, 골대 규격, 공 호수 …)
-  info        Json?         // 해상도·fps·길이
+  meta        Json? // 영상별 정보 (키커 키, 골대 규격, 공 호수 …)
+  info        Json? // 해상도·fps·길이
   processedAt DateTime?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -97,7 +97,7 @@ model RefautoKick {
   videoId         String
   video           RefautoVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
   kick            Int
-  status          String       // A | B | review | manual | rejected | not_measurable
+  status          String // A | B | review | manual | rejected | not_measurable
   source          String       @default("auto")
   reasons         Json?
   notes           Json?
@@ -106,11 +106,11 @@ model RefautoKick {
   distM           Float?
   rmsPx           Float?
   trackPoints     Int?
-  data            Json?        // 보정·골대·더미·좌표 기준 등 화면에 필요한 나머지
+  data            Json? // 보정·골대·더미·좌표 기준 등 화면에 필요한 나머지
   overlayImageId  String?
   frameImageId    String?
-  candidateFrames Json?        // [{n, imageId}] 키커를 찍을 수 있는 다른 장면들
-  referenceId     String?      // ReferenceVideo 로 등록했으면 그 id
+  candidateFrames Json? // [{n, imageId}] 키커를 찍을 수 있는 다른 장면들
+  referenceId     String? // ReferenceVideo 로 등록했으면 그 id
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
@@ -133,7 +133,7 @@ model RefautoEdit {
   id        String    @id @default(cuid())
   videoId   String
   kick      Int
-  action    String    // accept | reject | recompute
+  action    String // accept | reject | recompute
   meta      Json?
   clicks    Json?
   status    String    @default("pending") // pending | done | failed
@@ -149,4 +149,89 @@ model RefautoState {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// 선택형 회원 (구글·네이버·카카오 로그인) — lib/auth.ts (Better Auth)
+// 가입하지 않아도 앱은 그대로 쓴다. 가입한 사람만 개인 기록(MemberRecord)을 서버에 둔다.
+// 위의 User 는 리더보드용 익명 기기 프로필이라 따로 둔다.
+// ---------------------------------------------------------------------------
+
+model Member {
+  id            String          @id
+  name          String
+  email         String          @unique // 카카오처럼 이메일을 안 주는 곳은 <제공자>-<id>@members.kickguru.invalid
+  emailVerified Boolean         @default(false)
+  image         String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  sessions      MemberSession[]
+  accounts      MemberAccount[]
+  records       MemberRecord[]
+}
+
+model MemberSession {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      Member   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model MemberAccount {
+  id                    String    @id
+  accountId             String
+  providerId            String // google | naver | kakao
+  userId                String
+  user                  Member    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model MemberVerification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+/// 회원의 측정 기록 1개 (지금은 프리킥만). 탈퇴하면 같이 지워진다
+model MemberRecord {
+  id         String   @id @default(cuid())
+  memberId   String
+  member     Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  kind       String // freekick
+  speedKmh   Float
+  speedLo    Float?
+  speedHi    Float?
+  distM      Float?
+  elevDeg    Float?
+  grade      String?
+  clientKey  String // 기기에서 만든 키 — 같은 기록을 두 번 올려도 한 번만 저장
+  source     String   @default("measure") // measure | device-best (로그인 전 폰에 있던 최고 기록)
+  measuredAt DateTime
+  createdAt  DateTime @default(now())
+
+  @@unique([memberId, clientKey])
+  @@index([memberId, kind, speedKmh])
+  @@index([memberId, measuredAt])
 }

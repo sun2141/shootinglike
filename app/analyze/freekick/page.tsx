@@ -26,6 +26,7 @@ import { detectGoalOnCanvas } from "@/lib/rearview/goal-detect";
 import { drawResult, resultCrop, shareImage } from "@/lib/rearview/result-image";
 import { captureLabel, readCaptureInfo, type CaptureInfo } from "@/lib/capture-info";
 import { useVideoErrorRetry, useVideoWakeup, videoUrlFor } from "@/lib/ios-video";
+import { BEST_KEY, saveFreekickRecord, syncMyRecords } from "@/lib/my-records";
 
 const BALLS = [
   { id: "5", label: "5호 (중학생 이상)", m: 0.22 },
@@ -60,7 +61,6 @@ type View = { z: number; tx: number; ty: number };
 
 const MAX_FILE = 300 * 1024 * 1024;
 /** 내 최고 기록 (이 기기에만) */
-const BEST_KEY = "fk-best-freekick";
 
 /** 결과 그림용: 영상을 t 로 옮겨 처리 해상도로 한 장 뜬다 */
 function snapAt(v: HTMLVideoElement, t: number): Promise<HTMLCanvasElement | null> {
@@ -97,6 +97,10 @@ export default function FreekickPage() {
   const [showNote, setShowNote] = useState(false);
   const [sharing, setSharing] = useState(false);
   const phaseRef = useRef<Phase>("pick");
+  // 회원이면 다른 기기에서 세운 최고 기록도 '내 최고' 비교에 쓰도록 폰 기록을 맞춘다
+  useEffect(() => {
+    void syncMyRecords();
+  }, []);
 
   const [phase, setPhase] = useState<Phase>("pick");
   const [url, setUrl] = useState<string | null>(null);
@@ -719,6 +723,8 @@ export default function FreekickPage() {
           if (!prev || r.speedKmh > prev) localStorage.setItem(BEST_KEY, JSON.stringify({ kmh: Math.round(r.speedKmh), at: Date.now() }));
         } catch {}
         setBest({ prev, isNew: !prev || Math.round(r.speedKmh) > prev });
+        // 회원이면 서버 '내 기록'에도 (비회원은 아무것도 보내지 않음)
+        void saveFreekickRecord({ speedKmh: r.speedKmh, speedRange: r.speedRange, distanceM: r.distanceM, elevDeg: r.elevDeg, grade: r.grade });
       } else setBest(null);
       setShowNote(false);
       setResult(r);
