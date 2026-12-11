@@ -41,7 +41,10 @@ export class VideoFrameSource implements FrameSource {
   private readonly region: CanvasRenderingContext2D;
   private readonly thumbCtx: CanvasRenderingContext2D;
   private readonly thumbH: number;
-  /** 시험용: localStorage fk-seek=1 이면 모든 읽기를 한 장씩 탐색으로 */
+  /**
+   * 아이폰·아이패드: 재생하며 읽으면 그림이 시각보다 늦게 와(같은 그림이 여러 시각에 붙는다) 공이 꼭대기에서
+   * 멈춘 것처럼 잡히고 궤적이 낮아진다. 공 추적(full·slow)은 한 장씩 탐색해 읽는다. 시험용: localStorage fk-seek=1
+   */
   private readonly seekOnly: boolean;
 
   constructor(private readonly video: HTMLVideoElement) {
@@ -57,11 +60,13 @@ export class VideoFrameSource implements FrameSource {
     this.thumbH = Math.round((THUMB_W * this.height) / this.width);
     c2.height = this.thumbH;
     this.thumbCtx = c2.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    const ios = !!nav && (/iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1));
     let force = false;
     try {
       force = localStorage.getItem('fk-seek') === '1';
     } catch {}
-    this.seekOnly = force;
+    this.seekOnly = ios || force;
   }
 
   /** 한 장씩 탐색하며 읽기. 같은 그림이 다시 나오면(영상 프레임보다 촘촘히 탐색) 건너뛰고, 처음 보인 시각을 쓴다 */
@@ -153,7 +158,7 @@ export class VideoFrameSource implements FrameSource {
       }
       return { frames: n, dropped: 0 };
     }
-    if (this.seekOnly || quality === 'exact') return this.seekScan(t0, t1, quality === 'fast' ? 1 / 30 : 1 / 60, cb, onProgress);
+    if (quality === 'exact' || (this.seekOnly && quality !== 'fast')) return this.seekScan(t0, t1, 1 / 60, cb, onProgress);
     const rate = quality === 'fast' ? 2 : quality === 'full' ? 0.5 : 0.25;
     const times: number[] = [];
     await new Promise<void>((resolve, reject) => {
