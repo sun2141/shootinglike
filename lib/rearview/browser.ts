@@ -140,7 +140,11 @@ export class VideoFrameSource implements FrameSource {
         if (typeof VideoFrame !== 'undefined') {
           try {
             vf = new VideoFrame(v);
-            if (vf.timestamp !== null && Number.isFinite(vf.timestamp)) tf = vf.timestamp / 1e6;
+            // 붙잡은 프레임의 시각은 콜백 시각과 가까울 때만 믿는다.
+            // (아이폰 사파리는 영상 요소에서 만든 VideoFrame 의 시각이 0 이나 다른 기준으로 오는 일이 있다 →
+            //  그대로 쓰면 모든 프레임이 '시작 전'으로 걸러져 킥을 못 찾는다)
+            const ts = vf.timestamp !== null && Number.isFinite(vf.timestamp) ? vf.timestamp / 1e6 : NaN;
+            if (Math.abs(ts - t) < 0.25) tf = ts;
           } catch {
             vf = null;
           }
@@ -172,6 +176,18 @@ export class VideoFrameSource implements FrameSource {
       v.play().catch(reject);
     });
     v.playbackRate = 1;
+    // 재생하며 한 장도 못 받았으면(일부 아이폰) 한 장씩 탐색으로 다시 읽는다 — 느리지만 확실하다
+    if (!times.length && t1 - t0 > 0.05) {
+      const step = quality === 'fast' ? 1 / 30 : 1 / 60;
+      let n = 0;
+      for (let t = t0; t <= t1; t += step) {
+        await seek(v, t);
+        n++;
+        if (cb(this.access(t)) === false) break;
+        onProgress?.((t - t0) / Math.max(1e-3, t1 - t0));
+      }
+      return { frames: n, dropped: 0 };
+    }
     // 빠진 프레임 비율: 간격 중앙값의 1.5배를 넘는 틈
     let dropped = 0;
     if (times.length > 3) {

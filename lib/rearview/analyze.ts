@@ -235,7 +235,7 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
     return { data: g, width: n, height: n };
   };
   let finder: KickFinder | null = null;
-  await src.scan(
+  const kickScan = await src.scan(
     inp.tapTime,
     src.duration,
     'fast',
@@ -252,6 +252,8 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
   );
   timings.kick = now() - t;
   const tStart = (finder as KickFinder | null)?.result() ?? null;
+  if (tStart === null && kickScan.frames < 5)
+    return fail(`이 폰에서 영상을 재생하며 읽지 못했어요 (${kickScan.frames}장). 앱을 껐다 켜고 다시 해 보거나, 사파리에서 열어 주세요.`, { calib });
   if (tStart === null) return fail('공이 차이는 장면을 찾지 못했습니다. 공을 찍은 장면이 킥 전인지 확인해 주세요.', { calib });
 
   // 3) 추적: 관심 영역 = 멈춘 공 ~ 골대, 위로 골대 높이만큼 더
