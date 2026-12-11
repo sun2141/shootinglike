@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-12-11 · Claude — 프리킥 점 찍기: 길게 누를 때 아이폰 메뉴·물체 선택 막기
+
+- 사용자 제보: 오래 누르면 폰 선택 기능이 떠서 다음 점을 못 찍음, 모서리에 장애물이 걸치면 장애물이 선택됨(아이폰 '사진 속 물체 들어올리기').
+- `app/analyze/freekick/page.tsx`: 점 찍는 영상 상자에 passive:false touchstart/touchmove preventDefault, contextmenu·selectstart 막기, video 는 pointer-events-none·PiP 끔. 화면 전체에 `.no-callout`(globals.css: -webkit-touch-callout·user-select none).
+- 검증: tsc·ESLint 통과. 실폰 확인 필요.
+
+---
+
 ## 2026-12-11 · Claude — 프리킥 골대 단계: 자동 인식 · 느린 점 옮기기 · 확대
 
 - 골대 자동 인식: `lib/rearview/goal-detect.ts` 새로 추가. `scripts/refauto/detect.py` 의 `goal()`·`goal_partial()` 을 OpenCV 없이 TS 로 옮김(HSV 는 OpenCV 처럼 정수 반올림). refauto 장면 492장 중 488장이 파이썬과 같은 답(나머지 4장은 그물 앞 동점 갈림), 1920×1080 한 장 ~150–200ms. 숫자를 바꿀 땐 두 파일을 같이 고칠 것. 비교: `npx tsx scripts/rearview-app/goal-check.mts <jpg 폴더>`.

@@ -98,3 +98,12 @@
   .diag-in { animation: none; }
   .diag-ball { display: none; }
 }
+
+/* 점 찍는 화면: 길게 눌러도 아이폰 선택·복사 메뉴, 사진 속 물체 들어올리기가 뜨지 않게 */
+.no-callout,
+.no-callout * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}

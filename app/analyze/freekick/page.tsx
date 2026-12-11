@@ -115,6 +115,26 @@ export default function FreekickPage() {
   const [capture, setCapture] = useState<CaptureInfo | null>(null);
   const captureFor = useRef<File | null>(null);
 
+  // 아이폰: 길게 누르면 뜨는 선택·복사 메뉴, 사진 속 물체 들어올리기(장애물이 선택됨)를 막는다.
+  // React 의 터치 이벤트는 passive 라 preventDefault 가 안 먹으므로 직접 단다.
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || phase !== "mark") return;
+    const stop = (e: Event) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    el.addEventListener("touchstart", stop, { passive: false });
+    el.addEventListener("touchmove", stop, { passive: false });
+    el.addEventListener("contextmenu", stop);
+    el.addEventListener("selectstart", stop);
+    return () => {
+      el.removeEventListener("touchstart", stop);
+      el.removeEventListener("touchmove", stop);
+      el.removeEventListener("contextmenu", stop);
+      el.removeEventListener("selectstart", stop);
+    };
+  }, [phase, url]);
+
   /** 단계를 옮길 때마다 영상 확대는 원래대로 (골대 보던 확대로 공을 찾지 않게) */
   const goStage = (st: Stage) => {
     setStage(st);
@@ -1193,6 +1213,7 @@ export default function FreekickPage() {
 
   return (
     <ThumbScreen
+      className={phase === "mark" ? "no-callout" : undefined}
       back={{ label: "측정 고르기", href: "/start" }}
       extra={
         phase === "mark"
@@ -1222,7 +1243,7 @@ export default function FreekickPage() {
           className={phase === "result" && resultCards.length ? "h-[40%] flex-none" : phase === "mark" ? "-mx-4 w-[calc(100%+2rem)]" : ""}
           boxClassName={phase === "mark" ? "bg-black" : "rounded-xl border border-white/10 bg-black"}
         >
-          <div ref={boxRef} className="absolute inset-0 overflow-hidden">
+          <div ref={boxRef} className="no-callout absolute inset-0 overflow-hidden" onContextMenu={(e) => e.preventDefault()}>
           <div
             className="absolute inset-0 origin-top-left"
             style={phase === "mark" && view.z > 1 ? { transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.z})` } : undefined}
@@ -1234,11 +1255,13 @@ export default function FreekickPage() {
               playsInline
               muted
               preload="auto"
+              disablePictureInPicture
+              disableRemotePlayback
               onLoadedMetadata={onLoaded}
               onSeeked={onSeeked}
               onLoadedData={grabFrame}
               onError={onVideoError}
-              className={phase === "result" ? "hidden" : "absolute inset-0 h-full w-full object-contain"}
+              className={phase === "result" ? "hidden" : "pointer-events-none absolute inset-0 h-full w-full object-contain"}
             />
           )}
           {phase === "mark" && (
@@ -1249,6 +1272,7 @@ export default function FreekickPage() {
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onUp}
+              onContextMenu={(e) => e.preventDefault()}
             />
           )}
           </div>
