@@ -708,7 +708,7 @@ export default function FreekickPage() {
         onProgress: (stage, p) => setProgress({ stage, p }),
       });
       if (process.env.NODE_ENV !== "production") {
-        console.debug("[rearview]", JSON.stringify({ grade: r.grade, speed: r.speedKmh, range: r.speedRange, reasons: r.reasons, timings: r.timings, debug: r.debug && { ...r.debug, raw: r.debug.raw.slice(0, 40).map((q) => [+q.t.toFixed(3), Math.round(q.u), Math.round(q.v), q.dia]) }, n: r.track.length, ball: pts[4], ballD: ballD * ballScale, f: r.calib?.cam.f, capture: capture && { ...capture, tags: undefined } }));
+        console.debug("[rearview]", JSON.stringify({ grade: r.grade, speed: r.speedKmh, range: r.speedRange, reasons: r.reasons, timings: r.timings, debug: r.debug && { ...r.debug, raw: r.debug.raw.slice(0, 40).map((q) => [+q.t.toFixed(3), Math.round(q.u), Math.round(q.v), q.dia]) }, n: r.track.length, anchor: r.anchor, cross: r.goalCross, ball: pts[4], ballD: ballD * ballScale, f: r.calib?.cam.f, capture: capture && { ...capture, tags: undefined } }));
       }
       // 차기 직전 장면으로 다시 맞춰 계산했으면 결과 그림도 그 장면으로
       if (r.anchor) {
@@ -853,7 +853,7 @@ export default function FreekickPage() {
                   </ul>
                 )}
                 <p className="break-keep text-xs leading-relaxed text-gray-400">
-                  &lsquo;추정&rsquo;은 폰 카메라의 화각을 정확히 몰라 범위로 보여 드린다는 뜻이에요. 그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공의 길 — 영상 속
+                  &lsquo;추정&rsquo;은 폰 카메라의 화각을 정확히 몰라 범위로 보여 드린다는 뜻이에요. 그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공 궤적 — 영상 속
                   골대·공과 잘 겹칠수록 믿을 만해요.
                 </p>
                 {captureLabel(capture) && <p className="mt-1 text-xs text-gray-500">촬영: {captureLabel(capture)}</p>}
@@ -892,7 +892,7 @@ export default function FreekickPage() {
               {cross ? `${cross.z.toFixed(1)} m` : "-"}
               {cross && (
                 <span className="ml-1 text-[11px] font-normal text-gray-400">
-                  {cross.z > crossbar ? "크로스바 위" : Math.abs(cross.x) > GOALS[goalKind].w / 2 ? "골대 옆" : "골대 안"}
+                  {result.crossSeen === false ? "예상" : cross.z > crossbar ? "크로스바 위" : Math.abs(cross.x) > GOALS[goalKind].w / 2 ? "골대 옆" : "골대 안"}
                 </span>
               )}
             </span>
@@ -1374,7 +1374,7 @@ export default function FreekickPage() {
             <canvas ref={resultRef} className="absolute inset-0 h-full w-full" />
             {result?.calib && (
               <div className="pointer-events-none absolute bottom-1.5 left-2 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white">
-                <span className="text-[#ff3df5]">■</span>골대 <span className="ml-1 text-[#ffa500]">━</span>공의 길
+                <span className="text-[#ff3df5]">■</span>골대 <span className="ml-1 text-[#ffa500]">━</span>공 궤적
               </div>
             )}
           </div>

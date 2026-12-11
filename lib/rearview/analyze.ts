@@ -41,7 +41,8 @@ export interface FrameSource {
   scan(
     t0: number,
     t1: number,
-    quality: 'fast' | 'full' | 'slow',
+    /** exact: 한 장씩 탐색 (가장 느리지만 그림과 시각이 확실히 맞는다) */
+    quality: 'fast' | 'full' | 'slow' | 'exact',
     /** false 를 돌려주면 거기서 멈춘다 */
     cb: (f: FrameAccess) => void | boolean,
     onProgress?: (p: number) => void,
@@ -83,6 +84,8 @@ export interface RearviewResult {
   distanceM: number | null;
   /** 골라인을 지날 때 높이·가로 위치 (m) — 골대 기준 */
   goalCross: { x: number; z: number; t: number } | null;
+  /** 잡은 공이 골라인 근처까지 이어졌는지 — 아니면 골라인 높이는 앞 구간으로 내다본 값 */
+  crossSeen?: boolean;
   tKick: number | null;
   track: TrackPoint[];
   fit: FitResult | null;
@@ -395,7 +398,16 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
   await src.scan(inp.tapTime, inp.tapTime, 'full', (f) => {
     if (!refThumb) refThumb = f.thumb();
   });
-  const runTrack = async (quality: 'full' | 'slow') => {
+  // 잡은 공이 멈춘 자리 → 골대 가운데 거리의 85% 넘게 갔는지 (화면에서)
+  const reachesGoal = (pts: { u: number; v: number }[]): boolean => {
+    if (!pts.length) return false;
+    const dx = goalCenter[0] - inp.ball.u;
+    const dy = goalCenter[1] - inp.ball.v;
+    const L = Math.hypot(dx, dy) || 1;
+    const q = pts[pts.length - 1];
+    return ((q.u - inp.ball.u) * dx + (q.v - inp.ball.v) * dy) / (L * L) > 0.85;
+  };
+  const runTrack = async (quality: 'full' | 'slow' | 'exact') => {
     // 킥 순간 추정은 몇 프레임 늦을 수 있어 조금 앞에서부터 찾는다
     const tracker = new BallTracker({ rest: inp.ball, goalCenter, goalCorners: goalImg, tStart: tStart - 0.08, scale: s });
     let shift: [number, number] = [0, 0];
@@ -421,6 +433,11 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
   let run = await runTrack('full');
   // 기기가 느려 프레임을 많이 건너뛰었으면 더 천천히 한 번 더
   if (run.stats.dropped > 0.1) run = await runTrack('slow');
+  // 골대에 닿기 전에 공을 놓쳤으면(일부 폰은 재생하며 읽은 그림이 시각보다 늦다) 한 장씩 탐색해 다시 따라간다
+  if (run.tracker.reason === '공을 놓침' && !reachesGoal(run.tracker.result())) {
+    const again = await runTrack('exact');
+    if (again.tracker.result().length > run.tracker.result().length) run = again;
+  }
   const { tracker, maxMotion } = run;
   timings.droppedPct = Math.round(run.stats.dropped * 100);
   timings.track = now() - t;
@@ -464,6 +481,8 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
   let grade: Grade = 'failed';
   if (!hard) grade = !partial && knownLens && tight && fit.nUsed >= 18 && fit.rmsPx <= 2 * s ? 'measured' : 'estimated';
   if (!hard && partial) reasons.push('골대 일부만 보여 범위가 넓습니다 — 골대 전체가 보이면 더 정확해집니다');
+  if (!hard && fit.goalCross && track[track.length - 1].t < fit.goalCross.t - 0.12)
+    reasons.push('공을 골대 앞까지만 따라가서 골라인 높이는 앞 구간으로 내다본 값이에요');
 
   return {
     grade,
@@ -473,6 +492,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
     elevDeg: fit.elevDeg,
     distanceM,
     goalCross: fit.goalCross,
+    crossSeen: !!fit.goalCross && track.length > 0 && track[track.length - 1].t >= fit.goalCross.t - 0.12,
     tKick: fit.tKick,
     track: track.slice(0, fit.nUsed),
     fit,

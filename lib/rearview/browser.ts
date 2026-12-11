@@ -41,6 +41,8 @@ export class VideoFrameSource implements FrameSource {
   private readonly region: CanvasRenderingContext2D;
   private readonly thumbCtx: CanvasRenderingContext2D;
   private readonly thumbH: number;
+  /** 시험용: localStorage fk-seek=1 이면 모든 읽기를 한 장씩 탐색으로 */
+  private readonly seekOnly: boolean;
 
   constructor(private readonly video: HTMLVideoElement) {
     const p = processingSize(video);
@@ -55,6 +57,42 @@ export class VideoFrameSource implements FrameSource {
     this.thumbH = Math.round((THUMB_W * this.height) / this.width);
     c2.height = this.thumbH;
     this.thumbCtx = c2.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+    let force = false;
+    try {
+      force = localStorage.getItem('fk-seek') === '1';
+    } catch {}
+    this.seekOnly = force;
+  }
+
+  /** 한 장씩 탐색하며 읽기. 같은 그림이 다시 나오면(영상 프레임보다 촘촘히 탐색) 건너뛰고, 처음 보인 시각을 쓴다 */
+  private async seekScan(t0: number, t1: number, step: number, cb: (f: FrameAccess) => void | boolean, onProgress?: (p: number) => void): Promise<ScanStats> {
+    const v = this.video;
+    const tw = THUMB_W;
+    const th = this.thumbH;
+    let prev: Uint8ClampedArray | null = null;
+    let n = 0;
+    for (let i = 0; ; i++) {
+      const t = t0 + i * step;
+      if (t > t1 + 1e-6) break;
+      await seek(v, t + 0.002);
+      this.thumbCtx.drawImage(v, 0, 0, tw, th);
+      const d = this.thumbCtx.getImageData(0, 0, tw, th).data;
+      if (prev) {
+        let same = true;
+        for (let k = 0; k < d.length; k += 4) {
+          if (Math.abs(d[k] - prev[k]) > 2 || Math.abs(d[k + 1] - prev[k + 1]) > 2) {
+            same = false;
+            break;
+          }
+        }
+        if (same) continue;
+      }
+      prev = d;
+      n++;
+      if (cb(this.access(t)) === false) break;
+      onProgress?.(Math.min(1, (t - t0) / Math.max(1e-3, t1 - t0)));
+    }
+    return { frames: n, dropped: 0 };
   }
 
   private access(t: number, image?: CanvasImageSource): FrameAccess {
@@ -92,7 +130,7 @@ export class VideoFrameSource implements FrameSource {
   async scan(
     t0: number,
     t1: number,
-    quality: 'fast' | 'full' | 'slow',
+    quality: 'fast' | 'full' | 'slow' | 'exact',
     cb: (f: FrameAccess) => void | boolean,
     onProgress?: (p: number) => void,
   ): Promise<ScanStats> {
@@ -115,6 +153,7 @@ export class VideoFrameSource implements FrameSource {
       }
       return { frames: n, dropped: 0 };
     }
+    if (this.seekOnly || quality === 'exact') return this.seekScan(t0, t1, quality === 'fast' ? 1 / 30 : 1 / 60, cb, onProgress);
     const rate = quality === 'fast' ? 2 : quality === 'full' ? 0.5 : 0.25;
     const times: number[] = [];
     await new Promise<void>((resolve, reject) => {
