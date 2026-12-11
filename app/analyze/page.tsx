@@ -529,7 +529,7 @@ export default function AnalyzePage() {
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
-            title: "My Freekick Analysis",
+            title: "킥도사 Kick Guru",
             text: `I just hit ${analysisResult.estimatedSpeedKmh}km/h with a form score of ${analysisResult.formResult.score}!`,
             files: [file],
           });

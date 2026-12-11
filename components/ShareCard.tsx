@@ -25,7 +25,7 @@ export const ShareCard = forwardRef<HTMLDivElement, ShareCardProps>(
         {/* Header */}
         <div className="flex flex-col gap-2 relative z-10 border-b border-white/20 pb-4">
           <h1 className="text-3xl font-black italic tracking-tighter text-[#39ff14]">
-            FREEKICK MASTER
+            KICK GURU · 킥도사
           </h1>
           <div className="text-sm font-mono text-gray-400 uppercase tracking-widest flex items-center gap-2">
             <Activity size={14} className="text-[#00f3ff]" /> AI Analysis Result

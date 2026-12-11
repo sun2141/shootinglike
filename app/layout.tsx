@@ -16,14 +16,14 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Freekick Master",
-  description: "AI-powered freekick analysis app",
-  applicationName: "Freekick Master",
-  // iOS 홈 화면 추가: 주소창 없이 앱처럼 열리고, 아이콘 아래 이름은 'Freekick'.
+  title: "킥도사 Kick Guru - 프리킥·구속 측정",
+  description: "영상 하나로 프리킥 구속과 궤적을 재는 앱",
+  applicationName: "킥도사 Kick Guru",
+  // iOS 홈 화면 추가: 주소창 없이 앱처럼 열리고, 아이콘 아래 이름은 '킥도사'.
   // 아이콘(180px)은 app/apple-icon.png 파일 규칙으로 자동 연결된다.
   appleWebApp: {
     capable: true,
-    title: "Freekick",
+    title: "킥도사",
     statusBarStyle: "black-translucent",
   },
   // Next 는 표준 mobile-web-app-capable 만 내보내므로, 구형 iOS 용 이름도 함께 둔다.

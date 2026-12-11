@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-11 · Claude — 앱 이름 변경: 킥도사 / Kick Guru
+
+- 사용자가 정한 이름: 한국어 **킥도사**, 영어 **Kick Guru**. 스토어용 제목 예: "킥도사 Kick Guru - 프리킥·구속 측정".
+- `app/manifest.ts`: name "킥도사 Kick Guru", short_name "킥도사"(홈 화면 표시), 설명 한국어, lang ko.
+- `app/layout.tsx`: 페이지 제목 "킥도사 Kick Guru - 프리킥·구속 측정", applicationName, iOS 홈 화면 이름 "킥도사".
+- 공유 카드 머리글 `FREEKICK MASTER` → `KICK GURU · 킥도사`, 공유 제목도 변경. 홈 화면 큰 글씨("HOW FAST YOUR FREEKICK")는 이름이 아니라 그대로 둠.
+- 검증: tsc·ESLint 통과.
+
+---
+
 ## 2026-12-11 · Claude — 홈 화면 앱 아이콘 · PWA 설정
 
 - 아이콘 디자인: 노을 그라디언트(핑크→주황→노랑) 바탕, 위쪽 테두리에 골대(⊓, 그물 포함), 아래 수비벽 실루엣 3명, 공이 벽을 감아 넘어 골문 오른쪽 위 구석으로. 마스커블은 그림을 80%로 줄여 안전 영역 안에 둠. `scripts/icons/make-icons.mjs`(sharp)로 `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `app/apple-icon.png`(180), `app/icon.svg` 생성. 디자인 바꾸면 이 스크립트만 고쳐 다시 실행.

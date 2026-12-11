@@ -4,10 +4,11 @@ import { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Freekick Master",
-    short_name: "Freekick",
-    description: "Analyze your freekick speed and posture in 30 seconds",
+    name: "킥도사 Kick Guru",
+    short_name: "킥도사",
+    description: "영상 하나로 프리킥 구속과 궤적을 재는 앱",
     start_url: "/",
+    lang: "ko",
     scope: "/",
     display: "standalone",
     orientation: "portrait",
