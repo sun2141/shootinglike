@@ -60,11 +60,11 @@
 
 /* ── 대각선 전환: 엄지 구석에서 반대편 위(골대 쪽)로 공처럼 들어온다 ── */
 @keyframes diag-in-right {
-  from { opacity: 0; transform: translate(14%, 18%) scale(0.92); }
+  from { opacity: 0; transform: translate(14%, 18%); }
   to { opacity: 1; transform: none; }
 }
 @keyframes diag-in-left {
-  from { opacity: 0; transform: translate(-14%, 18%) scale(0.92); }
+  from { opacity: 0; transform: translate(-14%, 18%); }
   to { opacity: 1; transform: none; }
 }
 /* 화면 전환 때 공 하나가 엄지 쪽 아래에서 반대편 위로 휘어 날아가며 작아진다 (멀어지는 원근) */
