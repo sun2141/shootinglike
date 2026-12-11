@@ -3,12 +3,15 @@
 /**
  * 대각선 뒤에서 찍은 프리킥 측정 (베타).
  * 영상은 이 기기에서만 분석한다 — 서버로 보내는 것은 없다 (트래픽·서버 비용 0).
- * 사용자가 한 장면에서 골대 네 모서리와 공을 찍으면, 나머지(킥 순간·공 추적·3D 궤적)는 자동.
+ * 사용자가 장면을 고르면 골대는 자동으로 찾는다(lib/rearview/goal-detect). 못 찾을 때만 네 모서리를 직접 찍는다.
+ * 공을 찍으면 나머지(킥 순간·공 추적·3D 궤적)는 자동.
+ * 점 찍기: 누른 곳에 점이 생기고, 누른 채 움직이면 점이 손가락보다 느리게(FINE) 따라온다 — 확대경을 보며 맞춘다.
+ * 영상은 두 손가락 또는 확대 버튼으로 키울 수 있고, 키운 상태에서 빈 곳을 끌면 화면이 움직인다.
  * 골대가 화면 밖으로 잘리거나 가려졌으면 그 모서리는 '보이는 끝'을 찍거나 건너뛴다 —
  * 기둥 하나가 땅부터 꼭대기까지 보이고 크로스바가 조금 보이면 계산한다 (범위가 넓어진다).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, EyeOff, ImageIcon, Loader2, RotateCcw, Scissors, Undo2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, EyeOff, ImageIcon, Loader2, Pencil, RotateCcw, Scissors, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { GoalMap } from "@/components/GoalMap";
 import { ShotDiagram, ShotTips } from "@/components/ShootingGuide";
 import { FpsBadge } from "@/components/FpsBadge";
@@ -21,6 +24,7 @@ import { CORNER_STEPS, EDGE_STEPS, GOAL_TOO_LITTLE, goalHeightPx, goalInput, goa
 import { VideoFrameSource, processingSize } from "@/lib/rearview/browser";
 import { GOALS, goalObject, type GoalKind } from "@/lib/rearview/camera";
 import { fitRestBall, toGray } from "@/lib/rearview/track";
+import { detectGoalOnCanvas } from "@/lib/rearview/goal-detect";
 import { captureLabel, readCaptureInfo, type CaptureInfo } from "@/lib/capture-info";
 import { useVideoErrorRetry, useVideoWakeup, videoUrlFor } from "@/lib/ios-video";
 
@@ -48,6 +52,12 @@ const STAGES: { id: Stage; label: string }[] = [
 const FRAME_STEP = 1 / 30;
 type Pt = [number, number];
 type Mode = GoalMode;
+/** 점 옮기기 감도: 손가락이 1 움직이면 점은 이만큼 (작을수록 정밀) */
+const FINE = 0.35;
+/** 이미 찍은 점을 잡는 거리 (화면 px) */
+const GRAB_PX = 34;
+const ZOOMS = [1, 2, 3, 4];
+type View = { z: number; tx: number; ty: number };
 
 const MAX_FILE = 300 * 1024 * 1024;
 
@@ -78,13 +88,38 @@ export default function FreekickPage() {
   const [ballScale, setBallScale] = useState(1);
   const [goalKind, setGoalKind] = useState<GoalKind>("adult");
   const [ballId, setBallId] = useState<(typeof BALLS)[number]["id"]>("5");
-  const [drag, setDrag] = useState<{ idx: number; x: number; y: number } | null>(null);
+  /** 점 옮기는 중: 누른 손가락 위치(sx,sy)와 그때 점 위치(px,py)에서 FINE 배로 따라간다 */
+  const [drag, setDrag] = useState<{ idx: number; x: number; y: number; sx: number; sy: number; px: number; py: number } | null>(null);
+  /** 확대경에 보일 곳 (처리 좌표). 점을 옮기는 동안 + 찍은 뒤 잠깐 */
+  const [loupe, setLoupe] = useState<Pt | null>(null);
+  /** 확대경을 왼쪽 위에 (점이 화면 오른쪽 반이면). 손가락에 안 가리게 */
+  const [loupeLeft, setLoupeLeft] = useState(false);
+  const loupeTimer = useRef<number | null>(null);
+  /** 영상 확대·이동 (상자 안 px) */
+  const [view, setView] = useState<View>({ z: 1, tx: 0, ty: 0 });
+  const boxRef = useRef<HTMLDivElement>(null);
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<
+    | { kind: "pinch"; d0: number; z0: number; cx: number; cy: number; tx0: number; ty0: number }
+    | { kind: "press"; sx: number; sy: number; tx0: number; ty0: number; p: Pt; moved: boolean }
+    | { kind: "done" }
+    | null
+  >(null);
+  /** 골대 자동 찾기: sure 확실(묻지 않고 넘어감) · ask 찾았지만 맞는지 묻는 중 · ok 사용자가 맞다고 함 · failed 못 찾음 · manual 직접 찍기로 함 */
+  const [autoGoal, setAutoGoal] = useState<"sure" | "ask" | "ok" | "failed" | "manual" | null>(null);
+  const [detecting, setDetecting] = useState(false);
   const [progress, setProgress] = useState<{ stage: string; p: number }>({ stage: "", p: 0 });
   const [result, setResult] = useState<RearviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** 어떤 폰·렌즈로 찍었나 (파일 머리만 읽음). 아직은 기록·표시만 — 측정값에는 쓰지 않는다 */
   const [capture, setCapture] = useState<CaptureInfo | null>(null);
   const captureFor = useRef<File | null>(null);
+
+  /** 단계를 옮길 때마다 영상 확대는 원래대로 (골대 보던 확대로 공을 찾지 않게) */
+  const goStage = (st: Stage) => {
+    setStage(st);
+    setView({ z: 1, tx: 0, ty: 0 });
+  };
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -131,10 +166,12 @@ export default function FreekickPage() {
     setPts([]);
     setModes([]);
     setStepMode("corner");
-    setStage("scene");
+    goStage("scene");
     setHiddenAsk(false);
     setBallD(null);
     setBallScale(1);
+    setAutoGoal(null);
+    setView({ z: 1, tx: 0, ty: 0 });
     setUrl((old) => {
       if (old) URL.revokeObjectURL(old);
       return videoUrlFor(f);
@@ -208,60 +245,219 @@ export default function FreekickPage() {
     if (pts.length === 5 && pts[4] && ballD === null) measureBall(pts[4], pts.slice(0, 4), modes);
   }, [pts, modes, ballD, measureBall]);
 
-  // 표시 좌표 ↔ 처리 좌표
-  const toProc = (e: React.PointerEvent<HTMLCanvasElement>): Pt | null => {
+  // 표시 좌표 ↔ 처리 좌표 (확대해도 겹친 캔버스의 화면 위치로 계산하므로 그대로 맞다)
+  const toProc = (clientX: number, clientY: number): Pt | null => {
     const c = overlayRef.current;
     if (!c || !size) return null;
     const r = c.getBoundingClientRect();
-    return [((e.clientX - r.left) / r.width) * size.width, ((e.clientY - r.top) / r.height) * size.height];
+    return [((clientX - r.left) / r.width) * size.width, ((clientY - r.top) / r.height) * size.height];
+  };
+  /** 화면 1px 이 처리 좌표로 몇 px 인지 (확대하면 작아진다) */
+  const procPerScreenPx = () => {
+    const c = overlayRef.current;
+    if (!c || !size) return 1;
+    return size.width / Math.max(1, c.getBoundingClientRect().width);
+  };
+
+  /** 확대·이동 범위 안으로 */
+  const clampView = (v: View): View => {
+    const b = boxRef.current;
+    if (!b) return v;
+    const w = b.clientWidth;
+    const h = b.clientHeight;
+    const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(1, v.z));
+    return { z, tx: Math.min(0, Math.max(w - w * z, v.tx)), ty: Math.min(0, Math.max(h - h * z, v.ty)) };
+  };
+  /** 처리 좌표 한 점(없으면 가운데)을 상자 가운데에 두고 z 배로 */
+  const zoomTo = (z: number, at?: Pt | null) => {
+    const b = boxRef.current;
+    if (!b || !size) return;
+    const w = b.clientWidth;
+    const h = b.clientHeight;
+    const cx = at ? (at[0] / size.width) * w : w / 2;
+    const cy = at ? (at[1] / size.height) * h : h / 2;
+    setView(clampView({ z, tx: w / 2 - cx * z, ty: h / 2 - cy * z }));
+  };
+  /** 확대 버튼이 가운데로 둘 곳: 마지막에 찍은 점 → 찍은 골대 가운데 → 화면 가운데 */
+  const zoomFocus = (): Pt | null => {
+    const known = pts.filter((q): q is Pt => !!q);
+    if (stage === "ball" && pts[4]) return pts[4];
+    if (!known.length) return null;
+    if (stage === "goal" && pts.length < 4) return known[known.length - 1];
+    const xs = known.map((q) => q[0]);
+    const ys = known.map((q) => q[1]);
+    return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  };
+  const stepZoom = (dir: 1 | -1) => {
+    const i = ZOOMS.findIndex((z) => z >= view.z - 0.01);
+    const next = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (i < 0 ? 0 : i) + dir))];
+    zoomTo(next, next > 1 ? zoomFocus() : null);
+  };
+
+  /** 확대경 위치 정하기: 점이 상자 오른쪽 반이면 왼쪽 위에 */
+  const placeLoupe = (p: Pt) => {
+    const c = overlayRef.current;
+    const b = boxRef.current;
+    if (!size || !c || !b) return;
+    const r = c.getBoundingClientRect();
+    const br = b.getBoundingClientRect();
+    setLoupeLeft(r.left + (p[0] / size.width) * r.width > br.left + br.width / 2);
+    setLoupe(p);
+  };
+  const showLoupe = (p: Pt | null, holdMs = 0) => {
+    if (loupeTimer.current) window.clearTimeout(loupeTimer.current);
+    loupeTimer.current = null;
+    if (p) placeLoupe(p);
+    else setLoupe(null);
+    if (p && holdMs) loupeTimer.current = window.setTimeout(() => setLoupe(null), holdMs);
+  };
+
+  /** 이 단계에서 잡아 옮길 수 있는 점 */
+  const grabbable = (i: number) => (stage === "goal" ? i < 4 : stage === "ball" ? i === 4 : false);
+
+  /** 새 점 찍기. 찍을 차례가 아니면 -1 */
+  const placePoint = (p: Pt): number => {
+    if (stage === "goal" ? pts.length >= 4 : stage === "ball" ? pts.length !== 4 : true) return -1;
+    const idx = pts.length;
+    setHiddenAsk(false);
+    if (idx < 4) {
+      setModes((old) => [...old, stepMode]);
+      setStepMode("corner");
+      advanceIfGoalDone([...pts, p], [...modes, stepMode]);
+    }
+    setPts((old) => [...old, p]);
+    return idx;
+  };
+
+  const startDrag = (idx: number, p: Pt, e: { clientX: number; clientY: number }) => {
+    setDrag({ idx, x: p[0], y: p[1], sx: e.clientX, sy: e.clientY, px: p[0], py: p[1] });
+    showLoupe(p);
   };
 
   const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const p = toProc(e);
     const c = overlayRef.current;
-    if (!p || !c || !size || stage === "scene") return;
-    c.setPointerCapture(e.pointerId);
-    const perPx = size.width / c.getBoundingClientRect().width;
-    // 이미 찍은 점 근처면 옮기기
+    if (!c || !size || stage === "scene") return;
+    try {
+      c.setPointerCapture(e.pointerId);
+    } catch {
+      // 잡을 수 없는 포인터여도 그대로 진행
+    }
+    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // 두 손가락: 확대·이동 (찍던 점은 그 자리에 둔다)
+    if (touches.current.size === 2) {
+      const [a, b] = [...touches.current.values()];
+      const box = boxRef.current?.getBoundingClientRect();
+      setDrag(null);
+      showLoupe(null);
+      gesture.current = {
+        kind: "pinch",
+        d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+        z0: view.z,
+        cx: (a.x + b.x) / 2 - (box?.left ?? 0),
+        cy: (a.y + b.y) / 2 - (box?.top ?? 0),
+        tx0: view.tx,
+        ty0: view.ty,
+      };
+      return;
+    }
+    if (touches.current.size > 2) return;
+    // 이 장면의 픽셀이 확대경에 쓰인다 — 혹시 못 읽어 뒀으면 지금 읽는다
+    if (!frameCanvas.current) grabFrame();
+    const p = toProc(e.clientX, e.clientY);
+    if (!p) return;
+    // 이미 찍은 점 근처면 그 점을 (느리게) 옮기기
+    const perPx = procPerScreenPx();
     let idx = -1;
-    let best = 22 * perPx;
+    let best = GRAB_PX * perPx;
     pts.forEach((q, i) => {
-      if (!q) return;
+      if (!q || !grabbable(i)) return;
       const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (d < best) {
         best = d;
         idx = i;
       }
     });
-    if (idx < 0) {
-      if (stage === "goal" ? pts.length >= 4 : stage === "ball" ? pts.length !== 4 : true) return;
-      idx = pts.length;
-      setHiddenAsk(false);
-      if (idx < 4) {
-        setModes((old) => [...old, stepMode]);
-        setStepMode("corner");
-        advanceIfGoalDone([...pts, p], [...modes, stepMode]);
-      }
-      setPts((old) => [...old, p]);
+    if (idx >= 0) {
+      const q = pts[idx] as Pt;
+      startDrag(idx, q, e);
+      gesture.current = null;
+      return;
     }
-    setDrag({ idx, x: p[0], y: p[1] });
+    if (view.z > 1.01) {
+      // 확대 중: 톡 누르면 점, 끌면 화면 이동 (손을 뗄 때 정한다)
+      gesture.current = { kind: "press", sx: e.clientX, sy: e.clientY, tx0: view.tx, ty0: view.ty, p, moved: false };
+      return;
+    }
+    // 원래 크기: 누른 곳에 점을 찍고, 누른 채 움직이면 느리게 맞춘다
+    const ni = placePoint(p);
+    if (ni >= 0) startDrag(ni, p, e);
   };
   const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drag) return;
-    const p = toProc(e);
-    if (!p) return;
+    if (!touches.current.has(e.pointerId)) return;
+    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture.current;
+    if (g?.kind === "pinch") {
+      if (touches.current.size < 2) return;
+      const [a, b] = [...touches.current.values()];
+      const box = boxRef.current?.getBoundingClientRect();
+      const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(1, (g.z0 * Math.hypot(a.x - b.x, a.y - b.y)) / g.d0));
+      const mx = (a.x + b.x) / 2 - (box?.left ?? 0);
+      const my = (a.y + b.y) / 2 - (box?.top ?? 0);
+      // 손가락 사이에 있던 영상 지점이 손가락 사이에 그대로 남게
+      const ux = (g.cx - g.tx0) / g.z0;
+      const uy = (g.cy - g.ty0) / g.z0;
+      setView(clampView({ z, tx: mx - ux * z, ty: my - uy * z }));
+      return;
+    }
+    if (g?.kind === "press") {
+      const dx = e.clientX - g.sx;
+      const dy = e.clientY - g.sy;
+      if (!g.moved && Math.hypot(dx, dy) < 8) return;
+      g.moved = true;
+      setView(clampView({ z: view.z, tx: g.tx0 + dx, ty: g.ty0 + dy }));
+      return;
+    }
+    if (!drag || !size) return;
+    const k = procPerScreenPx() * FINE;
+    const p: Pt = [
+      Math.min(size.width - 1, Math.max(0, drag.px + (e.clientX - drag.sx) * k)),
+      Math.min(size.height - 1, Math.max(0, drag.py + (e.clientY - drag.sy) * k)),
+    ];
     setPts((old) => old.map((q, i) => (i === drag.idx ? p : q)));
     setDrag({ ...drag, x: p[0], y: p[1] });
+    placeLoupe(p);
   };
-  const onUp = () => {
-    if (drag && drag.idx === 4) setBallD(null); // 공을 옮겼으면 다시 잰다
+  const onUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    touches.current.delete(e.pointerId);
+    const g = gesture.current;
+    if (g?.kind === "pinch") {
+      // 한 손가락이 남아 있어도 손을 다 뗄 때까지는 아무것도 하지 않는다
+      gesture.current = touches.current.size ? { kind: "done" } : null;
+      return;
+    }
+    if (g?.kind === "done") {
+      if (!touches.current.size) gesture.current = null;
+      return;
+    }
+    if (g?.kind === "press") {
+      gesture.current = null;
+      if (!g.moved) {
+        const ni = placePoint(g.p);
+        if (ni >= 0) showLoupe(g.p, 1500);
+      }
+      return;
+    }
+    if (drag) {
+      if (drag.idx === 4) setBallD(null); // 공을 옮겼으면 다시 잰다
+      showLoupe([drag.x, drag.y], 1200);
+    }
     setDrag(null);
   };
 
   /** 지금 골대 차례가 아예 안 보임 → 건너뛰기 */
   /** 골대 네 차례를 다 정했고 계산할 만큼 보이면 공 단계로 넘어간다 */
   const advanceIfGoalDone = (nextPts: (Pt | null)[], nextModes: Mode[]) => {
-    if (nextPts.length === 4 && goalTapsOk(nextPts, nextModes)) setStage("ball");
+    if (nextPts.length === 4 && goalTapsOk(nextPts, nextModes)) goStage("ball");
   };
   const skipStep = () => {
     if (pts.length >= 4) return;
@@ -271,10 +467,10 @@ export default function FreekickPage() {
     setHiddenAsk(false);
     advanceIfGoalDone([...pts, null], [...modes, "none"]);
   };
-  /** 마지막에 찍은 것 하나 지우기 — 공 단계에서 공이 없으면 골대 마지막 차례로 돌아간다 */
+  /** 마지막에 찍은 것 하나 지우기 — 공 단계에서는 공만 */
   const undo = () => {
     if (!pts.length) return;
-    if (stage === "ball" && pts.length === 4) setStage("goal");
+    if (stage === "ball" && pts.length <= 4) return;
     if (pts.length <= 4) setModes((m) => m.slice(0, pts.length - 1));
     setPts((p) => p.slice(0, -1));
     setStepMode("corner");
@@ -283,12 +479,57 @@ export default function FreekickPage() {
   };
   /** 장면을 다시 고르면 찍은 점은 지운다 (장면마다 골대·공 위치가 다를 수 있다) */
   const backToScene = () => {
+    setAutoGoal(null);
+    setView({ z: 1, tx: 0, ty: 0 });
+    showLoupe(null);
     setPts([]);
     setModes([]);
     setStepMode("corner");
     setHiddenAsk(false);
     setBallD(null);
-    setStage("scene");
+    goStage("scene");
+  };
+
+  /** 자동으로 찾은 골대가 틀렸다 → 지우고 직접 찍기 */
+  const manualGoal = () => {
+    setPts([]);
+    setModes([]);
+    setStepMode("corner");
+    setHiddenAsk(false);
+    setBallD(null);
+    setAutoGoal("manual");
+  };
+
+  /** 고른 장면에서 골대를 자동으로 찾는다. 찾으면 바로 공 단계, 못 찾으면 직접 찍기 */
+  const pickScene = () => {
+    grabFrame();
+    const c = frameCanvas.current;
+    setDetecting(true);
+    // 버튼의 '찾는 중' 이 먼저 그려지게 한 박자 쉰다
+    window.setTimeout(() => {
+      let found: ReturnType<typeof detectGoalOnCanvas> = null;
+      try {
+        found = c ? detectGoalOnCanvas(c) : null;
+      } catch {
+        found = null;
+      }
+      setDetecting(false);
+      setHiddenAsk(false);
+      setStepMode("corner");
+      setBallD(null);
+      if (found && goalTapsOk(found.pts, found.modes)) {
+        setPts(found.pts);
+        setModes(found.modes);
+        // 확실하면 바로 공 단계, 덜 확실하면(골대 일부·가려짐) 한 번만 맞는지 묻는다
+        setAutoGoal(found.sure ? "sure" : "ask");
+        goStage(found.sure ? "ball" : "goal");
+      } else {
+        setPts([]);
+        setModes([]);
+        setAutoGoal("failed");
+        goStage("goal");
+      }
+    }, 40);
   };
 
   // 겹쳐 그리기 + 돋보기
@@ -328,28 +569,63 @@ export default function FreekickPage() {
       ctx.stroke();
     }
     const L = loupeRef.current;
-    const src = frameCanvas.current;
-    if (L && src) {
+    const v = videoRef.current;
+    if (L && loupe) {
       const lc = L.getContext("2d");
       if (lc) {
-        lc.clearRect(0, 0, L.width, L.height);
-        if (drag) {
-          const zoom = 4;
-          const half = L.width / zoom / 2;
-          lc.imageSmoothingEnabled = false;
-          lc.drawImage(src, drag.x - half, drag.y - half, half * 2, half * 2, 0, 0, L.width, L.height);
-          lc.strokeStyle = "#39FF14";
-          lc.lineWidth = 1;
+        lc.fillStyle = "#000";
+        lc.fillRect(0, 0, L.width, L.height);
+        // 확대경 범위: 화면에서 약 30px 정도를 키워 보여 준다 (확대 중이면 그만큼 더 좁게)
+        const half = Math.max(10, 15 * procPerScreenPx());
+        const sc = L.width / (half * 2);
+        lc.imageSmoothingEnabled = false;
+        // 영상 요소에서 바로 그린다 (장면 캔버스를 못 만든 영상에서도 보이게). 안 되면 장면 캔버스로.
+        let drawn = false;
+        if (v && v.videoWidth && v.readyState >= 2) {
+          const s0 = v.videoWidth / size.width;
+          try {
+            lc.drawImage(v, (loupe[0] - half) * s0, (loupe[1] - half) * s0, half * 2 * s0, half * 2 * s0, 0, 0, L.width, L.height);
+            drawn = true;
+          } catch {
+            drawn = false;
+          }
+        }
+        const src = frameCanvas.current;
+        if (!drawn && src) lc.drawImage(src, loupe[0] - half, loupe[1] - half, half * 2, half * 2, 0, 0, L.width, L.height);
+        // 찍은 골대 선도 함께 (지금 점 위치를 가늠하기 쉽게)
+        lc.save();
+        lc.translate(L.width / 2, L.height / 2);
+        lc.scale(sc, sc);
+        lc.translate(-loupe[0], -loupe[1]);
+        lc.strokeStyle = "rgba(57,255,20,0.7)";
+        lc.lineWidth = 1 / sc;
+        for (const [pa, pb] of goalSides(pts, modes)) {
           lc.beginPath();
-          lc.moveTo(L.width / 2, 0);
-          lc.lineTo(L.width / 2, L.height);
-          lc.moveTo(0, L.height / 2);
-          lc.lineTo(L.width, L.height / 2);
+          lc.moveTo(pa[0], pa[1]);
+          lc.lineTo(pb[0], pb[1]);
           lc.stroke();
         }
+        lc.restore();
+        // 가운데 십자 = 점이 놓이는 곳
+        const m = L.width / 2;
+        lc.strokeStyle = "#39FF14";
+        lc.lineWidth = 2;
+        lc.beginPath();
+        lc.moveTo(m, 0);
+        lc.lineTo(m, m - 6);
+        lc.moveTo(m, m + 6);
+        lc.lineTo(m, L.height);
+        lc.moveTo(0, m);
+        lc.lineTo(m - 6, m);
+        lc.moveTo(m + 6, m);
+        lc.lineTo(L.width, m);
+        lc.stroke();
+        lc.fillStyle = "#39FF14";
+        lc.fillRect(m - 1.5, m - 1.5, 3, 3);
       }
     }
-  }, [pts, modes, drag, size, ballD, ballScale, phase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- procPerScreenPx 는 화면 크기·확대에 따라 매번 읽는다
+  }, [pts, modes, drag, size, ballD, ballScale, phase, loupe, view]);
 
   const ballM = BALLS.find((b) => b.id === ballId)?.m ?? 0.22;
 
@@ -437,7 +713,7 @@ export default function FreekickPage() {
 
   const reset = () => {
     setPhase("mark");
-    setStage("check");
+    goStage("check");
     setResult(null);
   };
 
@@ -607,18 +883,40 @@ export default function FreekickPage() {
               </div>
               <div className="min-w-0">
                 <div className="text-xs text-gray-400">골대 {Math.min(goalN + 1, 4)}/4</div>
+                {autoGoal === "failed" && pts.length === 0 && (
+                  <p className="mb-0.5 break-keep text-[11px] text-yellow-200">골대를 자동으로 찾지 못했어요. 직접 눌러 주세요.</p>
+                )}
                 {goalN < 4 ? (
                   <>
                     <p className="break-keep">
                       영상에서 <strong className={stepMode === "edge" ? "text-[#FFD400]" : "text-[var(--color-neon-green)]"}>{goalText}</strong>을(를) 눌러 주세요
                     </p>
-                    <p className="mt-0.5 break-keep text-[11px] leading-snug text-gray-500">흰 파이프 한가운데. 누른 채 움직이면 확대돼요, 찍은 점은 끌어서 옮겨요.</p>
+                    <p className="mt-0.5 break-keep text-[11px] leading-snug text-gray-500">
+                      {view.z > 1.01
+                        ? "톡 누르면 점이 찍혀요. 빈 곳을 끌면 화면이 움직여요. 찍은 점은 눌러서 천천히 옮겨요."
+                        : "흰 파이프 한가운데. 누른 채 움직이면 점이 천천히 따라와요 — 확대 창을 보고 맞추세요."}
+                    </p>
                   </>
+                ) : autoGoal === "ask" ? (
+                  <p className="break-keep">
+                    골대를 이렇게 찾았어요. <strong className="text-[var(--color-neon-green)]">초록 선이 골대와 겹치나요?</strong>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-gray-500">조금 어긋난 점은 눌러서 천천히 옮길 수 있어요.</span>
+                  </p>
+                ) : goalOk ? (
+                  <p className="break-keep">
+                    초록 점을 눌러 <strong className="text-[var(--color-neon-green)]">골대 모서리에 맞춰</strong> 주세요. 점은 손가락보다 천천히 움직여요.
+                  </p>
                 ) : (
                   <p className="break-keep text-yellow-200">{GOAL_TOO_LITTLE}</p>
                 )}
               </div>
             </div>
+          )}
+          {stage === "ball" && (autoGoal === "sure" || autoGoal === "ok") && (
+            <p className="mb-1 flex items-center gap-1.5 break-keep text-xs text-[var(--color-neon-green)] lefty:flex-row-reverse">
+              <CheckCircle2 size={14} className="shrink-0" />
+              골대는 자동으로 맞췄어요 (초록 선) · 틀리면 &lsquo;골대 고치기&rsquo;
+            </p>
           )}
           {stage === "ball" &&
             (pts.length < 5 ? (
@@ -711,8 +1009,14 @@ export default function FreekickPage() {
             한 장면 <ChevronRight size={16} />
           </button>
         </div>
-        <button type="button" onClick={() => setStage("goal")} className={btnPrimary}>
-          이 장면에서 골대 찍기
+        <button type="button" onClick={pickScene} disabled={detecting} className={btnPrimary}>
+          {detecting ? (
+            <>
+              <Loader2 size={18} className="animate-spin" /> 골대 찾는 중…
+            </>
+          ) : (
+            "이 장면으로 다음"
+          )}
         </button>
       </>
     );
@@ -755,14 +1059,42 @@ export default function FreekickPage() {
             모서리가 보여요 — 모서리를 찍을게요
           </button>
         )}
-        <DockRow>
-          <button type="button" onClick={backToScene} className={btnSecondary}>
-            장면 다시
-          </button>
-          <button type="button" onClick={undo} disabled={!pts.length} className={btnSecondary}>
-            <Undo2 size={16} /> 되돌리기
-          </button>
-        </DockRow>
+        <ZoomRow z={view.z} onIn={() => stepZoom(1)} onOut={() => stepZoom(-1)} />
+        {pts.length >= 4 && autoGoal === "ask" ? (
+          <DockRow>
+            <button type="button" onClick={manualGoal} className={btnSecondary}>
+              아니요, 직접
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAutoGoal("ok");
+                goStage("ball");
+              }}
+              className={btnPrimary}
+            >
+              맞아요
+            </button>
+          </DockRow>
+        ) : pts.length >= 4 ? (
+          <DockRow>
+            <button type="button" onClick={undo} className={btnSecondary}>
+              <Undo2 size={16} /> 되돌리기
+            </button>
+            <button type="button" onClick={() => goStage("ball")} disabled={!goalOk} className={btnPrimary}>
+              골대 됐어요
+            </button>
+          </DockRow>
+        ) : (
+          <DockRow>
+            <button type="button" onClick={backToScene} className={btnSecondary}>
+              장면 다시
+            </button>
+            <button type="button" onClick={undo} disabled={!pts.length} className={btnSecondary}>
+              <Undo2 size={16} /> 되돌리기
+            </button>
+          </DockRow>
+        )}
       </>
     );
   else if (phase === "mark" && stage === "ball")
@@ -783,11 +1115,18 @@ export default function FreekickPage() {
             />
           </label>
         )}
+        <ZoomRow z={view.z} onIn={() => stepZoom(1)} onOut={() => stepZoom(-1)} />
         <DockRow>
-          <button type="button" onClick={undo} className={btnSecondary}>
-            <Undo2 size={16} /> 되돌리기
-          </button>
-          <button type="button" onClick={() => setStage("check")} disabled={pts.length < 5 || !ballD} className={btnPrimary}>
+          {pts.length >= 5 ? (
+            <button type="button" onClick={undo} className={btnSecondary}>
+              <Undo2 size={16} /> 공 다시
+            </button>
+          ) : (
+            <button type="button" onClick={() => goStage("goal")} className={btnSecondary}>
+              <Pencil size={15} /> 골대 고치기
+            </button>
+          )}
+          <button type="button" onClick={() => goStage("check")} disabled={pts.length < 5 || !ballD} className={btnPrimary}>
             다음
           </button>
         </DockRow>
@@ -827,7 +1166,7 @@ export default function FreekickPage() {
           </label>
         </div>
         <DockRow>
-          <button type="button" onClick={() => setStage("ball")} className={btnSecondary}>
+          <button type="button" onClick={() => goStage("ball")} className={btnSecondary}>
             뒤로
           </button>
           <button type="button" onClick={run} disabled={!canRun} className={btnPrimary}>
@@ -877,11 +1216,17 @@ export default function FreekickPage() {
 
       {/* 영상 — 표시와 분석에 함께 쓴다. 단계가 바뀌어도 같은 요소 (결과에선 높이만 줄인다) */}
       <div className={phase === "pick" ? "hidden" : "flex min-h-0 flex-1 flex-col gap-3"}>
+        {/* 점 찍는 동안은 화면 가로를 끝까지 쓴다 (세로 폰에서 가로 영상이 조금이라도 크게) */}
         <FitBox
           aspect={size ? size.width / size.height : 16 / 9}
-          className={phase === "result" && resultCards.length ? "h-[40%] flex-none" : ""}
-          boxClassName="rounded-xl border border-white/10 bg-black"
+          className={phase === "result" && resultCards.length ? "h-[40%] flex-none" : phase === "mark" ? "-mx-4 w-[calc(100%+2rem)]" : ""}
+          boxClassName={phase === "mark" ? "bg-black" : "rounded-xl border border-white/10 bg-black"}
         >
+          <div ref={boxRef} className="absolute inset-0 overflow-hidden">
+          <div
+            className="absolute inset-0 origin-top-left"
+            style={phase === "mark" && view.z > 1 ? { transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.z})` } : undefined}
+          >
           {url && (
             <video
               ref={videoRef}
@@ -906,12 +1251,14 @@ export default function FreekickPage() {
               onPointerCancel={onUp}
             />
           )}
+          </div>
+          </div>
           {phase === "mark" && (
             <canvas
               ref={loupeRef}
-              width={160}
-              height={160}
-              className={`pointer-events-none absolute top-2 ${drag && size && drag.x < size.width / 2 ? "right-2" : "left-2"} h-28 w-28 rounded-lg border border-white/40 ${drag ? "" : "hidden"}`}
+              width={240}
+              height={240}
+              className={`pointer-events-none absolute top-2 z-10 ${loupeLeft ? "left-2" : "right-2"} h-32 w-32 rounded-full border-2 border-white/70 shadow-lg shadow-black/60 ${loupe ? "" : "hidden"}`}
             />
           )}
           {phase === "result" && <canvas ref={resultRef} className="absolute inset-0 h-full w-full" />}
@@ -928,5 +1275,21 @@ export default function FreekickPage() {
         )}
       </div>
     </ThumbScreen>
+  );
+}
+
+/** 영상 확대 버튼 (한 손으로도 쓰게 엄지 구석에) */
+function ZoomRow({ z, onIn, onOut }: { z: number; onIn: () => void; onOut: () => void }) {
+  return (
+    <div className="flex items-center gap-2 lefty:flex-row-reverse">
+      <span className="flex-1 break-keep text-[11px] leading-snug text-gray-500">영상이 작으면 키워 보세요 (두 손가락으로도 돼요)</span>
+      <button type="button" onClick={onOut} disabled={z <= 1.01} className={`${btnSecondary} min-h-11 px-3`} aria-label="영상 작게">
+        <ZoomOut size={18} />
+      </button>
+      <span className="w-8 text-center font-mono text-xs text-gray-300">{z.toFixed(z % 1 ? 1 : 0)}×</span>
+      <button type="button" onClick={onIn} disabled={z >= ZOOMS[ZOOMS.length - 1] - 0.01} className={`${btnSecondary} min-h-11 px-3`} aria-label="영상 크게">
+        <ZoomIn size={18} />
+      </button>
+    </div>
   );
 }
