@@ -7,7 +7,7 @@
 
 ## 2026-12-11 · Claude — 홈 화면 앱 아이콘 · PWA 설정
 
-- 축구공 + 네온 그린 궤적 아이콘을 새로 그림. `scripts/icons/make-icons.mjs`(sharp)로 `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `app/apple-icon.png`(180), `app/icon.svg` 생성. 디자인 바꾸면 이 스크립트만 고쳐 다시 실행.
+- 아이콘 디자인: 노을 그라디언트(핑크→주황→노랑) 바탕, 위쪽 테두리에 골대(⊓, 그물 포함), 아래 수비벽 실루엣 3명, 공이 벽을 감아 넘어 골문 오른쪽 위 구석으로. 마스커블은 그림을 80%로 줄여 안전 영역 안에 둠. `scripts/icons/make-icons.mjs`(sharp)로 `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `app/apple-icon.png`(180), `app/icon.svg` 생성. 디자인 바꾸면 이 스크립트만 고쳐 다시 실행.
 - `app/manifest.ts`: 이름 Freekick Master / Freekick, standalone, portrait, 배경·테마색 #0a0a0a, 아이콘 3종(any·maskable).
 - `app/layout.tsx`: `appleWebApp`(capable, title, black-translucent 상태바) + 구형 iOS 용 `apple-mobile-web-app-capable`.
 - 검증: tsc·ESLint 통과, 개발 서버에서 manifest·apple-touch-icon·아이콘 파일 200 확인.
