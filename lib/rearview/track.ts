@@ -145,7 +145,17 @@ export function fitRestBall(img: GrayImage, cx: number, cy: number, rMin: number
  */
 export class KickFinder {
   private series: { t: number; d: number }[] = [];
-  constructor(private readonly ref: Float32Array) {}
+  /** 손으로 찍어 화면이 조금씩 움직이면 멈춘 공도 화면에서 밀린다 — 그만큼 따라간 위치 (px) */
+  private ox = 0;
+  private oy = 0;
+  private readonly ref: Float32Array;
+  /**
+   * ref: 멈춘 공 둘레 (2·half+1)² 명도. reach: 공이 화면에서 밀려도 따라갈 최대 거리 (px)
+   * push 에는 같은 중심으로 (2·(half+reach)+1)² 창을 넘긴다.
+   */
+  constructor(ref: Float32Array, private readonly half: number, readonly reach = 0) {
+    this.ref = centered(ref);
+  }
 
   static patch(img: GrayImage, cx: number, cy: number, half: number): Float32Array {
     const n = 2 * half + 1;
@@ -160,10 +170,45 @@ export class KickFinder {
     return out;
   }
 
-  push(t: number, patch: Float32Array) {
-    let s = 0;
-    for (let i = 0; i < patch.length; i++) s += Math.abs(patch[i] - this.ref[i]);
-    this.series.push({ t, d: s / patch.length });
+  /** win: 멈춘 공 중심의 (2·(half+reach)+1)² 명도 */
+  push(t: number, win: Float32Array, thr = 14) {
+    const n = 2 * this.half + 1;
+    const wn = 2 * (this.half + this.reach) + 1;
+    const step = this.reach > 0 ? 4 : 0;
+    let best = Infinity;
+    let bx = this.ox;
+    let by = this.oy;
+    const buf = new Float32Array(n * n);
+    for (let dy = this.oy - step; dy <= this.oy + step; dy++) {
+      if (Math.abs(dy) > this.reach) continue;
+      for (let dx = this.ox - step; dx <= this.ox + step; dx++) {
+        if (Math.abs(dx) > this.reach) continue;
+        // 밝기가 조금 바뀌어도(노출) 같게 보도록 평균을 뺀 차이
+        let m = 0;
+        for (let j = 0, k = 0; j < n; j++) {
+          const row = (j + this.reach + dy) * wn + this.reach + dx;
+          for (let i = 0; i < n; i++, k++) {
+            buf[k] = win[row + i];
+            m += buf[k];
+          }
+        }
+        m /= buf.length;
+        let s = 0;
+        for (let k = 0; k < buf.length; k++) s += Math.abs(buf[k] - m - this.ref[k]);
+        if (s < best) {
+          best = s;
+          bx = dx;
+          by = dy;
+        }
+      }
+    }
+    const d = best / (n * n);
+    // 공이 그대로 있을 때만 따라간다 (떠난 뒤엔 다른 것을 쫓지 않게)
+    if (d <= thr) {
+      this.ox = bx;
+      this.oy = by;
+    }
+    this.series.push({ t, d });
   }
 
   /** 끝에서부터 계속 '달라진' 상태였던 시간(초) */
@@ -216,6 +261,13 @@ export class KickFinder {
     }
     return s[start].t;
   }
+}
+
+function centered(p: Float32Array): Float32Array {
+  let m = 0;
+  for (let i = 0; i < p.length; i++) m += p[i];
+  m /= p.length || 1;
+  return p.map((v) => v - m);
 }
 
 // ------------------------------------------------------------ 추적

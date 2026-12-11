@@ -27,6 +27,7 @@ export function ThumbScreen({
   side,
   back,
   extra,
+  trail = true,
   className,
 }: {
   top?: React.ReactNode;
@@ -37,6 +38,8 @@ export function ThumbScreen({
   back?: Back;
   /** 맨 아래 줄 안쪽에 붙는 작은 보조 동작 */
   extra?: React.ReactNode;
+  /** 배경 점선(공의 길)·골대 그림. 영상·결과처럼 내용이 꽉 찬 화면에선 끈다 (제목·카드 위로 겹쳐 지저분해 보임) */
+  trail?: boolean;
   className?: string;
 }) {
   return (
@@ -46,7 +49,7 @@ export function ThumbScreen({
         className,
       )}
     >
-      <ShotTrail />
+      {trail && <ShotTrail />}
       {top && <header className="relative z-10 flex shrink-0 flex-col items-start pb-3 text-left lefty:items-end lefty:text-right">{top}</header>}
       <main className="relative z-10 flex min-h-0 flex-1 flex-col">{children}</main>
       {/* 아래 영역의 높이로 버튼 높이를 정한다: 버튼 윗면이 화면 아래에서 약 45% (2단이면 52%) */}

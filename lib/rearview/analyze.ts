@@ -98,47 +98,50 @@ function now(): number {
 }
 
 // ------------------------------------------------------------ 흔들림 (평행이동, 소수 px)
-function sad(a: GrayImage, b: GrayImage, dx: number, dy: number, x0: number, y0: number, x1: number, y1: number): number {
+/** 가장자리 여백 — 이보다 크게 움직였다고는 보지 않는다 (저해상도 px) */
+const SHIFT_MAX = 14;
+type Rect = [number, number, number, number];
+
+function sad(a: GrayImage, b: GrayImage, dx: number, dy: number, ex: Rect | null): number {
+  const w = a.width;
+  const h = a.height;
+  const m = SHIFT_MAX + 2;
   let s = 0;
   let n = 0;
-  const w = a.width;
-  for (let y = Math.max(y0, y0 - dy); y < Math.min(y1, y1 - dy); y += 3) {
-    for (let x = Math.max(x0, x0 - dx); x < Math.min(x1, x1 - dx); x += 3) {
-      s += Math.abs(a.data[y * w + x] - b.data[(y + dy) * w + x + dx]);
+  for (let y = m; y < h - m; y += 3) {
+    const yy = y + dy;
+    if (yy < 0 || yy >= h) continue;
+    const inEx = !!ex && y >= ex[1] && y < ex[3];
+    for (let x = m; x < w - m; x += 3) {
+      if (inEx && x >= ex![0] && x < ex![2]) continue;
+      const xx = x + dx;
+      if (xx < 0 || xx >= w) continue;
+      s += Math.abs(a.data[y * w + x] - b.data[yy * w + xx]);
       n++;
     }
   }
   return n ? s / n : Infinity;
 }
 
-/** ref 를 (dx,dy) 옮기면 cur 과 맞는다. 공이 날아가는 영역(exclude)은 뺀다 */
-export function estimateShiftSub(ref: GrayImage, cur: GrayImage, guess: [number, number], exclude: [number, number, number, number] | null): [number, number] {
-  const w = ref.width;
-  const h = ref.height;
-  // 가장자리 여백을 두고 전체에서, 관심 영역과 겹치면 위/아래 중 큰 쪽만
-  let x0 = 16, y0 = 16, x1 = w - 16, y1 = h - 16;
-  if (exclude) {
-    const [ex0, ey0, ex1, ey1] = exclude;
-    const top = ey0 - y0;
-    const bottom = y1 - ey1;
-    const left = ex0 - x0;
-    const right = x1 - ex1;
-    const areas = [top * (x1 - x0), bottom * (x1 - x0), left * (y1 - y0), right * (y1 - y0)];
-    const k = areas.indexOf(Math.max(...areas));
-    if (areas[k] > 0.15 * w * h) {
-      if (k === 0) y1 = ey0;
-      else if (k === 1) y0 = ey1;
-      else if (k === 2) x1 = ex0;
-      else x0 = ex1;
-    }
-  }
-  let bx = Math.round(guess[0]);
-  let by = Math.round(guess[1]);
-  // 거친 탐색 (±12, 2px) → 세밀 (±2, 1px)
+/**
+ * ref 를 (dx,dy) 옮기면 cur 과 맞는다. 공이 날아가는 영역(exclude)은 빼고 나머지 화면 전체로 본다.
+ * (한쪽 가장자리만 쓰면 차는 사람이 그쪽으로 들어올 때 사람을 따라가 버린다)
+ */
+export function estimateShiftSub(ref: GrayImage, cur: GrayImage, guess: [number, number], exclude: Rect | null): [number, number] {
+  const lim = (v: number) => Math.max(-SHIFT_MAX, Math.min(SHIFT_MAX, v));
+  const g0: [number, number] = [Number.isFinite(guess[0]) ? guess[0] : 0, Number.isFinite(guess[1]) ? guess[1] : 0];
+  // 관심 영역이 화면 대부분이면 빼지 않는다 (남는 곳이 너무 적다)
+  const ex = exclude && (exclude[2] - exclude[0]) * (exclude[3] - exclude[1]) < 0.75 * ref.width * ref.height ? exclude : null;
+  let bx = Math.round(lim(g0[0]));
+  let by = Math.round(lim(g0[1]));
+  // 거친 탐색 (±6, 2px) → 세밀 (±2, 1px)
   let best = Infinity;
-  for (let dy = by - 12; dy <= by + 12; dy += 2) {
-    for (let dx = bx - 12; dx <= bx + 12; dx += 2) {
-      const c = sad(ref, cur, dx, dy, x0, y0, x1, y1);
+  const cx0 = bx;
+  const cy0 = by;
+  for (let dy = cy0 - 6; dy <= cy0 + 6; dy += 2) {
+    for (let dx = cx0 - 6; dx <= cx0 + 6; dx += 2) {
+      if (Math.abs(dx) > SHIFT_MAX || Math.abs(dy) > SHIFT_MAX) continue;
+      const c = sad(ref, cur, dx, dy, ex);
       if (c < best) {
         best = c;
         bx = dx;
@@ -150,7 +153,8 @@ export function estimateShiftSub(ref: GrayImage, cur: GrayImage, guess: [number,
   const cy = by;
   for (let dy = cy - 2; dy <= cy + 2; dy++) {
     for (let dx = cx - 2; dx <= cx + 2; dx++) {
-      const c = sad(ref, cur, dx, dy, x0, y0, x1, y1);
+      if (Math.abs(dx) > SHIFT_MAX || Math.abs(dy) > SHIFT_MAX) continue;
+      const c = sad(ref, cur, dx, dy, ex);
       if (c < best) {
         best = c;
         bx = dx;
@@ -158,13 +162,15 @@ export function estimateShiftSub(ref: GrayImage, cur: GrayImage, guess: [number,
       }
     }
   }
+  if (!Number.isFinite(best)) return g0;
   // 포물선으로 소수 px
   const sub = (cm: number, c0: number, cp: number) => {
+    if (!Number.isFinite(cm) || !Number.isFinite(cp)) return 0;
     const den = cm - 2 * c0 + cp;
     return den > 1e-9 ? Math.max(-0.5, Math.min(0.5, (0.5 * (cm - cp)) / den)) : 0;
   };
-  const sx = sub(sad(ref, cur, bx - 1, by, x0, y0, x1, y1), best, sad(ref, cur, bx + 1, by, x0, y0, x1, y1));
-  const sy = sub(sad(ref, cur, bx, by - 1, x0, y0, x1, y1), best, sad(ref, cur, bx, by + 1, x0, y0, x1, y1));
+  const sx = sub(sad(ref, cur, bx - 1, by, ex), best, sad(ref, cur, bx + 1, by, ex));
+  const sy = sub(sad(ref, cur, bx, by - 1, ex), best, sad(ref, cur, bx, by + 1, ex));
   return [bx + sx, by + sy];
 }
 
@@ -227,12 +233,14 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
   // 2) 킥 순간
   t = now();
   const half = Math.max(3, Math.round(inp.ball.d * 0.45));
-  const box = (f: FrameAccess): GrayImage => {
-    const n = 2 * half + 1;
-    const rgba = f.region(Math.round(inp.ball.u) - half, Math.round(inp.ball.v) - half, n, n);
+  // 손에 든 폰은 조금씩 움직인다 — 멈춘 공이 공 지름만큼 밀려도 따라간다
+  const reach = Math.max(6, Math.round(inp.ball.d));
+  const box = (f: FrameAccess, r: number): Float32Array => {
+    const n = 2 * r + 1;
+    const rgba = f.region(Math.round(inp.ball.u) - r, Math.round(inp.ball.v) - r, n, n);
     const g = new Float32Array(n * n);
     for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = 0.299 * rgba[j] + 0.587 * rgba[j + 1] + 0.114 * rgba[j + 2];
-    return { data: g, width: n, height: n };
+    return g;
   };
   let finder: KickFinder | null = null;
   const kickScan = await src.scan(
@@ -240,10 +248,9 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
     src.duration,
     'fast',
     (f) => {
-      const p = box(f).data as Float32Array;
-      if (!finder) finder = new KickFinder(p);
+      if (!finder) finder = new KickFinder(box(f, half), half, reach);
       else {
-        finder.push(f.t, p);
+        finder.push(f.t, box(f, half + reach));
         // 공 자리가 1.5초 넘게 계속 비어 있으면 더 볼 필요 없다
         if (finder.goneFor() > 1.5) return false;
       }

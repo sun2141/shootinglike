@@ -675,7 +675,11 @@ export function detectGoal(rgba: Uint8ClampedArray, W: number, H: number): Detec
     // 가려진 기둥의 아래끝은 추정값 → '보이는 끝'(그 기둥 선 위의 점)으로 넘긴다
     const modes: GoalMode[] = [full.bottomOk[0] ? 'corner' : 'edge', full.bottomOk[1] ? 'corner' : 'edge', 'corner', 'corner'];
     const both = full.bottomOk[0] && full.bottomOk[1];
-    return { pts: [...full.corners], modes, full: both, sure: !!strict && both };
+    // 너무 작게 잡힌 골대는 뒤 울타리·벤치 지붕 같은 다른 물체일 때가 많다 — 그땐 한 번 묻는다
+    const [lb, rb, rt, lt] = full.corners;
+    const hPx = Math.min(lb[1] - lt[1], rb[1] - rt[1]);
+    const big = hPx >= 0.07 * H;
+    return { pts: [...full.corners], modes, full: both, sure: !!strict && both && big };
   }
   const part = goalPartial(c, grassLazy);
   if (!part) return null;

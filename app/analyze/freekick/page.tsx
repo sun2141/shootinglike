@@ -1214,6 +1214,7 @@ export default function FreekickPage() {
   return (
     <ThumbScreen
       className={phase === "mark" ? "no-callout" : undefined}
+      trail={phase === "pick"}
       back={{ label: "측정 고르기", href: "/start" }}
       extra={
         phase === "mark"
