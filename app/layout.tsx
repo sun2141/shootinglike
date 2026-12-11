@@ -24,7 +24,10 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "킥도사",
-    statusBarStyle: "black-translucent",
+    // 'black': 상태바(시계·배터리)를 검은 띠로 따로 두고 화면은 그 아래부터 그린다.
+    // black-translucent 는 화면이 상태바 밑까지 올라가 맨 위 단계 표시가 가려지고 흐려졌다
+    // (iOS 26 에서 safe-area-inset-top 이 0 으로 오는 경우가 있어 여백으로 비켜 가기도 못 믿음).
+    statusBarStyle: "black",
   },
   // Next 는 표준 mobile-web-app-capable 만 내보내므로, 구형 iOS 용 이름도 함께 둔다.
   other: { "apple-mobile-web-app-capable": "yes" },

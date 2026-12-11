@@ -1,5 +1,6 @@
 "use client";
 
+import { useVideoErrorRetry, useVideoWakeup, videoUrlFor } from "@/lib/ios-video";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -165,6 +166,9 @@ export default function AnalyzePage() {
   });
   const [ballSizeId, setBallSizeId] = useState<BallSizeId>(DEFAULT_BALL_SIZE_ID);
   const [videoFile, setVideoFile] = useState<File | null>(null);
+  // 아이폰에서 사진첩 영상이 검게 남을 때 깨우기 · 오류면 형식 바꿔 한 번 더
+  useVideoWakeup(videoRef, videoUrl);
+  const retryVideo = useVideoErrorRetry();
 
   const revokeCurrentVideoUrl = useCallback(() => {
     if (videoUrlRef.current) {
@@ -331,7 +335,7 @@ export default function AnalyzePage() {
       analysisRunIdRef.current += 1;
       revokeCurrentVideoUrl();
 
-      const nextUrl = URL.createObjectURL(file);
+      const nextUrl = videoUrlFor(file);
       videoUrlRef.current = nextUrl;
       setVideoFps(null);
       fpsFor.current = file;
@@ -905,6 +909,14 @@ export default function AnalyzePage() {
                 playsInline
                 muted
                 preload="auto"
+                onError={() => {
+                  const ok = retryVideo(videoFile, (u) => {
+                    if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
+                    videoUrlRef.current = u;
+                    setVideoUrl(u);
+                  });
+                  if (!ok) setVideoPreviewError("이 영상을 열지 못했어요. 다른 영상을 고르거나 사파리에서 열어 다시 시도해 주세요.");
+                }}
                 onLoadedMetadata={(e) => {
                   syncVideoPreview(e.currentTarget);
                 }}
@@ -913,9 +925,6 @@ export default function AnalyzePage() {
                 }}
                 onCanPlay={(e) => {
                   syncVideoPreview(e.currentTarget);
-                }}
-                onError={() => {
-                  setVideoPreviewError("이 브라우저에서 영상 미리보기를 불러오지 못했습니다.");
                 }}
               >
                 브라우저가 영상 미리보기를 지원하지 않습니다.

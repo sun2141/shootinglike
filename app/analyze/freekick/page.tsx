@@ -22,6 +22,7 @@ import { VideoFrameSource, processingSize } from "@/lib/rearview/browser";
 import { GOALS, goalObject, type GoalKind } from "@/lib/rearview/camera";
 import { fitRestBall, toGray } from "@/lib/rearview/track";
 import { captureLabel, readCaptureInfo, type CaptureInfo } from "@/lib/capture-info";
+import { useVideoErrorRetry, useVideoWakeup, videoUrlFor } from "@/lib/ios-video";
 
 const BALLS = [
   { id: "5", label: "5호 (중학생 이상)", m: 0.22 },
@@ -89,6 +90,19 @@ export default function FreekickPage() {
     phaseRef.current = phase;
   }, [phase]);
 
+  // 아이폰에서 사진첩 영상이 검게 남을 때 깨우기 · 오류면 형식 바꿔 한 번 더
+  useVideoWakeup(videoRef, url);
+  const retryVideo = useVideoErrorRetry();
+  const onVideoError = () => {
+    const ok = retryVideo(captureFor.current, (u) =>
+      setUrl((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return u;
+      }),
+    );
+    if (!ok) setError("이 영상을 열지 못했어요. 사진첩에서 다른 영상을 고르거나, 사파리에서 열어 다시 시도해 주세요.");
+  };
+
   useEffect(() => {
     return () => {
       if (url) URL.revokeObjectURL(url);
@@ -123,7 +137,7 @@ export default function FreekickPage() {
     setBallScale(1);
     setUrl((old) => {
       if (old) URL.revokeObjectURL(old);
-      return URL.createObjectURL(f);
+      return videoUrlFor(f);
     });
     setPhase("mark");
   }, []);
@@ -878,6 +892,7 @@ export default function FreekickPage() {
               onLoadedMetadata={onLoaded}
               onSeeked={onSeeked}
               onLoadedData={grabFrame}
+              onError={onVideoError}
               className={phase === "result" ? "hidden" : "absolute inset-0 h-full w-full object-contain"}
             />
           )}
