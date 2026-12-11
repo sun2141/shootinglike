@@ -59,6 +59,10 @@
 }
 
 /* ── 대각선 전환: 엄지 구석에서 반대편 위(골대 쪽)로 공처럼 들어온다 ── */
+@keyframes note-up {
+  from { clip-path: inset(78% 0 0 0 round 16px); }
+  to { clip-path: inset(0 0 0 0 round 16px); }
+}
 @keyframes diag-in-right {
   from { opacity: 0; transform: translate(14%, 18%); }
   to { opacity: 1; transform: none; }
@@ -81,6 +85,8 @@
   100% { opacity: 0; transform: translate(82vw, 5dvh) scale(0.35); }
 }
 @layer utilities {
+  /* 결과 '참고': 아래 칸에서 위로 펼쳐진다 */
+  .note-up { animation: note-up 0.22s ease-out both; }
   .diag-in { animation: diag-in-right 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
   [data-hand="left"] .diag-in { animation-name: diag-in-left; }
   .diag-ball {

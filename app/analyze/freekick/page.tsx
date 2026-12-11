@@ -832,7 +832,34 @@ export default function FreekickPage() {
       );
     else
       resultSide = (
-        <div className="flex h-full min-h-0 flex-col gap-1.5">
+        <div className="relative flex h-full min-h-0 flex-col gap-1.5">
+          {/* 참고: 아래 칸에서 위로 펼쳐 속도 칸까지 덮는다 (불투명, 길면 스크롤) */}
+          {showNote && (
+            <div className="note-up absolute inset-0 z-20 flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#141414] shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between px-3 pt-2 lefty:flex-row-reverse">
+                <p className="text-sm font-bold">참고</p>
+                <button type="button" onClick={() => setShowNote(false)} className="-mr-1 flex h-10 w-10 items-center justify-center rounded-full bg-white/10" aria-label="닫기">
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 pt-1">
+                {result.reasons.length > 0 && (
+                  <ul className="mb-2 list-disc space-y-1 pl-4 text-[13px] text-gray-200">
+                    {result.reasons.map((r) => (
+                      <li key={r} className="break-keep">
+                        {r}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="break-keep text-xs leading-relaxed text-gray-400">
+                  &lsquo;추정&rsquo;은 폰 카메라의 화각을 정확히 몰라 범위로 보여 드린다는 뜻이에요. 그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공의 길 — 영상 속
+                  골대·공과 잘 겹칠수록 믿을 만해요.
+                </p>
+                {captureLabel(capture) && <p className="mt-1 text-xs text-gray-500">촬영: {captureLabel(capture)}</p>}
+              </div>
+            </div>
+          )}
           <div className={`${statCls} flex-[1.7]`}>
             <span className="flex items-center gap-1.5 text-[11px] text-gray-400">
               속도
@@ -1351,33 +1378,6 @@ export default function FreekickPage() {
               </div>
             )}
           </div>
-        )}
-        {phase === "result" && showNote && result && (
-          <>
-          <button type="button" aria-label="닫기" onClick={() => setShowNote(false)} className="fixed inset-0 z-40 bg-black/50" />
-          <div className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-xl rounded-t-3xl border border-white/10 bg-[#111] p-4 pb-[max(16px,env(safe-area-inset-bottom))] shadow-2xl">
-            <div className="mb-2 flex items-center justify-between lefty:flex-row-reverse">
-              <p className="font-bold">참고</p>
-              <button type="button" onClick={() => setShowNote(false)} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10" aria-label="닫기">
-                <X size={18} />
-              </button>
-            </div>
-            {result.reasons.length > 0 && (
-              <ul className="mb-2 list-disc space-y-1 pl-5 text-[13px] text-gray-300">
-                {result.reasons.map((r) => (
-                  <li key={r} className="break-keep">
-                    {r}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="break-keep text-xs leading-relaxed text-gray-400">
-              &lsquo;추정&rsquo;은 폰 카메라의 화각을 정확히 몰라 범위로 보여 드린다는 뜻이에요. 그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공의 길 — 영상 속
-              골대·공과 잘 겹칠수록 믿을 만해요.
-            </p>
-            {captureLabel(capture) && <p className="mt-1 text-xs text-gray-500">촬영: {captureLabel(capture)}</p>}
-          </div>
-          </>
         )}
       </div>
     </ThumbScreen>
