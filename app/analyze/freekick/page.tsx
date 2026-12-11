@@ -11,20 +11,19 @@
  * 기둥 하나가 땅부터 꼭대기까지 보이고 크로스바가 조금 보이면 계산한다 (범위가 넓어진다).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, EyeOff, ImageIcon, Loader2, Pencil, RotateCcw, Scissors, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, EyeOff, ImageIcon, Info, Loader2, Pencil, RotateCcw, Scissors, Share2, Trophy, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { GoalMap } from "@/components/GoalMap";
 import { ShotDiagram, ShotTips } from "@/components/ShootingGuide";
 import { FpsBadge } from "@/components/FpsBadge";
-import { ThumbScreen, DockRow, btnLight, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
-import { DeckCard, SwipeDeck } from "@/components/thumb/SwipeDeck";
-import { chunk } from "@/lib/chunk";
+import { ThumbScreen, DockRow, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 import { FitBox } from "@/components/thumb/FitBox";
 import { analyzeRearview, type RearviewResult } from "@/lib/rearview/analyze";
 import { CORNER_STEPS, EDGE_STEPS, GOAL_TOO_LITTLE, goalHeightPx, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
 import { VideoFrameSource, processingSize } from "@/lib/rearview/browser";
-import { GOALS, goalObject, type GoalKind } from "@/lib/rearview/camera";
+import { GOALS, type GoalKind } from "@/lib/rearview/camera";
 import { fitRestBall, toGray } from "@/lib/rearview/track";
 import { detectGoalOnCanvas } from "@/lib/rearview/goal-detect";
+import { drawResult, resultCrop, shareImage } from "@/lib/rearview/result-image";
 import { captureLabel, readCaptureInfo, type CaptureInfo } from "@/lib/capture-info";
 import { useVideoErrorRetry, useVideoWakeup, videoUrlFor } from "@/lib/ios-video";
 
@@ -60,6 +59,29 @@ const ZOOMS = [1, 2, 3, 4];
 type View = { z: number; tx: number; ty: number };
 
 const MAX_FILE = 300 * 1024 * 1024;
+/** 내 최고 기록 (이 기기에만) */
+const BEST_KEY = "fk-best-freekick";
+
+/** 결과 그림용: 영상을 t 로 옮겨 처리 해상도로 한 장 뜬다 */
+function snapAt(v: HTMLVideoElement, t: number): Promise<HTMLCanvasElement | null> {
+  return new Promise((resolve) => {
+    const p = processingSize(v);
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      if (!ok) return resolve(null);
+      const c = document.createElement("canvas");
+      c.width = p.width;
+      c.height = p.height;
+      c.getContext("2d")?.drawImage(v, 0, 0, p.width, p.height);
+      resolve(c);
+    };
+    v.addEventListener("seeked", () => finish(true), { once: true });
+    window.setTimeout(() => finish(false), 3000);
+    v.currentTime = t;
+  });
+}
 
 export default function FreekickPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -69,6 +91,11 @@ export default function FreekickPage() {
   const frameCanvas = useRef<HTMLCanvasElement | null>(null);
   /** 측정 시작 때의 장면 (결과 그림용) — 분석 중 탐색으로 frameCanvas 가 바뀌므로 따로 둔다 */
   const tapCanvas = useRef<HTMLCanvasElement | null>(null);
+  /** 결과: 내 최고 기록 (이번 결과 전 값)과 이번이 새 기록인지 */
+  const [best, setBest] = useState<{ prev: number | null; isNew: boolean } | null>(null);
+  /** 결과의 '참고' 펼침 */
+  const [showNote, setShowNote] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const phaseRef = useRef<Phase>("pick");
 
   const [phase, setPhase] = useState<Phase>("pick");
@@ -679,6 +706,21 @@ export default function FreekickPage() {
       if (process.env.NODE_ENV !== "production") {
         console.debug("[rearview]", JSON.stringify({ grade: r.grade, speed: r.speedKmh, range: r.speedRange, reasons: r.reasons, timings: r.timings, debug: r.debug && { ...r.debug, raw: r.debug.raw.slice(0, 40).map((q) => [+q.t.toFixed(3), Math.round(q.u), Math.round(q.v), q.dia]) }, n: r.track.length, ball: pts[4], ballD: ballD * ballScale, f: r.calib?.cam.f, capture: capture && { ...capture, tags: undefined } }));
       }
+      // 차기 직전 장면으로 다시 맞춰 계산했으면 결과 그림도 그 장면으로
+      if (r.anchor) {
+        const sn = await snapAt(v, r.anchor.t);
+        if (sn) tapCanvas.current = sn;
+      }
+      // 내 최고 기록
+      if (r.grade !== "failed" && r.speedKmh) {
+        let prev: number | null = null;
+        try {
+          prev = Number(JSON.parse(localStorage.getItem(BEST_KEY) ?? "null")?.kmh) || null;
+          if (!prev || r.speedKmh > prev) localStorage.setItem(BEST_KEY, JSON.stringify({ kmh: Math.round(r.speedKmh), at: Date.now() }));
+        } catch {}
+        setBest({ prev, isNew: !prev || Math.round(r.speedKmh) > prev });
+      } else setBest(null);
+      setShowNote(false);
       setResult(r);
       setPhase("result");
       v.pause();
@@ -689,47 +731,66 @@ export default function FreekickPage() {
     }
   };
 
-  // 결과 그림: 탭한 장면 + 골대 모델 + 궤적
+  // 결과 그림: 장면 + 계산한 골대 + 궤적. 궤적 둘레만 잘라 칸을 꽉 채운다
   useEffect(() => {
     if (phase !== "result" || !result?.calib) return;
     const c = resultRef.current;
     const src = tapCanvas.current;
-    if (!c || !src) return;
-    c.width = src.width;
-    c.height = src.height;
-    const ctx = c.getContext("2d");
-    if (!ctx) return;
-    ctx.drawImage(src, 0, 0);
-    const cam = result.calib.cam;
-    const u = src.width / 640;
-    ctx.lineWidth = 2 * u;
-    ctx.strokeStyle = "#ff00ff";
-    ctx.beginPath();
-    goalObject(goalKind).forEach((P, i) => {
-      const p = cam.proj(P);
-      if (i) ctx.lineTo(p[0], p[1]);
-      else ctx.moveTo(p[0], p[1]);
-    });
-    ctx.closePath();
-    ctx.stroke();
-    ctx.fillStyle = "#39FF14";
-    for (const p of result.track) {
-      ctx.beginPath();
-      ctx.arc(p.u, p.v, 2 * u, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (result.fit) {
-      ctx.strokeStyle = "#ffa500";
-      ctx.beginPath();
-      result.fit.path.forEach((s, i) => {
-        if (cam.depth(s.P) <= 0.1) return;
-        const p = cam.proj(s.P);
-        if (i) ctx.lineTo(p[0], p[1]);
-        else ctx.moveTo(p[0], p[1]);
-      });
-      ctx.stroke();
-    }
+    const box = c?.parentElement;
+    if (!c || !src || !box) return;
+    const draw = () => {
+      const r = box.getBoundingClientRect();
+      if (r.width < 10 || r.height < 10) return;
+      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      c.width = Math.round(r.width * dpr);
+      c.height = Math.round(r.height * dpr);
+      const ctx = c.getContext("2d");
+      if (!ctx) return;
+      drawResult(ctx, src, result, goalKind, resultCrop(result, goalKind, src.width, src.height, r.width / r.height), [0, 0, c.width, c.height]);
+    };
+    draw();
+    const ro = new ResizeObserver(draw);
+    ro.observe(box);
+    return () => ro.disconnect();
   }, [phase, result, goalKind]);
+
+  const share = async () => {
+    const src = tapCanvas.current;
+    if (!result || result.grade === "failed" || !result.speedKmh || !src) return;
+    setSharing(true);
+    try {
+      const blob = await shareImage(src, result, goalKind, src.width, src.height, {
+        speed: result.speedKmh,
+        range: result.speedRange,
+        grade: result.grade,
+        distanceM: result.distanceM,
+        heightM: result.goalCross?.z ?? null,
+        elevDeg: result.elevDeg,
+        best: !!best?.isNew,
+      });
+      const file = new File([blob], "kickguru-freekick.png", { type: "image/png" });
+      const text = `프리킥 ${Math.round(result.speedKmh)} km/h ⚽ 킥도사로 쟀어요`;
+      if (navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], text, title: "킥도사 Kick Guru" });
+          return;
+        } catch (e) {
+          if (e instanceof DOMException && e.name === "AbortError") return;
+        }
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = file.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch {
+      setError("공유 이미지를 만들지 못했어요. 다시 눌러 주세요.");
+    } finally {
+      setSharing(false);
+    }
+  };
 
   const reset = () => {
     setPhase("mark");
@@ -746,105 +807,69 @@ export default function FreekickPage() {
   const cross = result?.goalCross;
   const crossbar = GOALS[goalKind].h;
 
-  /* ── 결과 카드 ── */
-  const resultCards: { label: string; node: React.ReactNode }[] = [];
+  /* ── 결과: 값은 세로로 (엄지 반대편 단), 버튼은 엄지 쪽 단 ── */
+  const statCls = "flex min-h-0 flex-col justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/30 px-3 py-2";
+  let resultSide: React.ReactNode = null;
   if (phase === "result" && result) {
-    if (result.grade === "failed") {
-      chunk(result.reasons, 3).forEach((group, gi, all) =>
-        resultCards.push({
-          label: all.length > 1 ? `이유 ${gi + 1}` : "이유",
-          node: (
-            <DeckCard className="justify-center border-yellow-300/30 bg-yellow-300/10 text-sm text-yellow-100">
-              <p className="mb-1 font-bold">측정하지 못했어요</p>
-              <p className="mb-2 text-xs text-yellow-100/80">아래 이유를 보고 점을 고치거나 다시 찍어 주세요.</p>
-              <ul className="list-disc space-y-1 pl-5">
-                {group.map((r) => (
-                  <li key={r} className="break-keep">
-                    {r}
-                  </li>
-                ))}
-              </ul>
-            </DeckCard>
-          ),
-        }),
+    if (result.grade === "failed")
+      resultSide = (
+        <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto rounded-2xl border border-yellow-300/30 bg-yellow-300/10 p-3 text-sm text-yellow-100">
+          <p className="font-bold">이유</p>
+          <ul className="list-disc space-y-1 pl-4 text-[13px]">
+            {result.reasons.map((r) => (
+              <li key={r} className="break-keep">
+                {r}
+              </li>
+            ))}
+          </ul>
+        </div>
       );
-    } else {
-      resultCards.push({
-        label: "속도",
-        node: (
-          <DeckCard className="items-center justify-center text-center">
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-bold ${result.grade === "measured" ? "bg-[var(--color-neon-green)] text-black" : "bg-white/15 text-white"}`}
-            >
-              {result.grade === "measured" ? "측정" : "추정"}
+    else
+      resultSide = (
+        <div className="flex h-full min-h-0 flex-col gap-1.5">
+          <div className={`${statCls} flex-[1.7]`}>
+            <span className="flex items-center gap-1.5 text-[11px] text-gray-400">
+              속도
+              <span className={`rounded-full px-1.5 py-px text-[10px] font-bold ${result.grade === "measured" ? "bg-[var(--color-neon-green)] text-black" : "bg-white/15 text-white"}`}>
+                {result.grade === "measured" ? "측정" : "추정"}
+              </span>
+              {best?.isNew && (
+                <span className="flex items-center gap-0.5 rounded-full bg-[var(--color-neon-green)] px-1.5 py-px text-[10px] font-bold text-black">
+                  <Trophy size={10} /> 최고
+                </span>
+              )}
             </span>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-6xl font-black leading-none text-[var(--color-neon-green)]">{result.speedKmh?.toFixed(0)}</span>
-              <span className="text-lg text-gray-300">km/h</span>
-            </div>
+            <span className="flex items-baseline gap-1">
+              <span className="text-5xl font-black leading-none text-[var(--color-neon-green)]">{result.speedKmh?.toFixed(0)}</span>
+              <span className="text-sm text-gray-300">km/h</span>
+            </span>
             {result.speedRange && (
-              <p className="mt-2 break-keep text-sm text-gray-400">
-                실제는 {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h 사이일 가능성이 커요
-              </p>
+              <span className="mt-0.5 text-[11px] text-gray-500">
+                {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h
+              </span>
             )}
-            {captureLabel(capture) && <p className="mt-1 break-keep text-xs text-gray-500">촬영: {captureLabel(capture)}</p>}
-          </DeckCard>
-        ),
-      });
-      resultCards.push({
-        label: "거리·높이",
-        node: (
-          <DeckCard className="justify-center">
-            <dl className="grid grid-cols-2 gap-3 text-sm">
-              <div className="rounded-xl bg-black/30 p-3">
-                <dt className="text-xs text-gray-400">골라인까지 거리</dt>
-                <dd className="text-xl font-bold">{result.distanceM?.toFixed(1)} m</dd>
-              </div>
-              <div className="rounded-xl bg-black/30 p-3">
-                <dt className="text-xs text-gray-400">발사각</dt>
-                <dd className="text-xl font-bold">{result.elevDeg?.toFixed(0)}°</dd>
-              </div>
+          </div>
+          <div className={`${statCls} flex-1`}>
+            <span className="text-[11px] text-gray-400">골라인까지 거리</span>
+            <span className="text-xl font-bold">{result.distanceM?.toFixed(1)} m</span>
+          </div>
+          <div className={`${statCls} flex-1`}>
+            <span className="text-[11px] text-gray-400">골라인 높이{result.elevDeg !== null ? ` · 발사각 ${result.elevDeg.toFixed(0)}°` : ""}</span>
+            <span className="text-xl font-bold">
+              {cross ? `${cross.z.toFixed(1)} m` : "-"}
               {cross && (
-                <div className="col-span-2 rounded-xl bg-black/30 p-3">
-                  <dt className="text-xs text-gray-400">골라인 지날 때 높이</dt>
-                  <dd className="text-xl font-bold">
-                    {cross.z.toFixed(2)} m{" "}
-                    <span className="text-sm font-normal text-gray-400">
-                      {cross.z > crossbar ? `(크로스바 ${crossbar} m 위)` : Math.abs(cross.x) > GOALS[goalKind].w / 2 ? "(골대 옆)" : "(골대 안쪽 높이)"}
-                    </span>
-                  </dd>
-                </div>
+                <span className="ml-1 text-[11px] font-normal text-gray-400">
+                  {cross.z > crossbar ? "크로스바 위" : Math.abs(cross.x) > GOALS[goalKind].w / 2 ? "골대 옆" : "골대 안"}
+                </span>
               )}
-            </dl>
-          </DeckCard>
-        ),
-      });
-      const groups = chunk(result.reasons, 3);
-      (groups.length ? groups : [[]]).forEach((group, gi, all) =>
-        resultCards.push({
-          label: all.length > 1 ? `참고 ${gi + 1}` : "참고",
-          node: (
-            <DeckCard className="justify-center gap-3 text-xs">
-              {group.length > 0 && (
-                <ul className="list-disc space-y-1 pl-5 text-gray-300">
-                  {group.map((r) => (
-                    <li key={r} className="break-keep">
-                      {r}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {gi === all.length - 1 && (
-                <p className="break-keep leading-relaxed text-gray-400">
-                  &lsquo;추정&rsquo;은 폰 카메라의 화각을 정확히 몰라 범위로 보여 드린다는 뜻이에요. 위 그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공의
-                  길 — 영상 속 골대·공과 잘 겹칠수록 믿을 만해요.
-                </p>
-              )}
-            </DeckCard>
-          ),
-        }),
+            </span>
+          </div>
+          <button type="button" onClick={() => setShowNote(true)} className="flex min-h-0 flex-[0.8] items-center justify-between rounded-2xl border border-white/10 bg-black/30 px-3 py-2 text-left active:scale-[0.98] lefty:flex-row-reverse">
+            <span className="text-[13px] text-gray-300">참고{result.reasons.length ? ` ${result.reasons.length}` : ""}</span>
+            <Info size={16} className="text-gray-400" />
+          </button>
+        </div>
       );
-    }
   }
 
   const otherVideo = (cls: string, text: React.ReactNode) => (
@@ -890,7 +915,7 @@ export default function FreekickPage() {
           {stage === "scene" && (
             <>
               <p className="break-keep">
-                <strong className="text-[var(--color-neon-green)]">공이 바닥에 멈춰 있고 아직 차기 전</strong>인 장면으로 옮겨 주세요.
+                <strong className="text-[var(--color-neon-green)]">공이 바닥에 멈춰 있고 아직 차기 전</strong>인 장면이면 돼요. 차기 직전 장면은 앱이 알아서 맞춰요.
                 <span className="text-gray-400"> 골대가 잘 보일수록 좋아요.</span>
               </p>
               <FpsBadge fps={capture?.container.fps} className="mt-1.5" />
@@ -978,7 +1003,17 @@ export default function FreekickPage() {
     top = (
       <div key="t-result" className="diag-in">
         <h1 className="text-2xl font-bold">{result?.grade === "failed" ? "측정하지 못했어요" : "프리킥 결과"}</h1>
-        <p className="mt-1 text-sm text-gray-400">{resultCards.length > 1 ? "옆으로 넘겨 자세히 보기" : "점을 고치거나 다시 찍어 주세요"}</p>
+        <p className="mt-1 text-sm text-gray-400">
+          {result?.grade === "failed"
+            ? "아래 이유를 보고 점을 고치거나 다시 찍어 주세요"
+            : best?.isNew
+              ? best.prev
+                ? `내 최고 기록이에요! (전 ${best.prev} km/h)`
+                : "첫 기록이에요!"
+              : best?.prev
+                ? `내 최고 ${best.prev} km/h`
+                : ""}
+        </p>
       </div>
     );
 
@@ -1202,14 +1237,27 @@ export default function FreekickPage() {
       </button>
     );
   else if (phase === "result")
-    dock = (
-      <DockRow>
-        <button type="button" onClick={reset} className={btnSecondary}>
-          <RotateCcw size={16} /> 점 고치기
-        </button>
-        {otherVideo(btnLight, "다른 영상")}
-      </DockRow>
-    );
+    dock =
+      result && result.grade !== "failed" ? (
+        <>
+          <button type="button" onClick={share} disabled={sharing} className={btnTall}>
+            {sharing ? <Loader2 size={26} className="animate-spin" /> : <Share2 size={26} />}
+            자랑하기
+          </button>
+          <button type="button" onClick={reset} className={btnSecondary}>
+            <RotateCcw size={16} /> 점 고치기
+          </button>
+          {otherVideo(btnSecondary, "다른 영상")}
+        </>
+      ) : (
+        <>
+          <button type="button" onClick={reset} className={btnTall}>
+            <RotateCcw size={26} />
+            점 고치기
+          </button>
+          {otherVideo(btnSecondary, "다른 영상")}
+        </>
+      );
 
   return (
     <ThumbScreen
@@ -1228,7 +1276,7 @@ export default function FreekickPage() {
         </>
       }
       dock={dock}
-      side={phase === "pick" ? <ShotTips kind="rear" /> : undefined}
+      side={phase === "pick" ? <ShotTips kind="rear" /> : phase === "result" ? resultSide : undefined}
     >
       {phase === "pick" && (
         <div key="m-pick" className="diag-in flex min-h-0 flex-1 items-center justify-center">
@@ -1241,7 +1289,7 @@ export default function FreekickPage() {
         {/* 점 찍는 동안은 화면 가로를 끝까지 쓴다 (세로 폰에서 가로 영상이 조금이라도 크게) */}
         <FitBox
           aspect={size ? size.width / size.height : 16 / 9}
-          className={phase === "result" && resultCards.length ? "h-[40%] flex-none" : phase === "mark" ? "-mx-4 w-[calc(100%+2rem)]" : ""}
+          className={phase === "result" ? "hidden" : phase === "mark" ? "-mx-4 w-[calc(100%+2rem)]" : ""}
           boxClassName={phase === "mark" ? "bg-black" : "rounded-xl border border-white/10 bg-black"}
         >
           <div ref={boxRef} className="no-callout absolute inset-0 overflow-hidden" onContextMenu={(e) => e.preventDefault()}>
@@ -1286,17 +1334,45 @@ export default function FreekickPage() {
               className={`pointer-events-none absolute top-2 z-10 ${loupeLeft ? "left-2" : "right-2"} h-32 w-32 rounded-full border-2 border-white/70 shadow-lg shadow-black/60 ${loupe ? "" : "hidden"}`}
             />
           )}
-          {phase === "result" && <canvas ref={resultRef} className="absolute inset-0 h-full w-full" />}
         </FitBox>
 
-        {phase === "result" && resultCards.length > 0 && (
-          <SwipeDeck labels={resultCards.map((c) => c.label)}>
-            {resultCards.map((c) => (
-              <div key={c.label} className="h-full">
-                {c.node}
+        {/* 결과 그림: 궤적 둘레만 잘라 남는 높이를 꽉 채운다 */}
+        {phase === "result" && (
+          <div className="relative -mx-4 min-h-0 flex-1 overflow-hidden bg-black">
+            <canvas ref={resultRef} className="absolute inset-0 h-full w-full" />
+            {result?.calib && (
+              <div className="pointer-events-none absolute bottom-1.5 left-2 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white">
+                <span className="text-[#ff3df5]">■</span>골대 <span className="ml-1 text-[#ffa500]">━</span>공의 길
               </div>
-            ))}
-          </SwipeDeck>
+            )}
+          </div>
+        )}
+        {phase === "result" && showNote && result && (
+          <>
+          <button type="button" aria-label="닫기" onClick={() => setShowNote(false)} className="fixed inset-0 z-40 bg-black/50" />
+          <div className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-xl rounded-t-3xl border border-white/10 bg-[#111] p-4 pb-[max(16px,env(safe-area-inset-bottom))] shadow-2xl">
+            <div className="mb-2 flex items-center justify-between lefty:flex-row-reverse">
+              <p className="font-bold">참고</p>
+              <button type="button" onClick={() => setShowNote(false)} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10" aria-label="닫기">
+                <X size={18} />
+              </button>
+            </div>
+            {result.reasons.length > 0 && (
+              <ul className="mb-2 list-disc space-y-1 pl-5 text-[13px] text-gray-300">
+                {result.reasons.map((r) => (
+                  <li key={r} className="break-keep">
+                    {r}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="break-keep text-xs leading-relaxed text-gray-400">
+              &lsquo;추정&rsquo;은 폰 카메라의 화각을 정확히 몰라 범위로 보여 드린다는 뜻이에요. 그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공의 길 — 영상 속
+              골대·공과 잘 겹칠수록 믿을 만해요.
+            </p>
+            {captureLabel(capture) && <p className="mt-1 text-xs text-gray-500">촬영: {captureLabel(capture)}</p>}
+          </div>
+          </>
         )}
       </div>
     </ThumbScreen>

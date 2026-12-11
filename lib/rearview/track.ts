@@ -157,6 +157,11 @@ export class KickFinder {
     this.ref = centered(ref);
   }
 
+  /** 공이 그대로 있던 마지막 순간까지 따라간 화면 밀림 (px) */
+  get drift(): [number, number] {
+    return [this.ox, this.oy];
+  }
+
   static patch(img: GrayImage, cx: number, cy: number, half: number): Float32Array {
     const n = 2 * half + 1;
     const out = new Float32Array(n * n);

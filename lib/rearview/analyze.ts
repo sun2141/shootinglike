@@ -12,7 +12,7 @@
 import { calibrate, goalInfoOk, isPartialGoal, type CalibResult, type GoalLines, type HeightObs } from './calibrate';
 import { goalObject, type GoalKind, type Vec3 } from './camera';
 import { fitFlight, refitSpeed, type FitResult, type Obs } from './physics';
-import { BallTracker, KickFinder, type GrayImage, type TrackPoint } from './track';
+import { BallTracker, KickFinder, fitRestBall, toGray, type GrayImage, type TrackPoint } from './track';
 
 export interface FrameAccess {
   /** 영상 시각(초) */
@@ -91,6 +91,11 @@ export interface RearviewResult {
   timings: Record<string, number>;
   /** 진단: 멈춘 공 자리가 바뀌기 시작한 시각, 추적기가 잡은 원래 점들 */
   debug?: { tStart: number | null; raw: TrackPoint[]; stop: string };
+  /**
+   * 차기 직전 장면으로 다시 맞춰 계산했으면 그 장면 시각과, 처음 장면 → 그 장면으로 화면이 밀린 양 (px).
+   * 결과 그림은 이 장면 위에 그려야 맞는다.
+   */
+  anchor?: { t: number; shift: [number, number] };
 }
 
 function now(): number {
@@ -175,7 +180,70 @@ export function estimateShiftSub(ref: GrayImage, cur: GrayImage, guess: [number,
 }
 
 // ------------------------------------------------------------ 본 흐름
+/**
+ * 사용자가 고른 장면이 킥보다 한참 앞이면(손에 든 폰이 그사이 움직이고, 차는 사람이 공 앞을 지나간다)
+ * 한 번 계산해 찬 순간을 찾은 뒤, 차기 직전 장면으로 골대·공 점을 옮겨 다시 계산한다.
+ * 사용자가 직접 '차기 직전'을 고른 것과 같은 효과.
+ */
 export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Promise<RearviewResult> {
+  const kick: KickInfo = { tStart: null, drift: [0, 0] };
+  const first = await analyzeOnce(src, inp, kick);
+  if (kick.tStart === null || kick.tStart - inp.tapTime < ANCHOR_GAP) return first;
+  const tA = Math.max(inp.tapTime, kick.tStart - ANCHOR_BEFORE);
+  // 골대: 화면 전체 밀림 (저해상도로 재고 처리 해상도로), 공: 킥 찾기가 따라간 밀림
+  const ts = THUMB_W / src.width;
+  let refThumb: GrayImage | null = null;
+  let curThumb: GrayImage | null = null;
+  await src.scan(inp.tapTime, inp.tapTime, 'full', (f) => {
+    refThumb ??= f.thumb();
+  });
+  let shift: [number, number] = [0, 0];
+  // 조금씩 나눠 따라가야 큰 밀림도 놓치지 않는다
+  await src.scan(inp.tapTime, tA, 'fast', (f) => {
+    curThumb = f.thumb();
+    if (refThumb) shift = estimateShiftSub(refThumb, curThumb, shift, null);
+  });
+  if (!refThumb || !curThumb) return first;
+  const gs: [number, number] = [shift[0] / ts, shift[1] / ts];
+  const mv = (p: [number, number]): [number, number] => [p[0] + gs[0], p[1] + gs[1]];
+  const lines = inp.goalLines
+    ? (Object.fromEntries(Object.entries(inp.goalLines).map(([k, v]) => [k, v?.map(mv)])) as GoalLines)
+    : undefined;
+  // 공: 밀린 자리에서 원을 다시 맞춘다 (그 장면의 공 테두리에 맞게). 이상하면 옮긴 값 그대로
+  let ball = { u: inp.ball.u + kick.drift[0], v: inp.ball.v + kick.drift[1], d: inp.ball.d };
+  const R = Math.round(ball.d * 1.2);
+  await src.scan(tA, tA, 'full', (f) => {
+    const x0 = Math.round(ball.u) - R;
+    const y0 = Math.round(ball.v) - R;
+    const b = fitRestBall(toGray(f.region(x0, y0, 2 * R, 2 * R), 2 * R, 2 * R), R, R, 0.35 * ball.d, 0.65 * ball.d);
+    if (b && Math.hypot(b.u - R, b.v - R) < 0.25 * ball.d && Math.abs(b.d / ball.d - 1) < 0.2) ball = { u: b.u + x0, v: b.v + y0, d: b.d };
+    return false;
+  });
+  const second = await analyzeOnce(src, {
+    ...inp,
+    tapTime: tA,
+    goal: inp.goal.map((p) => (p ? mv(p) : null)),
+    goalLines: lines,
+    ball,
+  });
+  // 다시 맞춘 계산이 되면 그것을, 안 되면 처음 것을 (처음 것도 안 됐으면 다시 맞춘 쪽 이유를)
+  if (second.grade !== 'failed') return { ...second, anchor: { t: tA, shift: gs } };
+  if (first.grade !== 'failed') return first;
+  // 둘 다 안 됐으면 공을 더 오래 따라간 쪽의 이유를
+  return second.track.length > first.track.length ? { ...second, anchor: { t: tA, shift: gs } } : first;
+}
+
+/** 고른 장면 → 찬 순간이 이보다 멀면 차기 직전으로 다시 맞춘다 (초) */
+const ANCHOR_GAP = 0.45;
+/** 찬 순간 몇 초 앞 장면을 쓸지 */
+const ANCHOR_BEFORE = 0.2;
+
+interface KickInfo {
+  tStart: number | null;
+  drift: [number, number];
+}
+
+async function analyzeOnce(src: FrameSource, inp: RearviewInput, kick?: KickInfo): Promise<RearviewResult> {
   const timings: Record<string, number> = {};
   const W = src.width;
   const H = src.height;
@@ -259,6 +327,10 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
   );
   timings.kick = now() - t;
   const tStart = (finder as KickFinder | null)?.result() ?? null;
+  if (kick && finder) {
+    kick.tStart = tStart;
+    kick.drift = (finder as KickFinder).drift;
+  }
   if (tStart === null && kickScan.frames < 5)
     return fail(`이 폰에서 영상을 재생하며 읽지 못했어요 (${kickScan.frames}장). 앱을 껐다 켜고 다시 해 보거나, 사파리에서 열어 주세요.`, { calib });
   if (tStart === null) return fail('공이 차이는 장면을 찾지 못했습니다. 공을 찍은 장면이 킥 전인지 확인해 주세요.', { calib });
