@@ -5,6 +5,13 @@
 
 ---
 
+## 2026-12-12 · Claude — refauto 확정 킥을 회귀 검사 케이스로 자동 추가
+
+- 새 스크립트: `npx tsx scripts/rearview-app/cases-from-ledger.mts <refauto 폴더> <케이스 하위경로>`. `<폴더>/_refauto/ledger.json` + `references.csv` 를 읽어 A(자동 확정)·manual(사람 확정) 킥마다 케이스를 만들어 `cases.json` 에 합침(기존 기준값 유지). 골대 = 장부의 4모서리, 멈춘 공 = 장부 카메라로 투영 후 킥 직전 프레임에서 맞춤, 정답 = 사람이 확정한 속도(없으면 refauto 값). 60fps 영상은 30fps 변형도 자동 추가. 골대 일부만 보임·1920px 초과·영상 없음은 건너뜀. id `rf-<파일명>[-kN][-30]`.
+- `cases.json`: 예전 수동 ref04·05·09·11 케이스를 장부 기반 rf-* 로 교체 → 확정 킥 7개 중 6개(06 은 골대 일부만 보여 제외)에서 12개 + near-los-01 + 가상 8개 = 21개, 모두 통과, 기준값 기록.
+- 정답 대비 오차 큰 것: rf-05 +20%(예전부터), rf-IMG_0024 −15.6%, rf-09-30 +14.5%. 다음 개선 후보.
+- 사용: USB 의 새 확정 영상 + `_refauto/` 를 케이스 폴더로 복사 → 위 스크립트 → `npm run rv:suite -- <루트> --update-baseline --only=rf-새id` 로 기준값 → 평소엔 `npm run rv:suite -- <루트>`. (클라우드 기준 루트 /mnt/project-files, 하위경로 cases/refauto)
+
 ## 2026-12-12 · Claude — 프리킥 회귀 검사(rv:suite) + 30fps 회귀 수정
 
 - 새 검사: `npm run rv:suite -- <케이스 폴더>` (`scripts/rearview-app/suite.mts`). `cases.json` 의 케이스를 앱 코드(analyzeRearview)로 모두 돌려 유형별 통과/바뀜/실패/회귀 표. 기준값(baseline)과 3% 넘게 다르면 '바뀜', 측정되던 게 실패면 '회귀'(종료 코드 1). 정답(확정 속도·직접 확인한 궤적 범위) 대비 오차도 표시. `--update-baseline` 으로 기준값 갱신, `--only=` 로 일부만. 가상 영상(`sim.ts`, 공 1.5/2.5/5/9 m × 30/60fps)은 추적기만 검사.
