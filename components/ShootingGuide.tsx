@@ -106,7 +106,7 @@ export function ShotDiagram({ kind, foot = "right", className = "" }: { kind: Sh
   const m = foot === "left";
   const X = (x: number) => (m ? 200 - x : x);
   const anchor = (a: "start" | "end") => (m ? (a === "start" ? "end" : "start") : a);
-  const [kick, plant] = m ? ["왼발", "오른발"] : ["오른발", "왼발"];
+  const kick = m ? "왼발" : "오른발";
   // 폰(160,126) 에서 -70° ~ -12° (세로 기준) 로 뻗는 화각
   const ray = (deg: number) => {
     const a = (deg * Math.PI) / 180;
@@ -135,12 +135,11 @@ export function ShotDiagram({ kind, foot = "right", className = "" }: { kind: Sh
           {/* 골라인 · 골대 */}
           <path d="M30 14 H170" stroke={line} strokeWidth="1.5" />
           <rect x="80" y="8" width="40" height="7" fill="none" stroke="#fff" strokeWidth="3" />
-          {/* 차는 사람: 공 왼쪽 뒤에서 달려와(점선) 왼발을 공 옆에 딛고 오른발로 찬다 — 위에서 본 어깨·머리·두 발 */}
+          {/* 차는 사람: 공 왼쪽 뒤에서 달려와(점선) 오른발로 찬다 — 위에서 본 어깨·머리·차는 발 (디딤발은 헷갈려 그리지 않음) */}
           <path d="M66 138 L104 104" stroke={body} strokeOpacity="0.7" strokeWidth="2" strokeDasharray="3 3" fill="none" />
           <g transform="translate(114 92) scale(1.25) translate(-114 -92)">
             <ellipse cx="112" cy="97" rx="9" ry="4.5" fill={body} transform="rotate(46 112 97)" />
             <circle cx="112" cy="97" r="3.6" fill="#3a2600" />
-            <ellipse cx="116" cy="87" rx="4.2" ry="2.3" fill={body} stroke="#3a2600" strokeWidth="0.6" transform="rotate(-44 116 87)" />
             <ellipse cx="121" cy="95" rx="4.2" ry="2.3" fill={kickFoot} stroke="#3a2600" strokeWidth="0.6" transform="rotate(-44 121 95)" />
           </g>
           <path d="M127 95 Q130 92 129.4 88.6" stroke={kickFoot} strokeWidth="1.4" fill="none" />
@@ -157,7 +156,6 @@ export function ShotDiagram({ kind, foot = "right", className = "" }: { kind: Sh
         <text x={X(76)} y="15" textAnchor={anchor("end")} fill="rgba(255,255,255,0.7)">골대</text>
         <text x={X(144)} y="136" textAnchor={anchor("end")} fill={phone} fontWeight="bold">폰</text>
         <text x={X(128)} y="106" textAnchor={anchor("start")} fill={kickFoot} fontWeight="bold">{kick}로 킥</text>
-        <text x={X(109)} y="85" textAnchor={anchor("end")} fill={body}>{plant}</text>
       </g>
     </svg>
   );
