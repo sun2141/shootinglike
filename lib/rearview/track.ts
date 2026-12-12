@@ -521,8 +521,6 @@ export class BallTracker {
         const k = this.shrink(el);
         return b.dia >= Math.max(3 * this.s, 0.35 * bp * k) && b.area >= Math.max(6, 0.08 * bp * bp * k * k) && b.dia <= 1.3 * bp + 4 * this.s;
       })
-      // 속이 찬 덩어리만: 흔들린 화면에서 철망·나뭇가지가 만드는 가는 조각(넓이가 지름² 의 20% 미만)은 공이 아니다
-      .filter((b) => b.area >= 0.2 * b.dia * b.dia)
       .filter((b) => {
         const dx = b.x - rest.u;
         const dy = b.y - rest.v;
@@ -594,12 +592,13 @@ export class BallTracker {
               let pick: Blob | null = null;
               let pd = Infinity;
               const dLast = Math.hypot(last.u - rest.u, last.v - rest.v);
-              // 공다운(속이 찬, 직전 크기와 비슷한) 후보가 문 안에 있으면 그중에서만 고른다
+              // 폰 바로 앞 공: 공다운(속이 찬, 직전 크기와 비슷한) 후보만 고른다.
+              // (평소 거리 공에 쓰면 30fps 레퍼런스 04·05 가 깨져서 가까운 공에만 쓴다 — 회귀 검사 rv:suite)
               const inGate = H[k].blobs.filter((cnd) => Math.hypot(cnd.x - px, cnd.y - py) < gate);
               const ballLike = inGate.filter(
                 (cnd) => cnd.area >= 0.2 * cnd.dia * cnd.dia && cnd.dia >= 0.45 * last.dia && cnd.dia <= 1.8 * last.dia + 4 * this.s,
               );
-              for (const cnd of ballLike.length ? ballLike : this.near ? [] : inGate) {
+              for (const cnd of this.near ? ballLike : inGate) {
                 const d = Math.hypot(cnd.x - px, cnd.y - py);
                 // 공은 멈춘 자리에서 계속 멀어지고, 제자리에 머물지 않는다
                 // (폰 바로 앞 공은 시선 방향으로 멀어져 꼭대기 근처에서 화면상 거의 멈춘다 — 공 반지름만큼은 봐 준다)
@@ -655,18 +654,17 @@ export class BallTracker {
     }
     // 멀어진 공은 작아진다 — 최근에 잡힌 크기 기준으로도 본다 (폰 바로 앞 공은 골대 근처에서 멈췄을 때의 1/10 아래가 된다)
     const recent = this.pts.slice(-3).map((p) => p.dia).sort((x, y) => x - y)[Math.min(1, this.pts.length - 1)] ?? this.bp;
-    const minDia = Math.max(2, Math.min(0.12 * this.bp, 0.35 * recent));
+    const minDia = this.near ? Math.max(2, Math.min(0.12 * this.bp, 0.35 * recent)) : Math.max(2, 0.12 * this.bp);
     const blobs = blobsIn(c, this.buf[0], this.buf[6], px - rr - c.ox, py - rr - c.oy, px + rr - c.ox, py + rr - c.oy, this.minGray).filter(
       (b) => this.sizeOk(b) && b.dia >= minDia,
     );
-    // 공다운 후보: 속이 찬 덩어리(가는 철망·나뭇가지 조각이 아님)이고 최근 공 크기와 비슷한 것.
-    // 그런 후보가 있으면 그중 가장 가까운 것을 고른다. 펜스·나무 앞을 지날 때 화면이 조금만 흔들려도
-    // 작은 조각이 수십 개 생기는데, 예측 자리에서 가장 가까운 조각을 고르면 엉뚱한 곳으로 새 나간다.
+    // 폰 바로 앞 공: 속이 찬 덩어리(가는 철망·나뭇가지 조각이 아님)이고 최근 공 크기와 비슷한 후보만 쓴다.
+    // 펜스·나무 앞을 지날 때 화면이 조금만 흔들려도 작은 조각이 수십 개 생기는데, 예측 자리에서
+    // 가장 가까운 조각을 고르면 엉뚱한 곳으로 새 나간다. 평소 거리 공은 예전 그대로 (rv:suite 회귀 확인).
     const ballLike = (b: Blob) => b.area >= 0.2 * b.dia * b.dia && b.dia >= 0.45 * recent && b.dia <= 1.8 * recent + 4 * this.s;
     const near = blobs.filter((b) => Math.hypot(b.x - px, b.y - py) <= rr);
     const good = near.filter(ballLike);
-    // 폰 바로 앞 공(깊이를 앎)은 공답지 않은 조각을 아예 쓰지 않는다 — 놓친 것으로 보고 다음 프레임에서 다시 찾는다
-    const pool = good.length ? good : this.near ? [] : near;
+    const pool = this.near ? good : near;
     let pick: Blob | null = null;
     let pd = Infinity;
     for (const b of pool) {

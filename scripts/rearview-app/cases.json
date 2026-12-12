@@ -1,0 +1,469 @@
+{
+  "about": "프리킥(공 뒤 대각선) 측정 회귀 케이스. npm run rv:suite -- <케이스 폴더> 로 전부 돌린다. video 는 케이스 폴더 기준 경로. 좌표는 처리 해상도(긴 변 1920 이하) px. truth = 실제 속도(확정값) 또는 직접 확인한 궤적으로 맞춘 범위. baseline = 마지막으로 받아들인 앱 값 (--update-baseline 으로 갱신).",
+  "tags": {
+    "ref": "속도를 아는 레퍼런스 (Sony 60fps, 삼각대)",
+    "fps30": "초당 30장으로 줄인 변형",
+    "near": "공이 폰에서 4 m 안",
+    "line-of-sight": "공이 폰 시선 방향으로 곧장 멀어짐 (화면에서 거의 안 움직임)",
+    "handheld": "손에 든 폰 (흔들림)",
+    "partial-goal": "골대 모서리 일부가 가려짐",
+    "fence-bg": "공 뒤 배경이 펜스·나무 (흔들리면 잡음 조각이 많음)"
+  },
+  "cases": [
+    {
+      "id": "ref04",
+      "video": "knowledge/shooting-like/ref-rear/04.mp4",
+      "tags": [
+        "ref",
+        "partial-goal"
+      ],
+      "tap": 0.3,
+      "goal": {
+        "pts": [
+          [
+            1124.5,
+            594
+          ],
+          [
+            1483.4,
+            607
+          ],
+          [
+            1484.6,
+            459.5
+          ],
+          [
+            1125.6,
+            472
+          ]
+        ],
+        "modes": [
+          "edge",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        467.6,
+        779.1,
+        48.6
+      ],
+      "truth": {
+        "speedKmh": 80.9,
+        "source": "수동 확정"
+      },
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 85.5,
+        "date": "2026-12-12"
+      }
+    },
+    {
+      "id": "ref04-30",
+      "video": "knowledge/shooting-like/ref-rear/04.mp4",
+      "fps": 30,
+      "tags": [
+        "ref",
+        "fps30",
+        "partial-goal"
+      ],
+      "tap": 0.3,
+      "goal": {
+        "pts": [
+          [
+            1124.5,
+            594
+          ],
+          [
+            1483.4,
+            607
+          ],
+          [
+            1484.6,
+            459.5
+          ],
+          [
+            1125.6,
+            472
+          ]
+        ],
+        "modes": [
+          "edge",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        467.6,
+        779.1,
+        48.6
+      ],
+      "truth": {
+        "speedKmh": 80.9,
+        "source": "수동 확정"
+      },
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 83.4,
+        "date": "2026-12-12"
+      }
+    },
+    {
+      "id": "ref05",
+      "video": "knowledge/shooting-like/ref-rear/05.mp4",
+      "tags": [
+        "ref",
+        "partial-goal"
+      ],
+      "tap": 1.2,
+      "goal": {
+        "pts": [
+          [
+            1124.4,
+            593
+          ],
+          [
+            1483.9,
+            607
+          ],
+          [
+            1484.5,
+            458.8
+          ],
+          [
+            1125.5,
+            471.4
+          ]
+        ],
+        "modes": [
+          "edge",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        458,
+        772,
+        41
+      ],
+      "truth": {
+        "speedKmh": 68.4,
+        "source": "수동 확정"
+      },
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 82.1,
+        "date": "2026-12-12"
+      }
+    },
+    {
+      "id": "ref05-30",
+      "video": "knowledge/shooting-like/ref-rear/05.mp4",
+      "fps": 30,
+      "tags": [
+        "ref",
+        "fps30",
+        "partial-goal"
+      ],
+      "tap": 1.2,
+      "goal": {
+        "pts": [
+          [
+            1124.4,
+            593
+          ],
+          [
+            1483.9,
+            607
+          ],
+          [
+            1484.5,
+            458.8
+          ],
+          [
+            1125.5,
+            471.4
+          ]
+        ],
+        "modes": [
+          "edge",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        458,
+        772,
+        41
+      ],
+      "truth": {
+        "speedKmh": 68.4,
+        "source": "수동 확정"
+      },
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 78.1,
+        "date": "2026-12-12"
+      }
+    },
+    {
+      "id": "ref09",
+      "video": "knowledge/shooting-like/ref-rear/09.mp4",
+      "tags": [
+        "ref",
+        "partial-goal"
+      ],
+      "tap": 0.8,
+      "goal": {
+        "pts": [
+          [
+            1381.6,
+            618.1
+          ],
+          [
+            1737.1,
+            606
+          ],
+          [
+            1738.6,
+            472
+          ],
+          [
+            1385.3,
+            484.1
+          ]
+        ],
+        "modes": [
+          "edge",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        553.1,
+        777.6,
+        46.7
+      ],
+      "truth": {
+        "speedKmh": 88,
+        "source": "수동 확정"
+      },
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 84.5,
+        "date": "2026-12-12"
+      }
+    },
+    {
+      "id": "ref09-30",
+      "video": "knowledge/shooting-like/ref-rear/09.mp4",
+      "fps": 30,
+      "tags": [
+        "ref",
+        "fps30",
+        "partial-goal"
+      ],
+      "tap": 0.8,
+      "goal": {
+        "pts": [
+          [
+            1381.6,
+            618.1
+          ],
+          [
+            1737.1,
+            606
+          ],
+          [
+            1738.6,
+            472
+          ],
+          [
+            1385.3,
+            484.1
+          ]
+        ],
+        "modes": [
+          "edge",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        553.1,
+        777.6,
+        46.7
+      ],
+      "truth": {
+        "speedKmh": 88,
+        "source": "수동 확정"
+      },
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 96.8,
+        "date": "2026-12-12"
+      }
+    },
+    {
+      "id": "ref11",
+      "video": "knowledge/shooting-like/ref-rear/11.mp4",
+      "tags": [
+        "ref",
+        "partial-goal"
+      ],
+      "tap": 4,
+      "goal": {
+        "pts": [
+          [
+            1383.5,
+            593
+          ],
+          [
+            1737.4,
+            605
+          ],
+          [
+            1738.6,
+            470.9
+          ],
+          [
+            1384.5,
+            482.8
+          ]
+        ],
+        "modes": [
+          "edge",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        580.1,
+        771.3,
+        45.7
+      ],
+      "truth": {
+        "speedKmh": 81.9,
+        "source": "수동 확정"
+      },
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 80.2,
+        "date": "2026-12-12"
+      }
+    },
+    {
+      "id": "ref11-30",
+      "video": "knowledge/shooting-like/ref-rear/11.mp4",
+      "fps": 30,
+      "tags": [
+        "ref",
+        "fps30",
+        "partial-goal"
+      ],
+      "tap": 4,
+      "goal": {
+        "pts": [
+          [
+            1383.5,
+            593
+          ],
+          [
+            1737.4,
+            605
+          ],
+          [
+            1738.6,
+            470.9
+          ],
+          [
+            1384.5,
+            482.8
+          ]
+        ],
+        "modes": [
+          "edge",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        580.1,
+        771.3,
+        45.7
+      ],
+      "truth": {
+        "speedKmh": 81.9,
+        "source": "수동 확정"
+      },
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 80.1,
+        "date": "2026-12-12"
+      }
+    },
+    {
+      "id": "near-los-01",
+      "video": "cases/videos/near-los-01.mp4",
+      "tags": [
+        "near",
+        "line-of-sight",
+        "handheld",
+        "fence-bg"
+      ],
+      "tap": 0.3,
+      "goal": {
+        "pts": [
+          [
+            931,
+            471
+          ],
+          [
+            1231,
+            470
+          ],
+          [
+            1231,
+            355
+          ],
+          [
+            931,
+            350
+          ]
+        ],
+        "modes": [
+          "corner",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        765.9,
+        799.1,
+        93
+      ],
+      "truth": {
+        "speedRange": [
+          96,
+          101
+        ],
+        "source": "프레임별 직접 확인한 공 궤적(cases/truth/near-los-01.json)으로 3D 맞춤"
+      },
+      "note": "2026-12-12 사용자 제보 (카톡 2268×1080 30fps). 공 약 3.3 m 앞, 수비벽 위로 시선 방향.",
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 92.8,
+        "date": "2026-12-12"
+      }
+    }
+  ]
+}
