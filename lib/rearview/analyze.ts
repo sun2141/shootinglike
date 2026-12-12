@@ -410,7 +410,15 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
   };
   const runTrack = async (quality: 'full' | 'slow' | 'exact') => {
     // 킥 순간 추정은 몇 프레임 늦을 수 있어 조금 앞에서부터 찾는다
-    const tracker = new BallTracker({ rest: inp.ball, goalCenter, goalCorners: goalImg, tStart: tStart - 0.08, scale: s });
+    const tracker = new BallTracker({
+      rest: inp.ball,
+      goalCenter,
+      goalCorners: goalImg,
+      tStart: tStart - 0.08,
+      scale: s,
+      // 폰 바로 앞 공은 차이자마자 화면에서 작아지고 느려진다 — 깊이를 알려 줘 추적 조건을 맞춘다
+      restDepthM: calib.cam.depth(P0),
+    });
     let shift: [number, number] = [0, 0];
     let maxMotion = 0;
     const stats = await src.scan(

@@ -296,6 +296,11 @@ export interface TrackerSetup {
   scale: number;
   /** 밝기 문턱 (기본 120) */
   minGray?: number;
+  /**
+   * 카메라 → 멈춘 공 깊이 (m). 폰 바로 앞에 놓인 공은 차이자마자 화면에서 빠르게 작아지고 느려진다 —
+   * 그만큼 크기·속도 조건을 풀어 준다. 비우면 예전처럼 '공 크기가 크게 변하지 않는다'고 본다.
+   */
+  restDepthM?: number;
 }
 
 export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number, x1: number, y1: number, minGray: number): Blob[] {
@@ -365,12 +370,23 @@ export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number,
   return out;
 }
 
-/** 사슬의 화면 속도가 들쭉날쭉하지 않은지 (중앙값의 0.3~3배) */
-function steadySpeed(c: TrackPoint[]): boolean {
+/**
+ * 사슬의 화면 속도가 들쭉날쭉하지 않은지 (중앙값의 0.3~3배).
+ * perspective: 폰 바로 앞 공은 멀어지며 화면 속도가 크게 줄어든다 — 그땐 이웃한 두 구간끼리만 비교한다.
+ */
+function steadySpeed(c: TrackPoint[], perspective = false): boolean {
   const sp: number[] = [];
   for (let i = 1; i < c.length; i++) sp.push(Math.hypot(c[i].u - c[i - 1].u, c[i].v - c[i - 1].v) / Math.max(1e-3, c[i].t - c[i - 1].t));
   const m = [...sp].sort((a, b) => a - b)[Math.floor(sp.length / 2)];
-  return sp.filter((v) => v < 0.3 * m || v > 3 * m).length <= 1;
+  if (sp.filter((v) => v < 0.3 * m || v > 3 * m).length <= 1) return true;
+  if (!perspective) return false;
+  let bad = 0;
+  for (let i = 1; i < sp.length; i++) {
+    const r = sp[i] / Math.max(1e-6, sp[i - 1]);
+    // 멀어지는 공: 한 프레임에 절반 넘게 느려질 수 있지만, 갑자기 빨라지지는 않는다
+    if (r < 0.25 || r > 2) bad++;
+  }
+  return bad <= 1;
 }
 
 function polyPredict(pts: TrackPoint[], t: number): [number, number] {
@@ -430,6 +446,8 @@ export class BallTracker {
   private readonly minGray: number;
   private readonly dir: [number, number];
   private readonly cosCone: number;
+  /** 멈춘 공 → 골대 가운데 화면 거리 (px) */
+  private readonly goalDist: number;
 
   constructor(private readonly setup: TrackerSetup) {
     this.bp = Math.max(4, setup.rest.d);
@@ -439,6 +457,7 @@ export class BallTracker {
     const gy = setup.goalCenter[1] - setup.rest.v;
     const gn = Math.hypot(gx, gy) || 1;
     this.dir = [gx / gn, gy / gn];
+    this.goalDist = gn;
     // 골대 모서리들이 멈춘 공에서 보이는 방향 폭 + 25° 여유. 공이 떠오르며 화면에선 더 위로 가므로 최소 ±70°
     let half = 70;
     for (const [cx, cy] of setup.goalCorners ?? []) {
@@ -462,6 +481,22 @@ export class BallTracker {
     else this.trackStep(c);
   }
 
+  /**
+   * 찬 뒤 el 초에 공이 화면에서 작아질 수 있는 최대 비율 (1 = 그대로).
+   * 공이 초속 40 m 로 곧장 멀어진다고 보고 깊이로 계산한다. 깊이를 모르면 1.
+   */
+  private shrink(el: number): number {
+    const z = this.setup.restDepthM;
+    if (!z || !(z > 0)) return 1;
+    return Math.min(1, z / (z + 40 * Math.max(0, el + 0.05)));
+  }
+
+  /** 폰 바로 앞 공 — 날아가는 동안 화면 크기·속도가 크게 바뀐다 */
+  private get near(): boolean {
+    const z = this.setup.restDepthM;
+    return !!z && z < 4;
+  }
+
   private sizeOk(b: Blob): boolean {
     return b.dia <= 3 * this.bp + 6 && b.area <= 2.5 * this.bp * this.bp + 30;
   }
@@ -480,7 +515,11 @@ export class BallTracker {
     const blobs = blobsIn(c, this.buf[0], this.buf[6], rest.u - R - c.ox, rest.v - R - c.oy, rest.u + R - c.ox, rest.v + R - c.oy, this.minGray)
       .filter((b) => this.sizeOk(b))
       // 킥 직후의 공은 멈췄을 때 크기와 비슷하다 — 손가락·옷 주름 같은 작은 조각은 뺀다
-      .filter((b) => b.dia >= 0.35 * bp && b.area >= 0.08 * bp * bp && b.dia <= 1.3 * bp + 4 * this.s)
+      //  (폰 바로 앞 공은 멀어지며 빠르게 작아지므로 그만큼 아래 문턱을 낮춘다)
+      .filter((b) => {
+        const k = this.shrink(el);
+        return b.dia >= Math.max(3 * this.s, 0.35 * bp * k) && b.area >= Math.max(6, 0.08 * bp * bp * k * k) && b.dia <= 1.3 * bp + 4 * this.s;
+      })
       .filter((b) => {
         const dx = b.x - rest.u;
         const dy = b.y - rest.v;
@@ -563,9 +602,10 @@ export class BallTracker {
             }
             // 아직 이어지고 있는(마지막 점이 최근인) 사슬만, 8점 이상
             const lastT = H[H.length - 1].t;
-            if (chain.length >= 8 && lastT - chain[chain.length - 1].t < 0.05 && steadySpeed(chain)) {
+            if (chain.length >= 8 && lastT - chain[chain.length - 1].t < 0.05 && steadySpeed(chain, this.near)) {
               const far = Math.hypot(chain[chain.length - 1].u - rest.u, chain[chain.length - 1].v - rest.v);
-              if (far < 4 * bp) continue;
+              // 공 지름 4배 넘게 떠나야 — 공이 아주 크게 보이면(폰 바로 앞) 골대까지 거리의 40% 로 대신
+              if (far < Math.min(4 * bp, 0.4 * this.goalDist)) continue;
               // 사슬 전체가 골대 쪽으로
               const ex = chain[chain.length - 1].u - chain[0].u;
               const ey = chain[chain.length - 1].v - chain[0].v;
@@ -597,8 +637,11 @@ export class BallTracker {
       this.reason = '화면(관심 영역) 밖으로 나감';
       return;
     }
+    // 멀어진 공은 작아진다 — 최근에 잡힌 크기 기준으로도 본다 (폰 바로 앞 공은 골대 근처에서 멈췄을 때의 1/10 아래가 된다)
+    const recent = this.pts.slice(-3).map((p) => p.dia).sort((x, y) => x - y)[Math.min(1, this.pts.length - 1)] ?? this.bp;
+    const minDia = Math.max(2, Math.min(0.12 * this.bp, 0.35 * recent));
     const blobs = blobsIn(c, this.buf[0], this.buf[6], px - rr - c.ox, py - rr - c.oy, px + rr - c.ox, py + rr - c.oy, this.minGray).filter(
-      (b) => this.sizeOk(b) && b.dia >= Math.max(2, 0.12 * this.bp),
+      (b) => this.sizeOk(b) && b.dia >= minDia,
     );
     let pick: Blob | null = null;
     let pd = Infinity;
@@ -634,7 +677,9 @@ export class BallTracker {
     pts = despike(pts, 8 * this.s);
     pts = flightPart(pts, 15, this.s);
     // 멈춘 자리에서 공 지름 2.5배 넘게 떨어진 뒤부터 (발과 겹친 구간 제외)
-    while (pts.length > 12 && Math.hypot(pts[0].u - rest.u, pts[0].v - rest.v) < 2.5 * bp) pts = pts.slice(1);
+    //  (공이 아주 크게 보이면 골대까지 거리의 20% 로 대신 — 안 그러면 쓸 만한 점까지 잘린다)
+    const off = Math.min(2.5 * bp, 0.2 * this.goalDist);
+    while (pts.length > 12 && Math.hypot(pts[0].u - rest.u, pts[0].v - rest.v) < off) pts = pts.slice(1);
     return pts.slice(0, 150);
   }
 }
