@@ -259,7 +259,8 @@ async function findKickCoarse(src: FrameSource, inp: RearviewInput): Promise<Coa
       if (!finder) finder = new KickFinder(ballBox(f, inp.ball, half), half, reach);
       else {
         finder.push(f.t, ballBox(f, inp.ball, half + reach));
-        if (finder.goneFor() > 0.6) stop = true;
+        // 차는 사람이 공 옆에 서서 잠깐 가려도 찬 것으로 보지 않게 — 1.5초 넘게 계속 비어야 멈춘다
+        if (finder.goneFor() > 1.5) stop = true;
       }
       samples.push({ t: f.t, shift: [shift[0] / ts, shift[1] / ts], drift: (finder as KickFinder).drift });
     });
