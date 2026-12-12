@@ -13,7 +13,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, EyeOff, ImageIcon, Info, Loader2, Pencil, RotateCcw, Scissors, Share2, Trophy, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { GoalMap } from "@/components/GoalMap";
-import { ShotDiagram, ShotTips } from "@/components/ShootingGuide";
+import { ShotTips } from "@/components/ShootingGuide";
+import { RearGuideDiagram } from "@/components/RearGuideDiagram";
 import { FpsBadge } from "@/components/FpsBadge";
 import { ThumbScreen, DockRow, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 import { FitBox } from "@/components/thumb/FitBox";
@@ -1311,8 +1312,8 @@ export default function FreekickPage() {
       side={phase === "pick" ? <ShotTips kind="rear" /> : phase === "result" ? resultSide : undefined}
     >
       {phase === "pick" && (
-        <div key="m-pick" className="diag-in flex min-h-0 flex-1 items-center justify-center">
-          <ShotDiagram kind="rear" className="h-full max-h-[220px] w-full" />
+        <div key="m-pick" className="diag-in flex min-h-0 flex-1 flex-col">
+          <RearGuideDiagram />
         </div>
       )}
 

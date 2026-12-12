@@ -41,14 +41,24 @@ export const SHOT_TIPS: Record<ShotKind, { title: string; text: string }[]> = {
 };
 
 /** 위에서 내려다본 촬영 배치 그림 */
-export function ShotDiagram({ kind, className = "" }: { kind: ShotKind; className?: string }) {
+export type KickFoot = "right" | "left";
+
+/**
+ * foot (rear 만): 차는 사람이 어느 발잡이인지.
+ *   right — 오른발잡이는 공 왼쪽 뒤에서 달려온다 → 폰은 공 오른쪽 뒤 (차는 사람 반대쪽)
+ *   left  — 거울처럼 뒤집어, 왼발잡이는 공 오른쪽 뒤에서 → 폰은 공 왼쪽 뒤
+ * 달려오는 사람이 폰과 공 사이를 지나가면 찬 순간 공이 가려지므로 폰은 늘 반대쪽에 둔다.
+ * 분석 코드는 방향을 가정하지 않아 어느 쪽이든 잴 수 있다.
+ */
+export function ShotDiagram({ kind, foot = "right", className = "" }: { kind: ShotKind; foot?: KickFoot; className?: string }) {
+  const kicker = "#FFB020";
   const grass = "#123a1e";
   const line = "rgba(255,255,255,0.55)";
   const ball = "#ffffff";
   const path = "var(--color-neon-green)";
   const phone = "var(--color-neon-blue)";
   return (
-    <svg viewBox="0 0 200 120" className={className} role="img" aria-label={kind === "side" ? "공이 가는 길 옆에서 직각으로 찍는 배치" : "공 뒤 대각선에서 골대를 향해 찍는 배치"}>
+    <svg viewBox="0 0 200 120" className={className} role="img" aria-label={kind === "side" ? "공이 가는 길 옆에서 직각으로 찍는 배치" : foot === "right" ? "오른발잡이: 차는 사람은 공 왼쪽 뒤에서 달려오고, 폰은 공 오른쪽 뒤 대각선에서 골대를 향해 찍는 배치" : "왼발잡이: 차는 사람은 공 오른쪽 뒤에서 달려오고, 폰은 공 왼쪽 뒤 대각선에서 골대를 향해 찍는 배치"}>
       <rect x="0" y="0" width="200" height="120" rx="10" fill={grass} />
       {kind === "side" ? (
         <>
@@ -63,8 +73,13 @@ export function ShotDiagram({ kind, className = "" }: { kind: ShotKind; classNam
           <text x="112" y="86" fill={line} fontSize="10">90°</text>
         </>
       ) : (
-        <>
-          {/* 위쪽에 골대, 가운데 공, 폰은 공 뒤 대각선 아래에서 공과 골대를 함께 본다 (공과 골대가 모두 시야 안) */}
+        <g transform={foot === "left" ? "translate(200 0) scale(-1 1)" : undefined}>
+          {/* 위쪽에 골대, 가운데 공, 폰은 공 뒤 대각선 아래에서 공과 골대를 함께 본다 (공과 골대가 모두 시야 안).
+              그림은 오른발잡이 기준 — 왼발잡이는 g 를 좌우로 뒤집는다 */}
+          {/* 차는 사람: 공 왼쪽 뒤에서 달려와(점선) 공 옆에 선다 — 위에서 본 머리·어깨 */}
+          <path d="M84 116 L110 92" stroke={kicker} strokeOpacity="0.7" strokeWidth="2" strokeDasharray="3 3" fill="none" />
+          <ellipse cx="118" cy="85" rx="9" ry="5" fill={kicker} transform="rotate(40 118 85)" />
+          <circle cx="118" cy="85" r="3.6" fill="#3a2600" />
           <path d="M40 14 H160" stroke={line} strokeWidth="1.5" />
           <rect x="80" y="8" width="40" height="7" fill="none" stroke="#fff" strokeWidth="3" />
           <path d="M154 106 L70 6 M154 106 L132 6" stroke={phone} strokeOpacity="0.5" strokeWidth="1.5" fill="none" />
@@ -72,7 +87,7 @@ export function ShotDiagram({ kind, className = "" }: { kind: ShotKind; classNam
           <path d="M131 65 Q116 40 102 24" stroke={path} strokeWidth="3" strokeDasharray="7 5" fill="none" />
           <path d="M95 28 L100 15 L107 27 Z" fill={path} />
           <rect x="146" y="100" width="16" height="10" rx="2" fill={phone} transform="rotate(-35 154 105)" />
-        </>
+        </g>
       )}
     </svg>
   );

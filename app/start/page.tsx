@@ -9,6 +9,7 @@ import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { SHOT, ShotDiagram, ShotTips, type ShotKind } from "@/components/ShootingGuide";
+import { RearGuideDiagram } from "@/components/RearGuideDiagram";
 import { ThumbScreen, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 
 const KINDS: ShotKind[] = ["side", "rear"];
@@ -68,7 +69,7 @@ export default function StartPage() {
         }
       >
         <div key={`gm-${guideKind}`} className="diag-in flex min-h-0 flex-1 items-center justify-center">
-          <ShotDiagram kind={guideKind} className="h-full max-h-[220px] w-full" />
+          {guideKind === "rear" ? <RearGuideDiagram /> : <ShotDiagram kind={guideKind} className="h-full max-h-[220px] w-full" />}
         </div>
       </ThumbScreen>
     );
