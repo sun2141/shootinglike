@@ -483,11 +483,12 @@ export class BallTracker {
 
   /**
    * 찬 뒤 el 초에 공이 화면에서 작아질 수 있는 최대 비율 (1 = 그대로).
-   * 공이 초속 40 m 로 곧장 멀어진다고 보고 깊이로 계산한다. 깊이를 모르면 1.
+   * 공이 초속 40 m 로 곧장 멀어진다고 보고 깊이로 계산한다. 폰 바로 앞 공이 아니면 1.
    */
   private shrink(el: number): number {
     const z = this.setup.restDepthM;
-    if (!z || !(z > 0)) return 1;
+    // 평소 거리의 공은 몇 프레임 사이에 크게 작아지지 않는다 — 예전 문턱 그대로 (발 근처 작은 조각을 공으로 잡지 않게)
+    if (!this.near || !z || !(z > 0)) return 1;
     return Math.min(1, z / (z + 40 * Math.max(0, el + 0.05)));
   }
 
@@ -520,6 +521,8 @@ export class BallTracker {
         const k = this.shrink(el);
         return b.dia >= Math.max(3 * this.s, 0.35 * bp * k) && b.area >= Math.max(6, 0.08 * bp * bp * k * k) && b.dia <= 1.3 * bp + 4 * this.s;
       })
+      // 속이 찬 덩어리만: 흔들린 화면에서 철망·나뭇가지가 만드는 가는 조각(넓이가 지름² 의 20% 미만)은 공이 아니다
+      .filter((b) => b.area >= 0.2 * b.dia * b.dia)
       .filter((b) => {
         const dx = b.x - rest.u;
         const dy = b.y - rest.v;
@@ -548,9 +551,13 @@ export class BallTracker {
         const da = Math.hypot(a.x - rest.u, a.y - rest.v);
         const since = H[i].t - this.setup.tStart;
         if (da > 2.5 * bp + 60 * bp * Math.max(0, since)) continue; // 첫 점은 멈춘 자리 근처
+        // 폰 바로 앞 공은 막 떠날 때 아직 크게 보인다 — 작은 조각에서 시작한 사슬은 공이 아니다
+        if (this.near && a.dia < 0.4 * bp) continue;
         // 두 번째 점
         for (let j = i + 1; j <= Math.min(H.length - 1, i + 3); j++) {
           for (const b of H[j].blobs) {
+            // 폰 바로 앞 공: 두 번째 점도 첫 점과 크기가 비슷한 속이 찬 덩어리여야 한다
+            if (this.near && (b.dia < 0.45 * a.dia || b.dia > 1.8 * a.dia + 4 * this.s || b.area < 0.25 * b.dia * b.dia)) continue;
             const dt = H[j].t - H[i].t;
             const vx = (b.x - a.x) / dt;
             const vy = (b.y - a.y) / dt;
@@ -571,7 +578,9 @@ export class BallTracker {
               { t: H[j].t, u: b.x, v: b.y, dia: b.dia },
             ];
             let miss = 0;
-            for (let k = j + 1; k < H.length && miss <= 2; k++) {
+            // 폰 바로 앞 공은 펜스·나무 앞에서 몇 프레임 안 보이기도 한다 — 한 프레임 더 기다린다
+            const maxMiss = this.near ? 3 : 2;
+            for (let k = j + 1; k < H.length && miss <= maxMiss; k++) {
               const last = chain[chain.length - 1];
               const prev = chain[chain.length - 2];
               const dt0 = last.t - prev.t;
@@ -585,11 +594,18 @@ export class BallTracker {
               let pick: Blob | null = null;
               let pd = Infinity;
               const dLast = Math.hypot(last.u - rest.u, last.v - rest.v);
-              for (const cnd of H[k].blobs) {
+              // 공다운(속이 찬, 직전 크기와 비슷한) 후보가 문 안에 있으면 그중에서만 고른다
+              const inGate = H[k].blobs.filter((cnd) => Math.hypot(cnd.x - px, cnd.y - py) < gate);
+              const ballLike = inGate.filter(
+                (cnd) => cnd.area >= 0.2 * cnd.dia * cnd.dia && cnd.dia >= 0.45 * last.dia && cnd.dia <= 1.8 * last.dia + 4 * this.s,
+              );
+              for (const cnd of ballLike.length ? ballLike : this.near ? [] : inGate) {
                 const d = Math.hypot(cnd.x - px, cnd.y - py);
                 // 공은 멈춘 자리에서 계속 멀어지고, 제자리에 머물지 않는다
-                if (Math.hypot(cnd.x - rest.u, cnd.y - rest.v) <= dLast) continue;
-                if (Math.hypot(cnd.x - last.u, cnd.y - last.v) < Math.max(2 * this.s, 0.1 * bp)) continue;
+                // (폰 바로 앞 공은 시선 방향으로 멀어져 꼭대기 근처에서 화면상 거의 멈춘다 — 공 반지름만큼은 봐 준다)
+                if (Math.hypot(cnd.x - rest.u, cnd.y - rest.v) <= dLast - (this.near ? 0.5 * last.dia : 0)) continue;
+                // (폰 바로 앞 공은 화면에서 거의 멈춘 듯 보일 수 있어 따지지 않는다 — 대신 크기가 이어지는 덩어리만 고른다)
+                if (!this.near && Math.hypot(cnd.x - last.u, cnd.y - last.v) < Math.max(2 * this.s, 0.1 * bp)) continue;
                 if (d < gate && d < pd) {
                   pd = d;
                   pick = cnd;
@@ -643,11 +659,19 @@ export class BallTracker {
     const blobs = blobsIn(c, this.buf[0], this.buf[6], px - rr - c.ox, py - rr - c.oy, px + rr - c.ox, py + rr - c.oy, this.minGray).filter(
       (b) => this.sizeOk(b) && b.dia >= minDia,
     );
+    // 공다운 후보: 속이 찬 덩어리(가는 철망·나뭇가지 조각이 아님)이고 최근 공 크기와 비슷한 것.
+    // 그런 후보가 있으면 그중 가장 가까운 것을 고른다. 펜스·나무 앞을 지날 때 화면이 조금만 흔들려도
+    // 작은 조각이 수십 개 생기는데, 예측 자리에서 가장 가까운 조각을 고르면 엉뚱한 곳으로 새 나간다.
+    const ballLike = (b: Blob) => b.area >= 0.2 * b.dia * b.dia && b.dia >= 0.45 * recent && b.dia <= 1.8 * recent + 4 * this.s;
+    const near = blobs.filter((b) => Math.hypot(b.x - px, b.y - py) <= rr);
+    const good = near.filter(ballLike);
+    // 폰 바로 앞 공(깊이를 앎)은 공답지 않은 조각을 아예 쓰지 않는다 — 놓친 것으로 보고 다음 프레임에서 다시 찾는다
+    const pool = good.length ? good : this.near ? [] : near;
     let pick: Blob | null = null;
     let pd = Infinity;
-    for (const b of blobs) {
+    for (const b of pool) {
       const d = Math.hypot(b.x - px, b.y - py);
-      if (d <= rr && d < pd) {
+      if (d < pd) {
         pd = d;
         pick = b;
       }
@@ -674,7 +698,9 @@ export class BallTracker {
       const t0 = pts[0].t;
       pts = pts.filter((p) => p.t - t0 > 0.2 || p.dia <= 1.4 * bp);
     }
-    pts = despike(pts, 8 * this.s);
+    // 폰 바로 앞 공은 화면 속도가 급격히 줄어 짧은 2차 곡선으로는 매끄러운 점도 튀는 점처럼 보인다.
+    // 그땐 여기서 빼지 않는다 (공다운 덩어리만 골랐고, 궤적 맞춤이 3D 로 다시 튀는 점을 걸러낸다)
+    if (!this.near) pts = despike(pts, 8 * this.s);
     pts = flightPart(pts, 15, this.s);
     // 멈춘 자리에서 공 지름 2.5배 넘게 떨어진 뒤부터 (발과 겹친 구간 제외)
     //  (공이 아주 크게 보이면 골대까지 거리의 20% 로 대신 — 안 그러면 쓸 만한 점까지 잘린다)
@@ -688,19 +714,20 @@ export class BallTracker {
  * 튀는 점 빼기: 각 점을 앞뒤 3점씩(자기 제외)으로 맞춘 2차 곡선과 비교해 tol px 넘게 벗어나면 뺀다.
  * 킥 직후 공 조각·다리를 잘못 잡은 점이 첫 속도를 크게 틀어 놓기 때문에 맞추기 전에 걸러낸다.
  */
-export function despike(pts: TrackPoint[], tol: number): TrackPoint[] {
+export function despike(pts: TrackPoint[], tol: number | ((p: TrackPoint) => number)): TrackPoint[] {
   if (pts.length < 7) return pts;
+  const tolOf = typeof tol === 'number' ? () => tol : tol;
   // 튀는 점 하나가 이웃의 판정까지 흐리므로, 가장 크게 벗어난 것부터 하나씩 빼며 다시 본다
   let out = pts;
   for (let round = 0; round < 10; round++) {
     let worst = -1;
-    let wd = tol;
+    let wd = 1;
     for (let i = 0; i < out.length; i++) {
       const nb: TrackPoint[] = [];
       for (let j = Math.max(0, i - 4); j <= Math.min(out.length - 1, i + 4); j++) if (j !== i) nb.push(out[j]);
       if (nb.length < 5) continue;
       const [pu, pv] = polyAt(nb, out[i].t);
-      const d = Math.hypot(pu - out[i].u, pv - out[i].v);
+      const d = Math.hypot(pu - out[i].u, pv - out[i].v) / tolOf(out[i]);
       if (d > wd) {
         wd = d;
         worst = i;
@@ -756,3 +783,4 @@ export function flightPart(pts: TrackPoint[], minN = 15, scale = 1): TrackPoint[
   }
   return pts;
 }
+
