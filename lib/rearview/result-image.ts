@@ -21,7 +21,7 @@ export function resultCrop(res: RearviewResult, goalKind: GoalKind, W: number, H
   const cam = res.calib?.cam;
   if (cam) {
     goalObject(goalKind).forEach((P) => add(cam.proj(P) as [number, number]));
-    res.fit?.path.forEach((s) => {
+    if (res.grade !== 'failed') res.fit?.path.forEach((s) => {
       if (cam.depth(s.P) > 0.1) add(cam.proj(s.P) as [number, number]);
     });
     if (res.calib?.diag.ballPos) add(cam.proj(res.calib.diag.ballPos) as [number, number]);
@@ -92,7 +92,7 @@ export function drawResult(
     });
     ctx.closePath();
     ctx.stroke();
-    if (res.fit) {
+    if (res.fit && res.grade !== 'failed') {
       // 어두운 테두리를 먼저 깔아 풀밭·하늘 어디서나 보이게
       const path = res.fit.path.filter((s) => cam.depth(s.P) > 0.1).map((s) => T(cam.proj(s.P)));
       for (const [w, c] of [
