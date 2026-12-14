@@ -28,4 +28,4 @@
 
 ## API (참고)
 `/api/analyze` · `/api/leaderboard` · `/api/reference-calibration` · `/api/dataset/upload`(기본 꺼짐) ·
-`/api/admin/overview`(대시보드 현황) · `/api/admin/references[/id]` · `/api/admin/records` · `/api/admin/refauto` (`/sync` `/images` `/image/[id]` `/edits` `/register`)
+`/api/admin/overview`(대시보드 현황) · `/api/status/refauto`(공개, 숫자·상태만 — 매일 요약용) · `/api/admin/references[/id]` · `/api/admin/records` · `/api/admin/refauto` (`/sync` `/images` `/image/[id]` `/edits` `/register`)

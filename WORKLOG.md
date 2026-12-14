@@ -5,6 +5,11 @@
 
 ---
 
+## 2026-12-14 · Claude — 매일 요약용 공개 현황 `/api/status/refauto`
+
+- 새 API `app/api/status/refauto/route.ts`: 토큰 없이 숫자·상태만 (파일 이름·제목·기기 이름·경로 없음). state = running · paused · usb_missing · mac_off · never (판단은 `StatusNow.buildStatus` 와 같은 기준, heartbeat 사용), 마지막 신호·마지막 처리 시각, 판정별 킥 수, 최근 24시간 새 영상·갱신 킥·처리한 수정, 할 일(확인 필요·Mac 반영 대기), 유튜브 수집 요약, 정답 대비 치우침.
+- 쓰는 곳: 매일 오전 Claude 예약 작업이 이 주소를 읽어 프로젝트 스레드에 '진행 현황 · 필요한 것'을 요약.
+
 ## 2026-12-14 · Claude — 관리자 대시보드: '지금 상태 · 해 주실 일' + 홈 관리자 버튼
 
 - `/admin` 맨 위에 `StatusNow`(새 `app/admin/StatusNow.tsx`): 한 줄 결론(잘 돌아감 / 해 주실 일 N가지) → 번호 매긴 할 일(USB 꽂기·Mac 켜기·설치 명령 복사·확인할 킥 등) → 작업 흐름 4단계(유튜브 수집 6시간마다 · 영상 분석 5분마다 · 사람 확인 · 정답 모으기 n/20)와 각 단계 다음 실행 시각. 예전 '지금 할 일' 링크를 대신함.
