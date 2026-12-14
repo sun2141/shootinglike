@@ -87,7 +87,7 @@ export async function POST(req: Request) {
   }
 
   if (body.state && typeof body.state === "object") {
-    for (const key of ["worker", "manual_refs", "collector"] as const) {
+    for (const key of ["worker", "worker_ping", "manual_refs", "collector"] as const) {
       if (body.state[key] === undefined) continue;
       const value = json(body.state[key]) as Prisma.InputJsonValue;
       await prisma.refautoState.upsert({ where: { key }, update: { value }, create: { key, value } });

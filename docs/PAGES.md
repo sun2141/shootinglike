@@ -12,10 +12,11 @@
 | `/analyze/freekick` | 프리킥 측정 (대각선 뒤, 베타) | 분석은 전부 휴대폰 안에서 (서버 비용 없음). 장면 → 골대 → 공 → 확인 4단계 |
 | `/leaderboard` | 구속 순위 | 60초 캐시 |
 
-## 관리자 (링크 없음 · 저장·삭제는 `ADMIN_REFERENCE_TOKEN` 필요)
+## 관리자 (토큰을 저장한 기기의 홈 화면에만 '관리' 버튼 · 저장·삭제는 `ADMIN_REFERENCE_TOKEN` 필요)
+`/admin#t=<토큰>` 으로 한 번 열면 그 기기에 토큰이 저장된다. 홈 화면에 추가하면 '킥도사 관리' 아이콘으로 바로 열린다.
 | 주소 | 화면 | 비고 |
 |---|---|---|
-| `/admin` | 관리자 대시보드 | 지금 할 일 · 자동화 상태 · DB 현황 · 관리/사용자 화면 바로가기 · 아직 없는 기능 |
+| `/admin` | 관리자 대시보드 | 지금 상태(돌아가는지·필요한 것·할 일) · 자동화 상태 · DB 현황 · 관리/사용자 화면 바로가기 · 아직 없는 기능 |
 | `/admin/refauto` | 자동 분석 결과 | Mac 워커(`scripts/refauto`) 결과 확인·확정·제외·수정. `?tab=review` 처럼 탭 지정 가능 |
 | `/admin/references` | 레퍼런스 정답표 | 속도를 아는 클립 일괄 업로드·비교 (PC 권장: 브라우저 ffmpeg) |
 | `/admin/records` | 기록 관리 | 리더보드 기록 삭제 |
@@ -28,4 +29,4 @@
 
 ## API (참고)
 `/api/analyze` · `/api/leaderboard` · `/api/reference-calibration` · `/api/dataset/upload`(기본 꺼짐) ·
-`/api/admin/overview`(대시보드 현황) · `/api/admin/references[/id]` · `/api/admin/records` · `/api/admin/refauto` (`/sync` `/images` `/image/[id]` `/edits` `/register`)
+`/api/admin/overview`(대시보드 현황) · `/api/status/refauto`(공개, 숫자·상태만 — 매일 요약용) · `/api/admin/references[/id]` · `/api/admin/records` · `/api/admin/refauto` (`/sync` `/images` `/image/[id]` `/edits` `/register`)

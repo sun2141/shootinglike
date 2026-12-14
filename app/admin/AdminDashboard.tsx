@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import type { Verdict, RunState } from "@/lib/refauto-status";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -13,6 +14,9 @@ import {
   Film,
   Gauge,
   KeyRound,
+  CircleHelp,
+  CircleX,
+  Share,
   ListOrdered,
   Loader2,
   RefreshCw,
@@ -38,7 +42,7 @@ type Overview = {
   db: { bytes: number; images: { count: number; bytes: number } };
   records: { total: number; week: number; users: number; last: string | null };
   references: { total: number; active: number; last: string | null };
-  refauto: { videos: number; kicks: Record<string, number>; editsPending: number; manualRefs: number; worker: Worker | null };
+  refauto: { videos: number; kicks: Record<string, number>; editsPending: number; manualRefs: number; worker: Worker | null; verdict?: Verdict };
   collector?: Collector | null;
   accuracy?: Accuracy;
 };
@@ -143,6 +147,17 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
     };
   }, [stored, token, configured]);
 
+  // 바로가기 링크(/admin#t=토큰)로 열면 토큰을 이 기기에 저장하고 주소에서 지운다 → 이후엔 /admin 만 열면 된다
+  useEffect(() => {
+    const m = window.location.hash.match(/^#t=(.+)$/);
+    if (!m) return;
+    try {
+      localStorage.setItem(TOKEN_KEY, decodeURIComponent(m[1]));
+    } catch {}
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    window.dispatchEvent(new Event(TOKEN_EVENT));
+  }, []);
+
   const saveToken = () => {
     const t = draft.trim();
     if (!t) return;
@@ -157,10 +172,20 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
   const worker = ra?.worker ?? null;
   // 서버가 현황을 만든 시각 기준 (렌더 중에 Date.now() 를 부르지 않는다)
   const workerAge = worker?.at && data ? (new Date(data.generatedAt).getTime() - new Date(worker.at).getTime()) / 1000 : Infinity;
-  const workerState = workerAge < 15 * 60 ? "on" : workerAge < 6 * 3600 ? "idle" : "off";
+  const vs = ra?.verdict?.state;
+  const workerState = vs
+    ? vs === "ok" || vs === "analyzing"
+      ? "on"
+      : vs === "usb_missing" || vs === "paused"
+        ? "idle"
+        : "off"
+    : workerAge < 15 * 60
+      ? "on"
+      : workerAge < 6 * 3600
+        ? "idle"
+        : "off";
   const kicks = ra?.kicks ?? {};
   const totalKicks = Object.values(kicks).reduce((a, b) => a + b, 0);
-  const todo = (kicks.review ?? 0) + (ra?.editsPending ?? 0);
 
   return (
     <div className="min-h-screen px-4 py-6 sm:p-8">
@@ -215,32 +240,14 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
           </p>
         )}
 
-        {/* 지금 할 일 */}
-        {data && (
-          <Link
-            href={todo ? "/admin/refauto?tab=review" : "/admin/refauto"}
-            className={`group flex items-center gap-4 rounded-2xl border p-4 transition-colors ${
-              todo ? "border-[#ffc53d]/40 bg-[#ffc53d]/10 hover:bg-[#ffc53d]/15" : "border-[var(--color-neon-green)]/30 bg-[var(--color-neon-green)]/10"
-            }`}
-          >
-            <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${todo ? "bg-[#ffc53d]/20 text-[#ffc53d]" : "bg-[var(--color-neon-green)]/20 text-[var(--color-neon-green)]"}`}>
-              {todo ? <TriangleAlert size={20} /> : <CircleCheck size={20} />}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold">{todo ? `확인할 킥 ${kicks.review ?? 0}건` : "지금 확인할 것이 없습니다"}</div>
-              <div className="text-xs text-gray-300">
-                {todo
-                  ? `확정·제외하거나 골대·공을 찍어 고칩니다${ra?.editsPending ? ` · Mac 반영 대기 ${ra.editsPending}건` : ""}`
-                  : `측정 불가 ${kicks.not_measurable ?? 0}건은 손으로 고치면 살릴 수 있습니다`}
-              </div>
-            </div>
-            <ChevronRight size={18} className="shrink-0 text-gray-400 group-hover:translate-x-0.5 transition-transform" />
-          </Link>
-        )}
+        {/* 지금 상태: 한 줄 결론 → 진행 조건 → 내가 할 일 */}
+        {data && ra?.verdict && <StatusHero v={ra.verdict} review={kicks.review ?? 0} editsPending={ra.editsPending} notMeasurable={kicks.not_measurable ?? 0} />}
+
+        {data && <InstallTip />}
 
         {/* 자동화 */}
         <section className="flex flex-col gap-3">
-          <SectionTitle>자동화</SectionTitle>
+          <SectionTitle>자동화 자세히</SectionTitle>
 
           <div className="glass-card p-4 sm:p-5 flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
@@ -349,9 +356,11 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
           </div>
         </section>
 
-        {/* 사용자 화면 */}
-        <section className="flex flex-col gap-3">
-          <SectionTitle>사용자 화면</SectionTitle>
+        {/* 사용자 화면 (접힘) */}
+        <details className="group flex flex-col gap-3">
+          <summary className="cursor-pointer list-none px-1 font-mono text-[11px] uppercase tracking-[0.2em] text-gray-500">
+            사용자 화면 바로가기 <span className="group-open:hidden">▸</span><span className="hidden group-open:inline">▾</span>
+          </summary>
           <div className="glass-card divide-y divide-white/5 overflow-hidden">
             <NavRow href="/" icon={<Smartphone size={18} />} color="#ffffff" title="홈" desc="/" />
             <NavRow href="/start" icon={<Target size={18} />} color="#ffffff" title="측정 고르기" desc="/start · 어디서 찍었나요? (홈의 '측정 시작')" />
@@ -359,11 +368,13 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
             <NavRow href="/analyze/freekick" icon={<Video size={18} />} color="#ffffff" title="프리킥 측정" desc="/analyze/freekick · 대각선 뒤" badge="베타" muted />
             <NavRow href="/leaderboard" icon={<Trophy size={18} />} color="#ffffff" title="구속 순위" desc="/leaderboard" />
           </div>
-        </section>
+        </details>
 
-        {/* 아직 없는 기능 */}
-        <section className="flex flex-col gap-3 pb-6">
-          <SectionTitle>아직 없는 기능</SectionTitle>
+        {/* 아직 없는 기능 (접힘) */}
+        <details className="group flex flex-col gap-3 pb-6">
+          <summary className="cursor-pointer list-none px-1 font-mono text-[11px] uppercase tracking-[0.2em] text-gray-500">
+            아직 없는 기능 {MISSING.length}개 <span className="group-open:hidden">▸</span><span className="hidden group-open:inline">▾</span>
+          </summary>
           <ul className="glass-card divide-y divide-white/5 overflow-hidden text-sm">
             {MISSING.map(([title, desc]) => (
               <li key={title} className="flex gap-3 p-4">
@@ -375,7 +386,7 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       </div>
     </div>
   );
@@ -387,7 +398,7 @@ const MISSING: [string, string][] = [
   ["레이더 숫자 자동 판독", "정답 숫자는 사람이 영상을 보고 입력 (레이더 화면은 자동 판독이 잘 안 됨)"],
   ["레퍼런스로 앱 보정", "정답표는 아직 '보정에 사용 안 함' — 같은 영상의 앱 측정값과 짝지어 보정 계수를 내는 단계가 없음"],
   ["프리킥 측정 결과 저장", "/analyze/freekick 결과는 저장·리더보드에 올라가지 않음"],
-  ["알림", "확인할 킥이 생기거나 Mac 이 오래 꺼져 있으면 휴대폰으로 알리기"],
+  ["휴대폰 알림", "지금은 매일 아침 Claude 가 프로젝트 스레드에 요약을 남김 — 휴대폰 푸시는 아직 없음"],
   ["관리자 로그인", "지금은 기기마다 토큰을 한 번 입력하는 방식"],
 ];
 
@@ -608,6 +619,132 @@ function ErrBox({ title, s, note }: { title: string; s?: ErrSummary; note: strin
       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/5">
         <div className="h-full rounded-full bg-[#ffc53d]" style={{ width: `${Math.min(100, (100 * n) / TARGET_N)}%` }} />
       </div>
+    </div>
+  );
+}
+
+const HERO: Record<RunState, { color: string; icon: "ok" | "warn" | "off" }> = {
+  ok: { color: "var(--color-neon-green)", icon: "ok" },
+  analyzing: { color: "var(--color-neon-green)", icon: "ok" },
+  usb_missing: { color: "#ffc53d", icon: "warn" },
+  paused: { color: "#ffc53d", icon: "warn" },
+  mac_off: { color: "#ff6b6b", icon: "off" },
+  never: { color: "#ff6b6b", icon: "off" },
+};
+
+/** 맨 위: 지금 돌아가는지 한 줄 + 진행 조건 체크 + 내가 할 일 */
+function StatusHero({ v, review, editsPending, notMeasurable }: { v: Verdict; review: number; editsPending: number; notMeasurable: number }) {
+  const h = HERO[v.state];
+  const todos: { text: string; href?: string }[] = [];
+  if (v.state === "mac_off") todos.push({ text: "Mac 을 켜고 영상 USB 를 꽂아 두기" });
+  if (v.state === "usb_missing") todos.push({ text: "영상 USB 꽂기" });
+  if (v.state === "paused") todos.push({ text: "USB 를 다시 꽂기 (일시정지가 풀림)" });
+  if (v.state === "never") todos.push({ text: "Mac 터미널: bash scripts/refauto/install_launchd.sh /Volumes/64B/freekick" });
+  if (review) todos.push({ text: `확인할 킥 ${review}건 — 확정·제외하거나 골대·공을 찍어 고치기`, href: "/admin/refauto?tab=review" });
+  return (
+    <section className="flex flex-col gap-3">
+      <SectionTitle>지금 상태</SectionTitle>
+      <div className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-4" style={{ borderColor: `color-mix(in srgb, ${h.color} 40%, transparent)`, background: `color-mix(in srgb, ${h.color} 8%, transparent)` }}>
+        <div className="flex items-start gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full" style={{ color: h.color, background: `color-mix(in srgb, ${h.color} 18%, transparent)` }}>
+            {h.icon === "ok" ? <CircleCheck size={22} /> : h.icon === "warn" ? <TriangleAlert size={22} /> : <CircleX size={22} />}
+          </div>
+          <div className="min-w-0">
+            <div className="text-lg font-bold" style={{ color: h.color }}>
+              레퍼런스 자동 분석: {v.title}
+            </div>
+            <p className="mt-0.5 text-sm text-gray-300">{v.detail}</p>
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-1.5 text-[11px] font-semibold text-gray-400">돌아가려면 필요한 것</div>
+          <ul className="grid gap-1.5 sm:grid-cols-2">
+            {v.conditions.map((c) => (
+              <li key={c.label} className="flex items-start gap-2 rounded-xl bg-black/20 px-3 py-2">
+                <span className="mt-0.5 shrink-0">
+                  {c.ok === true ? (
+                    <CircleCheck size={16} className="text-[var(--color-neon-green)]" />
+                  ) : c.ok === false ? (
+                    <CircleX size={16} className="text-[#ff6b6b]" />
+                  ) : (
+                    <CircleHelp size={16} className="text-gray-500" />
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm">{c.label}</span>
+                  <span className="block text-[11px] text-gray-500">{c.hint}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div>
+          <div className="mb-1.5 text-[11px] font-semibold text-gray-400">내가 할 일</div>
+          {todos.length === 0 ? (
+            <p className="rounded-xl bg-black/20 px-3 py-2 text-sm text-gray-300">
+              없음 — 새 영상을 USB freekick 폴더 맨 위에 넣기만 하면 됩니다.
+              {notMeasurable ? ` (측정 불가 ${notMeasurable}건은 손으로 고치면 살릴 수 있어요)` : ""}
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-1.5">
+              {todos.map((t) =>
+                t.href ? (
+                  <li key={t.text}>
+                    <Link href={t.href} className="group flex items-center gap-2 rounded-xl bg-[#ffc53d]/10 px-3 py-2.5 text-sm font-medium text-[#ffe08a] hover:bg-[#ffc53d]/15">
+                      <span className="min-w-0 flex-1">{t.text}</span>
+                      <ChevronRight size={16} className="shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                    </Link>
+                  </li>
+                ) : (
+                  <li key={t.text} className="rounded-xl bg-black/20 px-3 py-2.5 text-sm text-gray-200 break-words">
+                    {t.text}
+                  </li>
+                ),
+              )}
+            </ul>
+          )}
+          {editsPending > 0 && <p className="mt-1.5 text-[11px] text-gray-500">화면에서 남긴 수정 {editsPending}건은 Mac 이 다음 실행 때 반영합니다.</p>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** 접속 편하게: 이 화면을 휴대폰 홈 화면에 추가하는 법 (한 번 닫으면 안 보임) */
+function InstallTip() {
+  const KEY = "adminInstallTipHidden";
+  const hidden = useSyncExternalStore(
+    subscribeStorage,
+    () => {
+      try {
+        return localStorage.getItem(KEY) === "1" || window.matchMedia("(display-mode: standalone)").matches;
+      } catch {
+        return true;
+      }
+    },
+    () => true,
+  );
+  if (hidden) return null;
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 text-sm">
+      <Share size={18} className="mt-0.5 shrink-0 text-sky-300" />
+      <div className="min-w-0 flex-1 text-gray-300">
+        <b className="text-white">홈 화면에 추가</b>하면 앱처럼 바로 열립니다. 아이폰: 사파리 아래 공유 버튼 → &lsquo;홈 화면에 추가&rsquo;. 안드로이드: 크롬 ⋮ → &lsquo;홈 화면에 추가&rsquo;.
+        <span className="block text-[11px] text-gray-500">토큰은 이 기기에 저장돼 다시 넣지 않아도 됩니다. 앱 홈 화면 아래 &lsquo;관리&rsquo; 버튼(이 기기에서만 보임)으로도 들어올 수 있어요.</span>
+      </div>
+      <button
+        onClick={() => {
+          try {
+            localStorage.setItem(KEY, "1");
+          } catch {}
+          window.dispatchEvent(new Event(TOKEN_EVENT));
+        }}
+        className="shrink-0 text-xs text-gray-500 hover:text-white"
+      >
+        닫기
+      </button>
     </div>
   );
 }

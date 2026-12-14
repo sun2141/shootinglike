@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-12-14 · Claude — 레퍼런스 자동 분석 '지금 상태' + 관리자 접속 편하게 + 매일 요약용 현황
+
+- Mac 워커(`scripts/refauto/cloud.py`): 실행할 때마다 `worker_ping` 신호(running · ok · usb_missing · paused)를 올림. 예전엔 USB 가 빠졌거나 일시정지면 아무것도 안 올려서 화면에서 'Mac 꺼짐'과 구별이 안 됐음. 토큰 확인을 일시정지·USB 확인보다 앞으로 옮김. sync API 가 `worker_ping` 키를 받음. **Mac 에서 `git pull` 해야 적용** (launchd 는 저장소의 파일을 그대로 실행).
+- `lib/refauto-status.ts`: worker + worker_ping → 한 줄 결론(돌아가는 중 / 분석 중 / USB 를 꽂아 주세요 / 일시정지됨 / 멈춤-Mac 꺼짐 / 아직 시작 안 됨) + 진행 조건 체크. 20분 넘게 신호가 없으면 Mac 꺼짐으로 봄 (running 은 3시간까지 분석 중).
+- 새 공개 API `/api/status/refauto`: 숫자·상태만 (파일 이름·영상 제목·기기 이름 없음). 매일 오전 요약(Claude 예약 작업)이 이걸 읽음.
+- `/admin` 대시보드: 맨 위 '지금 상태' 카드(결론 · 돌아가려면 필요한 것 · 내가 할 일). 사용자 화면 바로가기·아직 없는 기능은 접힘. `/admin#t=<토큰>` 링크로 열면 토큰을 기기에 저장하고 주소에서 지움. 홈 화면 추가 안내 + `public/admin.webmanifest`(홈 화면 아이콘 '킥도사 관리' → /admin 으로 바로 열림), admin 은 noindex.
+- 홈(`app/page.tsx`): 관리자 토큰을 저장한 기기에서만 아래쪽에 '관리' 버튼(`components/AdminShortcut.tsx`). 일반 사용자에겐 안 보임.
+
 ## 2026-12-12 · Claude — refauto 확정 킥을 회귀 검사 케이스로 자동 추가
 
 - 새 스크립트: `npx tsx scripts/rearview-app/cases-from-ledger.mts <refauto 폴더> <케이스 하위경로>`. `<폴더>/_refauto/ledger.json` + `references.csv` 를 읽어 A(자동 확정)·manual(사람 확정) 킥마다 케이스를 만들어 `cases.json` 에 합침(기존 기준값 유지). 골대 = 장부의 4모서리, 멈춘 공 = 장부 카메라로 투영 후 킥 직전 프레임에서 맞춤, 정답 = 사람이 확정한 속도(없으면 refauto 값). 60fps 영상은 30fps 변형도 자동 추가. 골대 일부만 보임·1920px 초과·영상 없음은 건너뜀. id `rf-<파일명>[-kN][-30]`.

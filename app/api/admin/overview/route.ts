@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyAdminReferenceRequest } from "@/lib/admin-auth";
 import { getPrisma } from "@/lib/prisma";
 import { accuracyStats } from "@/lib/refauto";
+import { workerVerdict, type WorkerPing, type WorkerRun } from "@/lib/refauto-status";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,7 +67,14 @@ export async function GET(req: Request) {
       },
       records: { total: analyses, week: analysesWeek, users, last: lastAnalysis?.createdAt ?? null },
       references: { total: refs, active: refsActive, last: lastRef?.createdAt ?? null },
-      refauto: { videos: videos, kicks, editsPending, manualRefs, worker: state.worker ?? null },
+      refauto: {
+        videos: videos,
+        kicks,
+        editsPending,
+        manualRefs,
+        worker: state.worker ?? null,
+        verdict: workerVerdict((state.worker ?? null) as WorkerRun | null, (state.worker_ping ?? null) as WorkerPing | null, Date.now()),
+      },
       collector: state.collector ?? null,
       accuracy: accuracyStats(measured),
     });

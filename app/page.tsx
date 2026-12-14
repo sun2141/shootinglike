@@ -2,10 +2,11 @@ import Link from 'next/link';
 import { Anton } from 'next/font/google';
 import { Camera, ChevronRight, Trophy, UserRound } from 'lucide-react';
 import { HandToggle } from '@/components/thumb/HandToggle';
+import { AdminShortcut } from '@/components/AdminShortcut';
 
 /**
  * 사용자 화면: 홈 · 측정 고르기(/start: 어디서 찍었나요?) → 구속 측정(/analyze) · 프리킥 측정(/analyze/freekick, 베타) · 리더보드.
- * 관리자 화면(/admin)은 여기서 링크하지 않는다 — 주소로 직접 들어간다.
+ * 관리자 화면(/admin)은 관리자 토큰을 저장한 기기에서만 '관리' 버튼으로 보인다 (components/AdminShortcut).
  *
  * 화면 자체가 위에서 본 경기장 한 면 (스크롤 없이 한 화면):
  * 위 골대·페널티 박스에 제목, 엄지 쪽 아래 구석에 공(주 버튼) — 공에서 골대로 휘는 점선이 대각선 프리킥.
@@ -111,6 +112,8 @@ export default function Home() {
             <UserRound size={15} />
             내 기록
           </Link>
+          {/* 관리자 토큰을 저장한 기기에서만 보임 */}
+          <AdminShortcut />
           <HandToggle tone="pitch" />
         </div>
       </div>

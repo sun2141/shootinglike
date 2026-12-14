@@ -209,17 +209,30 @@ def digest(v, truth=None):
 
 
 # ------------------------------------------------------------ 한 번 돌기
+def ping(api, status, folder):
+    """Mac 이 켜져 있다는 신호 (관리자 화면·매일 요약이 'Mac 꺼짐'과 'USB 없음·일시정지'를 구별하게)."""
+    try:
+        api.call("POST", "/api/admin/refauto/sync", {"videos": [], "state": {"worker_ping": {
+            "at": datetime.now(timezone.utc).isoformat(), "host": socket.gethostname(),
+            "status": status, "folder": str(folder)}}}, timeout=20)
+    except Exception as e:  # 신호는 실패해도 분석에는 영향이 없다
+        print(f"상태 신호 실패: {e}")
+
+
 def cycle(folder, base):
-    if lib.paused():
-        print(f"일시정지 중입니다 ({lib.PAUSE}). USB 안전 분리가 끝나면 풀립니다.")
-        return
-    if not folder.exists():
-        print(f"{folder} 가 없습니다 (USB 가 빠졌나요?). 다음 실행에 다시 봅니다.")
-        return
     tok = token()
     if not tok:
         sys.exit("ADMIN_REFERENCE_TOKEN 을 찾지 못했습니다. .env.local 에 넣거나 환경변수로 주세요.")
     api = Api(base, tok)
+    if lib.paused():
+        print(f"일시정지 중입니다 ({lib.PAUSE}). USB 안전 분리가 끝나면 풀립니다.")
+        ping(api, "paused", folder)
+        return
+    if not folder.exists():
+        print(f"{folder} 가 없습니다 (USB 가 빠졌나요?). 다음 실행에 다시 봅니다.")
+        ping(api, "usb_missing", folder)
+        return
+    ping(api, "running", folder)
     out = folder / "_refauto"
     out.mkdir(exist_ok=True)
     with lib.Lock(out / ".cloud.lock"):
@@ -320,4 +333,5 @@ def cycle(folder, base):
                        "cv": cv2.__version__, "cv_expected": cv_want},
             "manual_refs": led.get("manual_refs", []),
         }})
+        ping(api, "ok", folder)
         print(f"동기화: 영상 {n}개 올림 · 수정 요청 {len(handled)}건 처리")
