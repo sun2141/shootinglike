@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-14 · Claude — '킥도사 관리' 홈 화면 아이콘을 앱 아이콘과 다르게
+
+- 사용자: 관리자 아이콘이 킥도사와 같아 헷갈림 → 어두운 남색 바탕 + 형광 초록 톱니바퀴 + 가운데 축구공. `node scripts/icons/make-admin-icons.mjs` → `public/icons/admin-{192,512,maskable-512,apple-180}.png`.
+- `public/admin.webmanifest` 아이콘 교체. 아이폰은 manifest 가 아니라 apple-touch-icon 을 쓰고 파일 기반 아이콘이 metadata 보다 우선이라 `app/admin/apple-icon.png`·`app/admin/icon.png` 로 /admin 구간만 덮어씀(루트 앱 아이콘은 그대로).
+- 이미 홈 화면에 추가한 아이콘은 바뀌지 않음 → 지우고 다시 추가.
+
 ## 2026-12-14 · Claude — 매일 요약용 공개 현황 `/api/status/refauto`
 
 - 새 API `app/api/status/refauto/route.ts`: 토큰 없이 숫자·상태만 (파일 이름·제목·기기 이름·경로 없음). state = running · paused · usb_missing · mac_off · never (판단은 `StatusNow.buildStatus` 와 같은 기준, heartbeat 사용), 마지막 신호·마지막 처리 시각, 판정별 킥 수, 최근 24시간 새 영상·갱신 킥·처리한 수정, 할 일(확인 필요·Mac 반영 대기), 유튜브 수집 요약, 정답 대비 치우침.
