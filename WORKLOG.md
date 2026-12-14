@@ -5,6 +5,11 @@
 
 ---
 
+## 2026-12-14 · Claude — 관리자 접속 편하게: 홈 화면 '킥도사 관리' 앱 + #t= 토큰 링크
+
+- `public/admin.webmanifest`(start_url·scope `/admin`) + `app/admin/page.tsx` metadata(manifest, appleWebApp.title '킥도사 관리', noindex) → /admin 에서 '홈 화면에 추가'하면 관리자 화면이 바로 열리는 아이콘이 생김. 일반 사용자 앱(manifest.ts)은 그대로.
+- `/admin#t=<토큰>` 으로 열면 토큰을 localStorage 에 저장하고 주소에서 지움(# 뒤는 서버로 안 감). 아이폰 홈 화면 앱처럼 저장소가 따로인 곳에서 편함. 아이디어: 레퍼런스 매일 요약 스레드.
+
 ## 2026-12-14 · Claude — 관리자 대시보드: '지금 상태 · 해 주실 일' + 홈 관리자 버튼
 
 - `/admin` 맨 위에 `StatusNow`(새 `app/admin/StatusNow.tsx`): 한 줄 결론(잘 돌아감 / 해 주실 일 N가지) → 번호 매긴 할 일(USB 꽂기·Mac 켜기·설치 명령 복사·확인할 킥 등) → 작업 흐름 4단계(유튜브 수집 6시간마다 · 영상 분석 5분마다 · 사람 확인 · 정답 모으기 n/20)와 각 단계 다음 실행 시각. 예전 '지금 할 일' 링크를 대신함.

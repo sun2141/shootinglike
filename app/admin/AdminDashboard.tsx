@@ -120,6 +120,18 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
   const [loading, setLoading] = useState(false);
   const needToken = stored !== null && configured && (!token || error === "토큰이 맞지 않습니다.");
 
+  // /admin#t=<토큰> 으로 열면 토큰을 이 기기에 저장하고 주소에서 지운다 (#뒤는 서버로 가지 않음).
+  // 아이폰 홈 화면 앱은 사파리와 저장소가 달라, 이 링크 한 번이면 따로 입력하지 않아도 된다.
+  useEffect(() => {
+    const m = window.location.hash.match(/^#t=(.+)$/);
+    if (!m) return;
+    try {
+      localStorage.setItem(TOKEN_KEY, decodeURIComponent(m[1]).trim());
+    } catch {}
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    window.dispatchEvent(new Event(TOKEN_EVENT));
+  }, []);
+
   const apply = (r: { data?: Overview; error?: string }) => {
     if (r.data) setData(r.data);
     setError(r.error ?? null);
@@ -188,7 +200,7 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
             <div className="flex items-center gap-2 text-sm font-semibold">
               <KeyRound size={16} className="text-[var(--color-neon-green)]" /> 관리자 토큰
             </div>
-            <p className="text-xs text-gray-400">한 번 넣으면 이 기기에 저장되고, 다른 관리자 화면에서도 같이 씁니다.</p>
+            <p className="text-xs text-gray-400">한 번 넣으면 이 기기에 저장되고, 다른 관리자 화면에서도 같이 씁니다. 주소 끝에 <code className="font-mono">#t=토큰</code> 을 붙여 열어도 저장됩니다.</p>
             <div className="flex gap-2">
               <input
                 type="password"
