@@ -209,13 +209,29 @@ def digest(v, truth=None):
 
 
 # ------------------------------------------------------------ 한 번 돌기
+def heartbeat(base, folder, usb, paused=False):
+    """관리자 대시보드가 'Mac 꺼짐'과 'USB 빠짐·일시정지'를 구별하도록 살아 있다는 신호만 보낸다 (실패해도 무시)."""
+    tok = token()
+    if not tok:
+        return
+    try:
+        Api(base, tok).call("POST", "/api/admin/refauto/sync", {"videos": [], "state": {"heartbeat": {
+            "at": datetime.now(timezone.utc).isoformat(), "host": socket.gethostname(),
+            "folder": str(folder), "usb": usb, "paused": paused}}}, timeout=20)
+    except Exception as e:  # noqa: BLE001 — 신호는 덤이라 분석을 막지 않는다
+        print(f"상태 신호 보내기 실패: {e}")
+
+
 def cycle(folder, base):
     if lib.paused():
         print(f"일시정지 중입니다 ({lib.PAUSE}). USB 안전 분리가 끝나면 풀립니다.")
+        heartbeat(base, folder, folder.exists(), paused=True)
         return
     if not folder.exists():
         print(f"{folder} 가 없습니다 (USB 가 빠졌나요?). 다음 실행에 다시 봅니다.")
+        heartbeat(base, folder, False)
         return
+    heartbeat(base, folder, True)  # 분석이 길어져도 '돌아가는 중'으로 보이게 시작할 때 한 번
     tok = token()
     if not tok:
         sys.exit("ADMIN_REFERENCE_TOKEN 을 찾지 못했습니다. .env.local 에 넣거나 환경변수로 주세요.")
@@ -319,5 +335,7 @@ def cycle(folder, base):
                        "folder": str(folder), "summary": summary, "seconds": round(time.time() - started),
                        "cv": cv2.__version__, "cv_expected": cv_want},
             "manual_refs": led.get("manual_refs", []),
+            "heartbeat": {"at": datetime.now(timezone.utc).isoformat(), "host": socket.gethostname(),
+                          "folder": str(folder), "usb": True, "paused": False},
         }})
         print(f"동기화: 영상 {n}개 올림 · 수정 요청 {len(handled)}건 처리")

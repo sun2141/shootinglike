@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Mac 워커 → 계산 결과 올리기.
- *   {videos: SyncVideo[], state?: {worker: {...}, manual_refs: [...], collector: {...}}}  (collector = 유튜브 수집 현황)
+ *   {videos: SyncVideo[], state?: {worker: {...}, manual_refs: [...], collector: {...}, heartbeat: {...}}}
+ *   (collector = 유튜브 수집 현황, heartbeat = Mac 워커가 5분마다 살아 있음·USB 있음/없음·일시정지)
  * 영상 단위로 통째로 바꾼다(그 영상의 킥 목록 = 보낸 것). 이미 등록한 referenceId 는 유지.
  */
 export async function POST(req: Request) {
@@ -87,7 +88,7 @@ export async function POST(req: Request) {
   }
 
   if (body.state && typeof body.state === "object") {
-    for (const key of ["worker", "manual_refs", "collector"] as const) {
+    for (const key of ["worker", "manual_refs", "collector", "heartbeat"] as const) {
       if (body.state[key] === undefined) continue;
       const value = json(body.state[key]) as Prisma.InputJsonValue;
       await prisma.refautoState.upsert({ where: { key }, update: { value }, create: { key, value } });

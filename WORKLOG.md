@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-12-14 · Claude — 관리자 대시보드: '지금 상태 · 해 주실 일' + 홈 관리자 버튼
+
+- `/admin` 맨 위에 `StatusNow`(새 `app/admin/StatusNow.tsx`): 한 줄 결론(잘 돌아감 / 해 주실 일 N가지) → 번호 매긴 할 일(USB 꽂기·Mac 켜기·설치 명령 복사·확인할 킥 등) → 작업 흐름 4단계(유튜브 수집 6시간마다 · 영상 분석 5분마다 · 사람 확인 · 정답 모으기 n/20)와 각 단계 다음 실행 시각. 예전 '지금 할 일' 링크를 대신함.
+- Mac 꺼짐 vs USB 빠짐 구별: `scripts/refauto/cloud.py` 가 매 실행 시작·USB 없음·일시정지 때 `state.heartbeat {at, host, folder, usb, paused}` 를 보냄(실패해도 무시). sync API 가 heartbeat 키를 받고 overview 가 `refauto.heartbeat` 로 돌려줌. heartbeat 가 없으면(옛 워커) 수집기 시각과 비교해 추정.
+- '사용자 화면 바로가기'·'아직 없는 기능'은 접어 둠, '자동화' 카드는 '자동화 자세히'.
+- 홈(`app/page.tsx`) 아래 줄에 '관리자' 버튼(`components/admin/AdminChip.tsx`) — 이 기기에 관리자 토큰이 저장돼 있을 때만 보임. 일반 사용자에겐 안 보임.
+- 후속: Mac 에서 `git pull` 해야 heartbeat 가 켜짐(launchd 는 저장소의 cloud.py 를 바로 씀, 재설치 불필요). 아이폰은 사파리와 홈 화면 앱의 저장소가 달라 토큰을 각각 한 번 넣어야 함.
+
 ## 2026-12-12 · Claude — refauto 확정 킥을 회귀 검사 케이스로 자동 추가
 
 - 새 스크립트: `npx tsx scripts/rearview-app/cases-from-ledger.mts <refauto 폴더> <케이스 하위경로>`. `<폴더>/_refauto/ledger.json` + `references.csv` 를 읽어 A(자동 확정)·manual(사람 확정) 킥마다 케이스를 만들어 `cases.json` 에 합침(기존 기준값 유지). 골대 = 장부의 4모서리, 멈춘 공 = 장부 카메라로 투영 후 킥 직전 프레임에서 맞춤, 정답 = 사람이 확정한 속도(없으면 refauto 값). 60fps 영상은 30fps 변형도 자동 추가. 골대 일부만 보임·1920px 초과·영상 없음은 건너뜀. id `rf-<파일명>[-kN][-30]`.

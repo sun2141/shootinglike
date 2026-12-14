@@ -66,7 +66,7 @@ export async function GET(req: Request) {
       },
       records: { total: analyses, week: analysesWeek, users, last: lastAnalysis?.createdAt ?? null },
       references: { total: refs, active: refsActive, last: lastRef?.createdAt ?? null },
-      refauto: { videos: videos, kicks, editsPending, manualRefs, worker: state.worker ?? null },
+      refauto: { videos: videos, kicks, editsPending, manualRefs, worker: state.worker ?? null, heartbeat: state.heartbeat ?? null },
       collector: state.collector ?? null,
       accuracy: accuracyStats(measured),
     });

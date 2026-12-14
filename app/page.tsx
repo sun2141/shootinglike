@@ -2,10 +2,11 @@ import Link from 'next/link';
 import { Anton } from 'next/font/google';
 import { Camera, ChevronRight, Trophy, UserRound } from 'lucide-react';
 import { HandToggle } from '@/components/thumb/HandToggle';
+import AdminChip from '@/components/admin/AdminChip';
 
 /**
  * 사용자 화면: 홈 · 측정 고르기(/start: 어디서 찍었나요?) → 구속 측정(/analyze) · 프리킥 측정(/analyze/freekick, 베타) · 리더보드.
- * 관리자 화면(/admin)은 여기서 링크하지 않는다 — 주소로 직접 들어간다.
+ * 관리자 화면(/admin)은 관리자 토큰이 저장된 기기에서만 아래 줄에 '관리자' 버튼으로 보인다 (AdminChip).
  *
  * 화면 자체가 위에서 본 경기장 한 면 (스크롤 없이 한 화면):
  * 위 골대·페널티 박스에 제목, 엄지 쪽 아래 구석에 공(주 버튼) — 공에서 골대로 휘는 점선이 대각선 프리킥.
@@ -103,6 +104,7 @@ export default function Home() {
         <div className="min-h-0 shrink basis-[calc(31dvh-84px)]" aria-hidden />
 
         <div className="mt-3 flex shrink-0 justify-end gap-2 lefty:flex-row-reverse lefty:justify-start">
+          <AdminChip />
           {/* 가입은 선택 — 내 기록(로그인하면 서버에 저장) */}
           <Link
             href="/me"

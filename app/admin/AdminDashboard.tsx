@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import StatusNow, { type Heartbeat } from "./StatusNow";
 import {
   ArrowLeft,
   ArrowUpRight,
   ChevronRight,
-  CircleCheck,
   Cpu,
   Database,
   ExternalLink,
@@ -19,7 +19,6 @@ import {
   Search,
   Smartphone,
   Target,
-  TriangleAlert,
   Trophy,
   Video,
 } from "lucide-react";
@@ -38,7 +37,7 @@ type Overview = {
   db: { bytes: number; images: { count: number; bytes: number } };
   records: { total: number; week: number; users: number; last: string | null };
   references: { total: number; active: number; last: string | null };
-  refauto: { videos: number; kicks: Record<string, number>; editsPending: number; manualRefs: number; worker: Worker | null };
+  refauto: { videos: number; kicks: Record<string, number>; editsPending: number; manualRefs: number; worker: Worker | null; heartbeat?: Heartbeat | null };
   collector?: Collector | null;
   accuracy?: Accuracy;
 };
@@ -160,8 +159,7 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
   const workerState = workerAge < 15 * 60 ? "on" : workerAge < 6 * 3600 ? "idle" : "off";
   const kicks = ra?.kicks ?? {};
   const totalKicks = Object.values(kicks).reduce((a, b) => a + b, 0);
-  const todo = (kicks.review ?? 0) + (ra?.editsPending ?? 0);
-
+  
   return (
     <div className="min-h-screen px-4 py-6 sm:p-8">
       <div className="mx-auto w-full max-w-3xl flex flex-col gap-8">
@@ -215,32 +213,30 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
           </p>
         )}
 
-        {/* 지금 할 일 */}
-        {data && (
-          <Link
-            href={todo ? "/admin/refauto?tab=review" : "/admin/refauto"}
-            className={`group flex items-center gap-4 rounded-2xl border p-4 transition-colors ${
-              todo ? "border-[#ffc53d]/40 bg-[#ffc53d]/10 hover:bg-[#ffc53d]/15" : "border-[var(--color-neon-green)]/30 bg-[var(--color-neon-green)]/10"
-            }`}
-          >
-            <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${todo ? "bg-[#ffc53d]/20 text-[#ffc53d]" : "bg-[var(--color-neon-green)]/20 text-[var(--color-neon-green)]"}`}>
-              {todo ? <TriangleAlert size={20} /> : <CircleCheck size={20} />}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold">{todo ? `확인할 킥 ${kicks.review ?? 0}건` : "지금 확인할 것이 없습니다"}</div>
-              <div className="text-xs text-gray-300">
-                {todo
-                  ? `확정·제외하거나 골대·공을 찍어 고칩니다${ra?.editsPending ? ` · Mac 반영 대기 ${ra.editsPending}건` : ""}`
-                  : `측정 불가 ${kicks.not_measurable ?? 0}건은 손으로 고치면 살릴 수 있습니다`}
-              </div>
-            </div>
-            <ChevronRight size={18} className="shrink-0 text-gray-400 group-hover:translate-x-0.5 transition-transform" />
-          </Link>
+        {/* 지금 상태: 결론 한 줄 · 해 주실 일 · 작업 흐름 */}
+        {!needToken && (
+          <StatusNow
+            input={
+              data
+                ? {
+                    generatedAt: data.generatedAt,
+                    worker: worker,
+                    heartbeat: ra?.heartbeat ?? null,
+                    collector: data.collector ?? null,
+                    review: kicks.review ?? 0,
+                    notMeasurable: kicks.not_measurable ?? 0,
+                    editsPending: ra?.editsPending ?? 0,
+                    truthN: data.accuracy?.radar.sure.n ?? 0,
+                    truthTarget: TARGET_N,
+                  }
+                : null
+            }
+          />
         )}
 
         {/* 자동화 */}
         <section className="flex flex-col gap-3">
-          <SectionTitle>자동화</SectionTitle>
+          <SectionTitle>자동화 자세히</SectionTitle>
 
           <div className="glass-card p-4 sm:p-5 flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
@@ -349,9 +345,11 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
           </div>
         </section>
 
-        {/* 사용자 화면 */}
-        <section className="flex flex-col gap-3">
-          <SectionTitle>사용자 화면</SectionTitle>
+        {/* 사용자 화면 (접어 둠) */}
+        <details className="group/d">
+          <summary className="cursor-pointer list-none px-1 py-1 [&::-webkit-details-marker]:hidden font-mono text-[11px] uppercase tracking-[0.2em] text-gray-500 hover:text-gray-300 group-open/d:mb-3">
+            사용자 화면 바로가기 <span className="group-open/d:hidden">▸</span><span className="hidden group-open/d:inline">▾</span>
+          </summary>
           <div className="glass-card divide-y divide-white/5 overflow-hidden">
             <NavRow href="/" icon={<Smartphone size={18} />} color="#ffffff" title="홈" desc="/" />
             <NavRow href="/start" icon={<Target size={18} />} color="#ffffff" title="측정 고르기" desc="/start · 어디서 찍었나요? (홈의 '측정 시작')" />
@@ -359,11 +357,13 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
             <NavRow href="/analyze/freekick" icon={<Video size={18} />} color="#ffffff" title="프리킥 측정" desc="/analyze/freekick · 대각선 뒤" badge="베타" muted />
             <NavRow href="/leaderboard" icon={<Trophy size={18} />} color="#ffffff" title="구속 순위" desc="/leaderboard" />
           </div>
-        </section>
+        </details>
 
-        {/* 아직 없는 기능 */}
-        <section className="flex flex-col gap-3 pb-6">
-          <SectionTitle>아직 없는 기능</SectionTitle>
+        {/* 아직 없는 기능 (접어 둠) */}
+        <details className="group/m pb-6">
+          <summary className="cursor-pointer list-none px-1 py-1 [&::-webkit-details-marker]:hidden font-mono text-[11px] uppercase tracking-[0.2em] text-gray-500 hover:text-gray-300 group-open/m:mb-3">
+            아직 없는 기능 {MISSING.length}개 <span className="group-open/m:hidden">▸</span><span className="hidden group-open/m:inline">▾</span>
+          </summary>
           <ul className="glass-card divide-y divide-white/5 overflow-hidden text-sm">
             {MISSING.map(([title, desc]) => (
               <li key={title} className="flex gap-3 p-4">
@@ -375,7 +375,7 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       </div>
     </div>
   );
