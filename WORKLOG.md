@@ -5,6 +5,11 @@
 
 ---
 
+## 2026-12-14 · Claude — 매일 요약용 공개 현황 `/api/status/refauto`
+
+- 새 API `app/api/status/refauto/route.ts`: 토큰 없이 숫자·상태만 (파일 이름·제목·기기 이름·경로 없음). state = running · paused · usb_missing · mac_off · never (판단은 `StatusNow.buildStatus` 와 같은 기준, heartbeat 사용), 마지막 신호·마지막 처리 시각, 판정별 킥 수, 최근 24시간 새 영상·갱신 킥·처리한 수정, 할 일(확인 필요·Mac 반영 대기), 유튜브 수집 요약, 정답 대비 치우침.
+- 쓰는 곳: 매일 오전 Claude 예약 작업이 이 주소를 읽어 프로젝트 스레드에 '진행 현황 · 필요한 것'을 요약.
+
 ## 2026-12-14 · Claude — 관리자 접속 편하게: 홈 화면 '킥도사 관리' 앱 + #t= 토큰 링크
 
 - `public/admin.webmanifest`(start_url·scope `/admin`) + `app/admin/page.tsx` metadata(manifest, appleWebApp.title '킥도사 관리', noindex) → /admin 에서 '홈 화면에 추가'하면 관리자 화면이 바로 열리는 아이콘이 생김. 일반 사용자 앱(manifest.ts)은 그대로.
