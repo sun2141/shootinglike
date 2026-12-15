@@ -12,7 +12,9 @@ import base64
 import hashlib
 import json
 import os
+import math
 import socket
+import subprocess
 import sys
 import time
 import urllib.error
@@ -28,7 +30,7 @@ from review import sidecar_update
 from upload import token
 
 IMG_W = 1280            # 올리는 이미지 가로 (DB 용량을 아끼려고 줄인다)
-PAYLOAD = "p2"          # 올리는 모양이 바뀌면 올리기를 한 번 다시 한다 (p2: 출처·정답·킥 지점 좌표)
+PAYLOAD = "p3"          # 올리는 모양이 바뀌면 올리기를 한 번 다시 한다 (p2: 출처·정답·킥 지점 좌표, p3: 촬영 구도·촬영 시각)
 BATCH_BYTES = 3_000_000  # Vercel 요청 한도 4.5MB 안쪽
 
 
@@ -135,6 +137,54 @@ def truth_for(recs, k):
     return None
 
 
+def view_of(k):
+    """손촬영 테스트 체크리스트(/admin/handheld)가 영상을 구도별로 나누는 값.
+    angle: 슛 방향과 '폰→공' 방향 사이 각 (0 = 공 바로 뒤, 90 = 옆) · dist: 폰~공 수평 거리(m) · cam_h: 폰 높이(m)
+    fov: 가로 화각(도, 줌 판별) · goal: full | partial | none (골대가 화면에 얼마나 보였나)"""
+    f = k.get("fit") or {}
+    cam = k.get("cam") or {}
+    v = {"goal": None, "angle": None, "dist": None, "cam_h": None, "fov": None}
+    if f.get("no_goal"):
+        v["goal"] = "none"
+    elif k.get("goal_partial"):
+        v["goal"] = "partial"
+    elif k.get("goal"):
+        v["goal"] = "full"
+    elif k.get("status") == "not_measurable":
+        v["goal"] = "none"
+    try:
+        size = cam.get("size") or [None]
+        if cam.get("f") and size[0]:
+            v["fov"] = round(math.degrees(2 * math.atan(size[0] / 2 / float(cam["f"]))), 1)
+        R, t, P, V = cam.get("R"), cam.get("t"), f.get("P0"), f.get("v0")
+        if R and t and P and V:
+            C = [-sum(R[r][c] * t[r] for r in range(3)) for c in range(3)]   # 폰 위치 = -Rᵀt
+            dx, dy = P[0] - C[0], P[1] - C[1]
+            d = math.hypot(dx, dy)
+            vh = math.hypot(V[0], V[1])
+            if d > 0 and vh > 0:
+                cosv = max(-1.0, min(1.0, (dx * V[0] + dy * V[1]) / d / vh))
+                v["angle"] = round(math.degrees(math.acos(cosv)), 1)
+                v["dist"] = round(d, 2)
+                v["cam_h"] = round(C[2], 2)
+    except (TypeError, ValueError, IndexError, ZeroDivisionError):
+        pass
+    return v
+
+
+def shot_at(path):
+    """폰이 기록한 촬영 시각 (삼각대·손촬영 동시 촬영 짝 찾기). ffprobe 가 없거나 태그가 없으면 None."""
+    if path is None:
+        return None
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=creation_time,com.apple.quicktime.creationdate",
+                              "-of", "json", str(path)], capture_output=True, text=True, timeout=30).stdout
+        tags = (json.loads(out).get("format") or {}).get("tags") or {}
+        return tags.get("com.apple.quicktime.creationdate") or tags.get("creation_time")
+    except Exception:  # noqa: BLE001 — 덤 정보
+        return None
+
+
 def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
     f = k.get("fit") or {}
     ov = out / "overlays" / f"{stem}_k{k.get('kick')}.jpg"
@@ -180,6 +230,7 @@ def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
                       "fps": cl["fps"]} if clip_i else None),
             "ref_frame": k.get("ref_frame"),
             "excluded_from": k.get("excluded_from") if k.get("status") == "auto_excluded" else None,
+            "view": view_of(k),
             **({"truth": truth.get("truth"), "penalty": truth.get("penalty")} if truth else {}),
         },
         "overlayImageId": ov_i["id"] if ov_i else None,
@@ -234,9 +285,14 @@ def source_of(v):
         return None
 
 
-def video_payload(out, fp, v, imgs, truth=None):
+def video_payload(out, fp, v, imgs, truth=None, folder=None):
     stem = Path(v["file"]).stem
     info = dict(v.get("info") or {})
+    if folder is not None and not str(v.get("file") or "").startswith("yt_"):
+        try:
+            info["shot_at"] = shot_at(lib.path_of(folder, v))
+        except Exception:  # noqa: BLE001
+            pass
     src = source_of(v)
     if src:
         info["source"] = src
@@ -375,7 +431,7 @@ def cycle(folder, base):
             if v.get("synced") == d:
                 continue
             imgs = []
-            payload = video_payload(out, fp, v, imgs, truth)
+            payload = video_payload(out, fp, v, imgs, truth, folder)
             try:
                 push_images(api, imgs)
                 api.call("POST", "/api/admin/refauto/sync", {"videos": [payload]}, timeout=120)

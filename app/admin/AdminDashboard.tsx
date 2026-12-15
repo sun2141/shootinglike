@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Film,
   Gauge,
+  Hand,
   KeyRound,
   ListOrdered,
   Loader2,
@@ -352,6 +353,7 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
         <section className="flex flex-col gap-3">
           <SectionTitle>관리 화면</SectionTitle>
           <div className="glass-card divide-y divide-white/5 overflow-hidden">
+            <NavRow href="/admin/handheld" icon={<Hand size={18} />} color="#ffc53d" title="손촬영 테스트" desc="찍어 볼 구도 할 일 목록 · 올린 영상 자동 분류" />
             <NavRow href="/admin/refauto" icon={<Video size={18} />} color="var(--color-neon-pink)" title="자동 분석 결과" desc="확정·제외·수정 (골대·공·키커 클릭)" badge={kicks.review ? `확인 ${kicks.review}` : undefined} />
             <NavRow href="/admin/references" icon={<Target size={18} />} color="var(--color-neon-green)" title="레퍼런스 정답표" desc="속도를 아는 클립 업로드·비교" badge="PC 권장" muted />
             <NavRow href="/admin/records" icon={<ListOrdered size={18} />} color="var(--color-neon-blue)" title="기록 관리" desc="리더보드 기록 보기·삭제" />
