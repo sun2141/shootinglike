@@ -152,6 +152,7 @@ def process(video, out_dir, log=print):
         i0 = g0[0][0]
         pre0, pre1 = max(0, i0 - 45), max(0, i0 - 8)
         moving = trk.camera_moves(rd, pre0, min(i0 + 60, k["end"] + 20))
+        rec["camera_motion_px"] = round(float(moving), 1)   # 측정 불가로 끝나도 남긴다 (exclude.py 중계 영상 판정)
         if moving > 4:
             # 손으로 든 영상: 중앙값을 내면 번지므로 킥 직전 한 장을 기준으로, 킥 뒤 장면은 기준에 맞춰 편다
             ref = rd.frame(max(0, i0 - 4))
