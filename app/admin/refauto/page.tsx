@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Cpu, ExternalLink, EyeOff, Gauge, Loader2, Pencil, RefreshCw, Scissors, Upload, X } from "lucide-react";
+import { ArrowLeft, Check, Cpu, ExternalLink, EyeOff, Gauge, Loader2, Pencil, RefreshCw, Scissors, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
 import { EDGE_STEPS, GOAL_TOO_LITTLE, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
 
 /**
@@ -575,6 +575,12 @@ const COLOR: Record<Tool, string> = { kicker: "#ffd400", goal: "#ff3df0", ball: 
 /** 골대 모서리 대신 찍은 '보이는 끝' */
 const EDGE_COLOR = "#ff9f1c";
 const TOOL_KO: Record<Tool, string> = { kicker: "키커", goal: "골대", ball: "멈춘 공" };
+/** 점 옮기기 감도: 손가락이 1 움직이면 점은 이만큼 (실제 앱과 같은 값) */
+const FINE = 0.35;
+/** 이미 찍은 점을 잡는 거리 (화면 px) */
+const GRAB_PX = 34;
+const ZOOMS = [1, 2, 3, 4];
+type View = { z: number; tx: number; ty: number };
 
 function Editor({
   item,
@@ -607,7 +613,23 @@ function Editor({
     if (t === "goal") setGoalPts((old) => f(old));
     else setPts((old) => ({ ...old, [t]: f(old[t] ?? []) as [number, number][] }));
   };
-  const [drag, setDrag] = useState<{ tool: Tool; idx: number } | null>(null);
+  /** 옮기는 중인 점: 누른 곳(sx,sy)과 그때 점 위치(px,py) — 손가락보다 느리게(FINE) 따라온다 */
+  const [drag, setDrag] = useState<{ tool: Tool; idx: number; sx: number; sy: number; px: number; py: number } | null>(null);
+  /** 확대경: 보여 줄 점(기준 장면 좌표)과 왼쪽에 둘지 */
+  const [loupeAt, setLoupeAt] = useState<{ p: [number, number]; left: boolean } | null>(null);
+  const loupeTimer = useRef<number | null>(null);
+  /** 골대 네 차례를 다 찍었다 → 손을 떼면 멈춘 공 차례로 */
+  const advanceToBall = useRef(false);
+  /** 사진 확대·이동 (상자 안 px) — 실제 앱(프리킥 측정)과 같은 조작 */
+  const [view, setView] = useState<View>({ z: 1, tx: 0, ty: 0 });
+  const boxRef = useRef<HTMLDivElement>(null);
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<
+    | { kind: "pinch"; d0: number; z0: number; cx: number; cy: number; tx0: number; ty0: number }
+    | { kind: "press"; sx: number; sy: number; tx0: number; ty0: number; p: [number, number]; moved: boolean }
+    | { kind: "done" }
+    | null
+  >(null);
   const [form, setForm] = useState({
     kicker_cm: String(meta0.kicker_cm ?? ""),
     dummy_cm: String(meta0.dummy_cm ?? "160"),
@@ -631,8 +653,41 @@ function Editor({
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prev;
+      if (loupeTimer.current) window.clearTimeout(loupeTimer.current);
     };
   }, []);
+
+  // 아이폰: 길게 누르면 뜨는 선택·복사 메뉴, 사진 속 물체 들어올리기를 막는다 (실제 앱과 같음).
+  // React 의 터치 이벤트는 passive 라 preventDefault 가 안 먹으므로 직접 단다.
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const stop = (e: Event) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    el.addEventListener("touchstart", stop, { passive: false });
+    el.addEventListener("touchmove", stop, { passive: false });
+    el.addEventListener("contextmenu", stop);
+    el.addEventListener("selectstart", stop);
+    el.addEventListener("dragstart", stop);
+    return () => {
+      el.removeEventListener("touchstart", stop);
+      el.removeEventListener("touchmove", stop);
+      el.removeEventListener("contextmenu", stop);
+      el.removeEventListener("selectstart", stop);
+      el.removeEventListener("dragstart", stop);
+    };
+  }, [url]);
+
+  /** 장면·도구를 바꾸면 확대는 원래대로 (골대 보던 확대로 공을 찾지 않게) */
+  const pickTool = (t: Tool) => {
+    setTool(t);
+    setView({ z: 1, tx: 0, ty: 0 });
+  };
+  const pickFrame = (id: string) => {
+    setFrame(id);
+    setView({ z: 1, tx: 0, ty: 0 });
+  };
 
   useEffect(() => {
     if (!url) return;
@@ -687,68 +742,246 @@ function Editor({
     }
     const L = loupe.current;
     const lc = L?.getContext("2d");
-    if (L && lc) {
-      lc.clearRect(0, 0, L.width, L.height);
-      const p = drag ? ptsOf(drag.tool)[drag.idx] : undefined;
-      if (p) {
-        const zoom = 4;
-        const half = L.width / zoom / 2;
-        lc.imageSmoothingEnabled = false;
-        lc.drawImage(c, p[0] * s - half, p[1] * s - half, half * 2, half * 2, 0, 0, L.width, L.height);
-        lc.strokeStyle = "#39FF14";
-        lc.lineWidth = 1;
+    if (L && lc && loupeAt) {
+      // 실제 앱과 같은 확대경: 화면에서 약 30px 를 키워 보여 주고(확대 중이면 그만큼 더 좁게), 가운데 십자 = 점이 놓이는 곳
+      const p = loupeAt.p;
+      lc.fillStyle = "#000";
+      lc.fillRect(0, 0, L.width, L.height);
+      const cw = c.getBoundingClientRect().width || 1;
+      const half = Math.max(6, 15 * (img.width / cw));
+      const sc = L.width / (half * 2);
+      lc.imageSmoothingEnabled = false;
+      lc.drawImage(img, p[0] * s - half, p[1] * s - half, half * 2, half * 2, 0, 0, L.width, L.height);
+      lc.save();
+      lc.translate(L.width / 2, L.height / 2);
+      lc.scale(sc, sc);
+      lc.translate(-p[0] * s, -p[1] * s);
+      lc.strokeStyle = "rgba(255,61,240,0.7)";
+      lc.lineWidth = 1 / sc;
+      for (const [a, b] of goalSides(goalPts, goalModes)) {
         lc.beginPath();
-        lc.moveTo(L.width / 2, 0);
-        lc.lineTo(L.width / 2, L.height);
-        lc.moveTo(0, L.height / 2);
-        lc.lineTo(L.width, L.height / 2);
+        lc.moveTo(a[0] * s, a[1] * s);
+        lc.lineTo(b[0] * s, b[1] * s);
         lc.stroke();
       }
+      lc.restore();
+      const m = L.width / 2;
+      lc.strokeStyle = "#39FF14";
+      lc.lineWidth = 2;
+      lc.beginPath();
+      lc.moveTo(m, 0);
+      lc.lineTo(m, m - 6);
+      lc.moveTo(m, m + 6);
+      lc.lineTo(m, L.height);
+      lc.moveTo(0, m);
+      lc.lineTo(m - 6, m);
+      lc.moveTo(m + 6, m);
+      lc.lineTo(L.width, m);
+      lc.stroke();
+      lc.fillStyle = "#39FF14";
+      lc.fillRect(m - 1.5, m - 1.5, 3, 3);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ptsOf 는 아래 상태들로만 정해진다
-  }, [imgReady, pts, goalPts, goalModes, coordW, drag]);
+  }, [imgReady, pts, goalPts, goalModes, coordW, loupeAt, view]);
 
-  // 화면 좌표 → 기준 장면 좌표
-  const toCoord = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
-    const r = e.currentTarget.getBoundingClientRect();
-    return [((e.clientX - r.left) / r.width) * coordW, ((e.clientY - r.top) / r.width) * coordW];
+  /** 기준 장면의 세로 크기 (좌표 단위) */
+  const coordH = coordW / aspect;
+  // 화면 좌표 → 기준 장면 좌표 (확대해도 캔버스의 화면 위치로 계산하므로 그대로 맞다)
+  const toCoord = (clientX: number, clientY: number): [number, number] | null => {
+    const c = canvas.current;
+    if (!c) return null;
+    const r = c.getBoundingClientRect();
+    return [((clientX - r.left) / r.width) * coordW, ((clientY - r.top) / r.width) * coordW];
+  };
+  /** 화면 1px 이 기준 장면 좌표로 몇인지 (확대하면 작아진다) */
+  const perScreenPx = () => coordW / Math.max(1, canvas.current?.getBoundingClientRect().width ?? 1);
+
+  /** 확대·이동 범위 안으로 */
+  const clampView = (v: View): View => {
+    const b = boxRef.current;
+    if (!b) return v;
+    const w = b.clientWidth;
+    const h = b.clientHeight;
+    const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(1, v.z));
+    return { z, tx: Math.min(0, Math.max(w - w * z, v.tx)), ty: Math.min(0, Math.max(h - h * z, v.ty)) };
+  };
+  /** 기준 좌표 한 점(없으면 가운데)을 상자 가운데에 두고 z 배로 */
+  const zoomTo = (z: number, at?: [number, number] | null) => {
+    const b = boxRef.current;
+    if (!b) return;
+    const w = b.clientWidth;
+    const h = b.clientHeight;
+    const cx = at ? (at[0] / coordW) * w : w / 2;
+    const cy = at ? (at[1] / coordH) * h : h / 2;
+    setView(clampView({ z, tx: w / 2 - cx * z, ty: h / 2 - cy * z }));
+  };
+  /** 확대 버튼이 가운데로 둘 곳: 지금 도구의 마지막 점 → 화면 가운데 */
+  const stepZoom = (dir: 1 | -1) => {
+    const i = ZOOMS.findIndex((z) => z >= view.z - 0.01);
+    const next = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (i < 0 ? 0 : i) + dir))];
+    const known = ptsOf(tool).filter((q): q is [number, number] => !!q);
+    zoomTo(next, next > 1 ? known[known.length - 1] : null);
+  };
+
+  /** 확대경 보이기: 점이 상자 오른쪽 반이면 왼쪽 위에. holdMs 뒤 사라짐 */
+  const showLoupe = (p: [number, number] | null, holdMs = 0) => {
+    if (loupeTimer.current) window.clearTimeout(loupeTimer.current);
+    loupeTimer.current = null;
+    if (!p) {
+      setLoupeAt(null);
+      return;
+    }
+    const c = canvas.current;
+    const b = boxRef.current;
+    let left = false;
+    if (c && b) {
+      const r = c.getBoundingClientRect();
+      const br = b.getBoundingClientRect();
+      left = r.left + (p[0] / coordW) * r.width > br.left + br.width / 2;
+    }
+    setLoupeAt({ p, left });
+    if (holdMs) loupeTimer.current = window.setTimeout(() => setLoupeAt(null), holdMs);
+  };
+
+  /** 지금 도구에 새 점 찍기. 다 찍었으면 -1. 골대 네 차례를 다 정하면 공으로 넘어간다 */
+  const placePoint = (p: [number, number]): number => {
+    const cur = ptsOf(tool);
+    if (cur.length >= NEED[tool]) return -1;
+    const idx = cur.length;
+    if (tool === "goal") {
+      const nextModes = [...goalModes, goalStep];
+      setGoalModes(nextModes);
+      setGoalStep("corner");
+      const nextPts = [...goalPts, p];
+      if (nextPts.length === 4 && goalTapsOk(nextPts, nextModes) && (pts.ball?.length ?? 0) < NEED.ball) {
+        // 실제 앱처럼 골대를 다 찍으면 다음(멈춘 공) 차례 — 손을 뗄 때 넘어간다 (끌어 맞추는 동안은 그대로)
+        advanceToBall.current = true;
+      }
+    }
+    setPtsOf(tool, (old) => [...old, p]);
+    return idx;
+  };
+  const startDrag = (t: Tool, idx: number, p: [number, number], e: { clientX: number; clientY: number }) => {
+    setDrag({ tool: t, idx, sx: e.clientX, sy: e.clientY, px: p[0], py: p[1] });
+    showLoupe(p);
   };
 
   const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const p = toCoord(e);
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const perPx = coordW / e.currentTarget.getBoundingClientRect().width;
-    // 이미 찍은 점 근처를 누르면 그 점을 옮긴다 (손가락 크기 ≈ 22px)
-    let hit: { tool: Tool; idx: number } | null = null;
-    let best = 22 * perPx;
-    for (const t of ["goal", "ball", "kicker"] as Tool[]) {
-      ptsOf(t).forEach((q, i) => {
-        if (!q) return;
-        const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
-        if (d < best) {
-          best = d;
-          hit = { tool: t, idx: i };
-        }
-      });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // 잡을 수 없는 포인터여도 그대로 진행
     }
-    if (!hit) {
-      const cur = ptsOf(tool);
-      if (cur.length >= NEED[tool]) return;
-      hit = { tool, idx: cur.length };
-      if (tool === "goal") {
-        setGoalModes((m) => [...m, goalStep]);
-        setGoalStep("corner");
+    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // 두 손가락: 확대·이동 (찍던 점은 그 자리에 둔다)
+    if (touches.current.size === 2) {
+      const [a, b] = [...touches.current.values()];
+      const box = boxRef.current?.getBoundingClientRect();
+      setDrag(null);
+      showLoupe(null);
+      gesture.current = {
+        kind: "pinch",
+        d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+        z0: view.z,
+        cx: (a.x + b.x) / 2 - (box?.left ?? 0),
+        cy: (a.y + b.y) / 2 - (box?.top ?? 0),
+        tx0: view.tx,
+        ty0: view.ty,
+      };
+      return;
+    }
+    if (touches.current.size > 2) return;
+    const p = toCoord(e.clientX, e.clientY);
+    if (!p) return;
+    // 지금 도구의 이미 찍은 점 근처면 그 점을 (느리게) 옮기기 — 다른 도구 점은 건드리지 않는다
+    let idx = -1;
+    let best = GRAB_PX * perScreenPx();
+    ptsOf(tool).forEach((q, i) => {
+      if (!q) return;
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (d < best) {
+        best = d;
+        idx = i;
       }
-      setPtsOf(tool, (old) => [...old, p]);
+    });
+    if (idx >= 0) {
+      startDrag(tool, idx, ptsOf(tool)[idx] as [number, number], e);
+      gesture.current = null;
+      return;
     }
-    setDrag(hit);
+    if (view.z > 1.01) {
+      // 확대 중: 톡 누르면 점, 끌면 화면 이동 (손을 뗄 때 정한다)
+      gesture.current = { kind: "press", sx: e.clientX, sy: e.clientY, tx0: view.tx, ty0: view.ty, p, moved: false };
+      return;
+    }
+    // 원래 크기: 누른 곳에 점을 찍고, 누른 채 움직이면 느리게 맞춘다
+    gesture.current = null;
+    const ni = placePoint(p);
+    if (ni >= 0) startDrag(tool, ni, p, e);
   };
   const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!touches.current.has(e.pointerId)) return;
+    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture.current;
+    if (g?.kind === "pinch") {
+      if (touches.current.size < 2) return;
+      const [a, b] = [...touches.current.values()];
+      const box = boxRef.current?.getBoundingClientRect();
+      const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(1, (g.z0 * Math.hypot(a.x - b.x, a.y - b.y)) / g.d0));
+      const mx = (a.x + b.x) / 2 - (box?.left ?? 0);
+      const my = (a.y + b.y) / 2 - (box?.top ?? 0);
+      const ux = (g.cx - g.tx0) / g.z0;
+      const uy = (g.cy - g.ty0) / g.z0;
+      setView(clampView({ z, tx: mx - ux * z, ty: my - uy * z }));
+      return;
+    }
+    if (g?.kind === "press") {
+      const dx = e.clientX - g.sx;
+      const dy = e.clientY - g.sy;
+      if (!g.moved && Math.hypot(dx, dy) < 8) return;
+      g.moved = true;
+      setView(clampView({ z: view.z, tx: g.tx0 + dx, ty: g.ty0 + dy }));
+      return;
+    }
     if (!drag) return;
-    const p = toCoord(e);
+    const kf = perScreenPx() * FINE;
+    const p: [number, number] = [
+      Math.min(coordW, Math.max(0, drag.px + (e.clientX - drag.sx) * kf)),
+      Math.min(coordH, Math.max(0, drag.py + (e.clientY - drag.sy) * kf)),
+    ];
     setPtsOf(drag.tool, (old) => old.map((q, i) => (i === drag.idx ? p : q)));
+    showLoupe(p);
   };
-  const onUp = () => setDrag(null);
+  const onUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    finishUp(e);
+    if (advanceToBall.current && !touches.current.size) {
+      advanceToBall.current = false;
+      pickTool("ball");
+    }
+  };
+  const finishUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    touches.current.delete(e.pointerId);
+    const g = gesture.current;
+    if (g?.kind === "pinch") {
+      // 한 손가락이 남아 있어도 손을 다 뗄 때까지는 아무것도 하지 않는다
+      gesture.current = touches.current.size ? { kind: "done" } : null;
+      return;
+    }
+    if (g?.kind === "done") {
+      if (!touches.current.size) gesture.current = null;
+      return;
+    }
+    if (g?.kind === "press") {
+      gesture.current = null;
+      if (!g.moved && placePoint(g.p) >= 0) showLoupe(g.p, 1500);
+      return;
+    }
+    if (drag) {
+      const q = ptsOf(drag.tool)[drag.idx];
+      showLoupe(q ?? null, 1200);
+    }
+    setDrag(null);
+  };
 
   const n = ptsOf(tool).length;
   const step = tool === "goal" && goalStep === "edge" && n < 4 ? EDGE_STEPS[n] : HINT[tool][n];
@@ -831,35 +1064,65 @@ function Editor({
             </button>
           </div>
           {/* 세로·정사각 영상도 화면 절반을 넘지 않게: 가로폭을 높이 한도에 맞춰 줄인다 (비율 유지 → 클릭 좌표가 정확) */}
-          <div className="relative mx-auto" style={{ width: `min(100%, calc(48vh * ${aspect.toFixed(4)}))` }}>
-            {url ? (
-              <canvas
-                ref={canvas}
-                onPointerDown={onDown}
-                onPointerMove={onMove}
-                onPointerUp={onUp}
-                onPointerCancel={onUp}
-                className="block w-full h-auto touch-none cursor-crosshair"
-              />
-            ) : (
-              <div className="aspect-video flex items-center justify-center">
-                <Loader2 className="animate-spin text-gray-600" />
-              </div>
-            )}
+          {/* 길게 눌러도 선택·복사 메뉴가 뜨지 않게(no-callout + 터치 기본 동작 막기). 두 손가락·확대 버튼으로 키우고, 키운 상태에서 빈 곳을 끌면 이동 */}
+          <div
+            ref={boxRef}
+            className="no-callout relative mx-auto overflow-hidden"
+            style={{ width: `min(100%, calc(48vh * ${aspect.toFixed(4)}))` }}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <div className="origin-top-left" style={view.z > 1 ? { transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.z})` } : undefined}>
+              {url ? (
+                <canvas
+                  ref={canvas}
+                  onPointerDown={onDown}
+                  onPointerMove={onMove}
+                  onPointerUp={onUp}
+                  onPointerCancel={onUp}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className="block w-full h-auto touch-none cursor-crosshair"
+                />
+              ) : (
+                <div className="aspect-video flex items-center justify-center">
+                  <Loader2 className="animate-spin text-gray-600" />
+                </div>
+              )}
+            </div>
             <canvas
               ref={loupe}
-              width={160}
-              height={160}
-              className={`pointer-events-none absolute top-2 left-2 w-28 h-28 rounded-lg border border-white/40 bg-black ${drag ? "" : "hidden"}`}
+              width={240}
+              height={240}
+              className={`pointer-events-none absolute top-2 z-10 ${loupeAt?.left ? "left-2" : "right-2"} h-28 w-28 rounded-full border-2 border-white/70 shadow-lg shadow-black/60 ${loupeAt ? "" : "hidden"}`}
             />
           </div>
-          <div className="px-3 py-2 text-xs sm:text-sm text-gray-200 bg-white/5">{hint}</div>
+          <div className="flex items-center gap-2 px-3 py-1.5 text-xs sm:text-sm text-gray-200 bg-white/5">
+            <span className="min-w-0 flex-1 break-keep">{hint}</span>
+            <button
+              type="button"
+              onClick={() => stepZoom(-1)}
+              disabled={view.z <= 1.01}
+              aria-label="사진 작게"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 disabled:opacity-40"
+            >
+              <ZoomOut size={16} />
+            </button>
+            <span className="w-7 shrink-0 text-center font-mono text-[11px] text-gray-300">{view.z.toFixed(view.z % 1 ? 1 : 0)}×</span>
+            <button
+              type="button"
+              onClick={() => stepZoom(1)}
+              disabled={view.z >= ZOOMS[ZOOMS.length - 1] - 0.01}
+              aria-label="사진 크게"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 disabled:opacity-40"
+            >
+              <ZoomIn size={16} />
+            </button>
+          </div>
           {frames.length > 1 && !moving && (
             <div className="flex gap-2 overflow-x-auto px-3 py-2">
               {frames.map((f) => (
                 <button
                   key={f.imageId}
-                  onClick={() => setFrame(f.imageId)}
+                  onClick={() => pickFrame(f.imageId)}
                   className={`shrink-0 rounded border px-3 py-1.5 text-xs ${f.imageId === frame ? "border-[var(--color-neon-green)] text-[var(--color-neon-green)]" : "border-white/15 text-gray-400"}`}
                 >
                   {f.n < 0 ? "기준 장면" : `${f.n}번 프레임`}
@@ -878,7 +1141,7 @@ function Editor({
               <button
                 key={t}
                 onClick={() => {
-                  setTool(t);
+                  pickTool(t);
                   if (t !== "kicker") setFrame(frames[0]?.imageId ?? "");
                 }}
                 className={`rounded-lg border px-2 py-2.5 text-center ${tool === t ? "border-[var(--color-neon-green)] text-white" : "border-white/15 text-gray-300"}`}
