@@ -49,6 +49,19 @@ export type Features = {
 };
 
 type Rule = (f: Features) => boolean;
+/** 항목별 촬영 그림 값 (components/admin/HandheldDiagram.tsx) */
+export type Diagram = {
+  angle: number; // 0 = 공 바로 뒤, 90 = 옆
+  dist: number; // 폰~공 (m)
+  hold: "tripod" | "two" | "one" | "pan";
+  height?: "low" | "chest" | "high";
+  goal: "full" | "partial" | "none";
+  portrait?: boolean;
+  zoom?: 0.5 | 1 | 2;
+  fps?: string;
+  pair?: boolean;
+  env?: "dusk" | "busy";
+};
 export type Item = {
   id: string;
   group: string;
@@ -57,7 +70,9 @@ export type Item = {
   why: string; // 왜 해 보는지
   target: number;
   rule?: Rule; // 없으면 손으로 체크하는 항목
+  diagram: Diagram;
 };
+const BASE: Diagram = { angle: 38, dist: 6, hold: "two", height: "chest", goal: "full" };
 
 const hand: Rule = (f) => f.handheld === true;
 const between = (x: number | null, lo: number, hi: number) => x !== null && x >= lo && x < hi;
@@ -74,6 +89,7 @@ export const GROUPS = [
 export const ITEMS: Item[] = [
   {
     id: "base-tripod",
+    diagram: { ...BASE, hold: "tripod" },
     group: "base",
     title: "삼각대 기준 영상",
     how: "삼각대(또는 벽·가방 위에 고정)로 공 뒤 대각선 30~45°, 공에서 5~8m, 가슴 높이, 60fps 가로, 골대 전체가 보이게.",
@@ -83,6 +99,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "pair",
+    diagram: { ...BASE, pair: true },
     group: "base",
     title: "삼각대 + 손촬영 동시에",
     how: "폰 두 대로 같은 킥을 동시에: 한 대는 삼각대 기준 자리, 한 대는 손에 들고 바로 옆에서. 두 폰 모두 촬영 시각이 남아 있으면 자동으로 짝을 찾아요.",
@@ -92,6 +109,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "shake-steady",
+    diagram: { ...BASE },
     group: "shake",
     title: "두 손으로 꽉 잡기",
     how: "두 손으로 잡고 팔꿈치를 몸에 붙인 채 숨을 멈추고 찍기. 공을 따라가지 말고 화면을 고정.",
@@ -101,6 +119,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "shake-casual",
+    diagram: { ...BASE, hold: "one" },
     group: "shake",
     title: "한 손으로 편하게",
     how: "한 손으로 평소처럼 들고 찍기 (일반 사용자가 실제로 찍는 방식).",
@@ -110,6 +129,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "shake-pan",
+    diagram: { ...BASE, hold: "pan" },
     group: "shake",
     title: "공을 따라 폰 돌리기",
     how: "킥 뒤에 날아가는 공을 화면으로 따라가며 찍기.",
@@ -119,6 +139,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "pos-diag",
+    diagram: { ...BASE },
     group: "pos",
     title: "기본 구도: 대각선 뒤 5~8m",
     how: "공 뒤 대각선 30~45°, 공에서 5~8m, 가슴 높이. 킥하는 사람 반대쪽에 서기.",
@@ -128,6 +149,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "pos-behind",
+    diagram: { ...BASE, angle: 5, dist: 5 },
     group: "pos",
     title: "공 바로 뒤",
     how: "슛 방향과 거의 일직선(20° 안)으로 공 뒤에 서기.",
@@ -137,6 +159,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "pos-side",
+    diagram: { ...BASE, angle: 90, dist: 6 },
     group: "pos",
     title: "옆에서",
     how: "공 옆 60~110° (슛 방향과 거의 직각) 3~10m에서 찍기.",
@@ -146,6 +169,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "pos-near",
+    diagram: { ...BASE, angle: 25, dist: 2, goal: "partial" },
     group: "pos",
     title: "공 가까이 (1~3m)",
     how: "공 바로 뒤 1~3m에서 찍기 (혼자 연습할 때 폰을 가까이 두는 경우).",
@@ -155,6 +179,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "pos-far",
+    diagram: { ...BASE, dist: 13 },
     group: "pos",
     title: "멀리서 (10m 이상)",
     how: "공에서 10m 넘게 떨어져 찍기 (1배 줌 그대로).",
@@ -164,6 +189,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "pos-low",
+    diagram: { ...BASE, height: "low" },
     group: "pos",
     title: "낮게 (무릎 높이)",
     how: "쪼그려 앉아 폰을 무릎 높이(0.7m 아래)에 두고 찍기.",
@@ -173,6 +199,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "pos-high",
+    diagram: { ...BASE, height: "high" },
     group: "pos",
     title: "높게 (머리 위로 들기)",
     how: "폰을 머리 위(1.7m 이상)로 들어 내려다보며 찍기.",
@@ -182,6 +209,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "goal-full",
+    diagram: { ...BASE },
     group: "goal",
     title: "골대 전체가 보이게",
     how: "골대 두 기둥과 크로스바가 다 화면 안에 들어오게.",
@@ -191,6 +219,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "goal-partial",
+    diagram: { ...BASE, dist: 4, goal: "partial" },
     group: "goal",
     title: "골대 일부만",
     how: "골대 한쪽 기둥과 크로스바 일부만 보이게 (가까이 서면 자연히 잘려요).",
@@ -200,6 +229,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "goal-none",
+    diagram: { ...BASE, goal: "none" },
     group: "goal",
     title: "골대 없이",
     how: "골대가 안 보이게 (벽·빈 운동장으로 차기). 공 크기로만 재요.",
@@ -209,6 +239,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "set-30",
+    diagram: { ...BASE, fps: "30fps" },
     group: "set",
     title: "30fps (기본 카메라 설정)",
     how: "카메라 설정을 30fps로 두고 기본 구도에서 찍기.",
@@ -218,6 +249,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "set-slomo",
+    diagram: { ...BASE, fps: "120·240fps" },
     group: "set",
     title: "슬로모션 (120·240fps)",
     how: "카메라의 슬로모션으로 찍기.",
@@ -227,6 +259,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "set-portrait",
+    diagram: { ...BASE, portrait: true },
     group: "set",
     title: "세로로 들고",
     how: "폰을 세로로 든 채 찍기 (가장 흔한 실수).",
@@ -236,6 +269,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "set-zoom",
+    diagram: { ...BASE, dist: 12, zoom: 2 },
     group: "set",
     title: "2배 줌",
     how: "멀리서 2배 줌으로 당겨 찍기.",
@@ -245,6 +279,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "set-wide",
+    diagram: { ...BASE, dist: 3, zoom: 0.5 },
     group: "set",
     title: "0.5배 광각",
     how: "가까이에서 0.5배 광각으로 찍기.",
@@ -254,6 +289,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "env-dusk",
+    diagram: { ...BASE, env: "dusk" },
     group: "env",
     title: "해 질 녘·조명 아래",
     how: "어두워질 때나 야간 조명 아래에서 기본 구도로 찍기. 찍고 나서 여기 체크.",
@@ -262,6 +298,7 @@ export const ITEMS: Item[] = [
   },
   {
     id: "env-busy",
+    diagram: { ...BASE, env: "busy" },
     group: "env",
     title: "뒤에서 사람·나무가 움직일 때",
     how: "공 뒤 배경에 사람이 지나가거나 나무가 흔들리는 날 찍기. 찍고 나서 여기 체크.",

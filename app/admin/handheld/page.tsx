@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronDown, Image as ImageIcon, Loader2, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Image as ImageIcon, Loader2, Printer, RefreshCw, X } from "lucide-react";
+import HandheldDiagram from "@/components/admin/HandheldDiagram";
 import { GROUPS, ITEMS, OK_ERR, type Features, type ItemResult, type Overrides } from "@/lib/handheld-tests";
 
 /**
@@ -133,6 +134,13 @@ export default function HandheldTestsPage() {
           <Link href="/admin" className="flex items-center gap-2 text-sm text-gray-400 hover:text-white">
             <ArrowLeft size={18} /> 대시보드
           </Link>
+          <div className="flex items-center gap-2">
+          <Link
+            href="/admin/handheld/print"
+            className="flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 text-xs text-gray-300 hover:bg-white/5"
+          >
+            <Printer size={14} /> A4 인쇄
+          </Link>
           <button
             onClick={() => void load()}
             disabled={loading}
@@ -140,6 +148,7 @@ export default function HandheldTestsPage() {
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} 새로고침
           </button>
+          </div>
         </header>
 
         <div>
@@ -228,6 +237,7 @@ export default function HandheldTestsPage() {
                     </div>
                     {isOpen && (
                       <div className="flex flex-col gap-3 px-3.5 pb-4 pl-[3.25rem] text-sm">
+                        <HandheldDiagram d={it.diagram} className="w-full max-w-md rounded-lg" />
                         <p className="text-gray-200">
                           <span className="text-gray-500">찍는 법 </span>
                           {it.how}

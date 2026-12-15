@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-12-16 · Claude — 관리자 손촬영 테스트 체크리스트 (/admin/handheld) + 촬영 그림 + A4 인쇄
+
+- 사용자: 손으로 들고 찍을 때 측정 신뢰도를 높이려고 테스트할 구도·방법을 관리자 페이지 todo 로, 영상을 올리면 자동으로 항목에 분류. 이어서 항목별 촬영 그림과 A4 인쇄.
+- `lib/handheld-tests.ts`: 22개 항목(기준·흔들림·자리·골대·폰 설정·환경), 규칙·찍는 법·이유·그림 값(diagram). 분류는 열 때마다 계산(RefautoKick.data.camera_motion_px, data.view, info.fps/rotate/shot_at). 사람 수정은 RefautoState `handheld_tests`. API `/api/admin/handheld`.
+- Mac(`scripts/refauto/cloud.py`): `view_of` (폰 각도·거리·높이·화각·골대 보임) · `shot_at` (ffprobe 촬영 시각, 삼각대 짝 찾기). PAYLOAD p3 → 전 영상 한 번 다시 올림.
+- `components/admin/HandheldDiagram.tsx`: SVG 3칸(위에서 본 배치 · 자세/높이 · 폰 화면), dark/light. `/admin/handheld/print`: A4 인쇄용(그림 + 회차별 □ · 파일 · 메모 칸).
+- 후속: 맥에 ffprobe 가 없으면 삼각대 짝 자동 연결이 안 됨.
+
 ## 2026-12-15 · Claude — 레퍼런스 수정 요청 진행 상태 보이기
 
 - 사용자: 골대·공을 찍고 저장한 뒤 반영되는지 알 수 없음. 수정 요청 상태에 `working` 추가: Mac(cloud.py)이 다시 계산 요청을 가져가면 working('Mac 다시 계산 중'), 끝나면 요청마다 전후 결과 한 줄(`edit_result`, 예 '확인 필요 → 확정 · 78.4 km/h', '그대로 확인 필요 — 멈춘 공을 찾지 못함')을 result 로 남김. PATCH 는 `{items:[{id,status,result}]}` 도 받음. 워커는 `?status=open`(pending+working)으로 가져가 계산 도중 꺼져도 다시 함.
