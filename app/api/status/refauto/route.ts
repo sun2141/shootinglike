@@ -27,7 +27,7 @@ export async function GET() {
       prisma.refautoVideo.count({ where: { createdAt: { gte: dayAgo } } }),
       prisma.refautoKick.count({ where: { updatedAt: { gte: dayAgo } } }),
       prisma.refautoKick.groupBy({ by: ["status"], _count: { _all: true } }),
-      prisma.refautoEdit.count({ where: { status: "pending" } }),
+      prisma.refautoEdit.count({ where: { status: { in: ["pending", "working"] } } }),
       prisma.refautoEdit.count({ where: { status: "done", doneAt: { gte: dayAgo } } }),
       prisma.refautoState.findMany({ where: { key: { in: ["worker", "heartbeat", "collector"] } } }),
       prisma.refautoVideo.findFirst({ where: { processedAt: { not: null } }, orderBy: { processedAt: "desc" }, select: { processedAt: true } }),

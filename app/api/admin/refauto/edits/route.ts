@@ -12,8 +12,9 @@ export async function GET(req: Request) {
   const authError = verifyAdminReferenceRequest(req);
   if (authError) return authError;
   const status = new URL(req.url).searchParams.get("status") ?? "pending";
+  // open = 대기 + Mac 이 계산 중이던 것 (계산 도중 Mac 이 꺼졌으면 다음 실행에서 다시 한다)
   const edits = await getPrisma().refautoEdit.findMany({
-    where: { status },
+    where: status === "open" ? { status: { in: ["pending", "working"] } } : { status },
     orderBy: { createdAt: "asc" },
     take: 100,
   });
@@ -156,7 +157,7 @@ export async function POST(req: Request) {
     return badRequest("키커 키(cm)를 함께 입력하세요.");
   }
 
-  // 같은 킥의 처리 안 된 이전 요청은 새 요청으로 대체
+  // 같은 킥의 처리 안 된 이전 요청은 새 요청으로 대체 (Mac 이 계산 중인 것은 그대로 끝내게 둔다)
   await prisma.refautoEdit.updateMany({
     where: { videoId, kick, status: "pending", action },
     data: { status: "superseded", doneAt: new Date() },
@@ -185,12 +186,28 @@ export async function PATCH(req: Request) {
   if (authError) return authError;
 
   const body = await req.json().catch(() => null);
+  const prisma = getPrisma();
+  const clean = (s: unknown) => (s === "failed" ? "failed" : s === "working" ? "working" : "done");
+  // 요청마다 결과가 다를 때: {items: [{id, status, result}]} — 화면에 '반영됨: 확인 필요 → 확정 · 78 km/h' 처럼 보인다
+  if (Array.isArray(body?.items)) {
+    let updated = 0;
+    for (const it of body.items.slice(0, 100)) {
+      if (!it || typeof it.id !== "string") continue;
+      const status = clean(it.status);
+      const r = await prisma.refautoEdit.updateMany({
+        where: { id: it.id },
+        data: { status, result: str(it.result, 500), doneAt: status === "working" ? null : new Date() },
+      });
+      updated += r.count;
+    }
+    return NextResponse.json({ updated });
+  }
   const ids = Array.isArray(body?.ids) ? body.ids.filter((x: unknown) => typeof x === "string").slice(0, 100) : [];
-  const status = body?.status === "failed" ? "failed" : "done";
+  const status = clean(body?.status);
   if (!ids.length) return badRequest("ids 가 필요합니다.");
-  const r = await getPrisma().refautoEdit.updateMany({
+  const r = await prisma.refautoEdit.updateMany({
     where: { id: { in: ids } },
-    data: { status, result: str(body?.result, 500), doneAt: new Date() },
+    data: { status, result: str(body?.result, 500), doneAt: status === "working" ? null : new Date() },
   });
   return NextResponse.json({ updated: r.count });
 }

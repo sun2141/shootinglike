@@ -18,7 +18,7 @@ export async function GET(req: Request) {
         include: { kicks: { orderBy: { kick: "asc" } } },
       }),
       prisma.refautoEdit.findMany({
-        where: { OR: [{ status: "pending" }, { doneAt: { gte: new Date(Date.now() - 24 * 3600 * 1000) } }] },
+        where: { OR: [{ status: { in: ["pending", "working"] } }, { doneAt: { gte: new Date(Date.now() - 24 * 3600 * 1000) } }] },
         orderBy: { createdAt: "desc" },
         take: 200,
       }),

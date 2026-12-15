@@ -188,6 +188,43 @@ def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
     }
 
 
+STATUS_KO = {"A": "확정", "B": "추정", "review": "확인 필요", "manual": "수동 확정", "rejected": "제외",
+             "not_measurable": "측정 불가", "auto_excluded": "자동 제외"}
+
+
+def kick_brief(k):
+    """수정 전후 비교용: (판정, 속도, 첫 이유)."""
+    if not k:
+        return None
+    sp = (k.get("fit") or {}).get("speed_kmh")
+    rs = [r for r in (k.get("reasons") or []) if r]
+    return (k.get("status"), None if sp is None else round(float(sp), 1), rs[0] if rs else None)
+
+
+def edit_result(action, b, k):
+    """관리자 화면에 보일 결과 한 줄. 예: '확인 필요 → 확정 · 78.4 km/h', '그대로 확인 필요 — 멈춘 공을 찾지 못함'."""
+    if action == "truth":
+        return "정답 저장"
+    if action == "accept":
+        return "확정 기록"
+    if action == "reject":
+        return "제외 기록"
+    a = kick_brief(k)
+    if a is None:
+        return "다시 계산했지만 이 킥을 다시 찾지 못함 (킥 번호가 바뀌었을 수 있음)"
+    st = STATUS_KO.get(a[0], a[0])
+    sp = f" · {a[1]:.1f} km/h" if a[1] is not None else ""
+    if b is None or b[0] != a[0]:
+        head = f"{STATUS_KO.get(b[0], b[0])} → {st}" if b else st
+    elif b[1] != a[1]:
+        head = f"그대로 {st} (속도 {b[1] if b[1] is not None else '없음'} → {a[1] if a[1] is not None else '없음'})"
+        sp = ""
+    else:
+        head = f"그대로 {st}"
+    why = f" — {a[2]}" if a[0] not in ("A", "manual") and a[2] else ""
+    return (head + sp + why)[:480]
+
+
 def source_of(v):
     """유튜브 수집으로 들어온 영상이면 출처(주소·제목·Jev 판단)."""
     try:
@@ -257,11 +294,24 @@ def cycle(folder, base):
 
         # 1) 수정 요청
         try:
-            edits = api.call("GET", "/api/admin/refauto/edits?status=pending")["edits"]
+            edits = api.call("GET", "/api/admin/refauto/edits?status=open")["edits"]
         except urllib.error.URLError as e:
             print(f"관리자 서버에 닿지 않습니다 ({e}). 로컬 처리만 합니다.")
             edits, api = [], None
         redo, handled, failed = set(), [], []
+        # 다시 계산하는 요청: 화면에 'Mac 계산 중' 으로 보이게 하고, 끝나면 전후를 비교해 결과로 남긴다
+        before = {}
+        for e in edits:
+            v_ = led["videos"].get(e["videoId"])
+            k_ = next((k for k in (v_ or {}).get("kicks", []) if k.get("kick") == e["kick"]), None)
+            before[e["id"]] = kick_brief(k_)
+        work = [{"id": e["id"], "status": "working", "result": "Mac 다시 계산 중"} for e in edits
+                if e["action"] in ("recompute", "keep") and led["videos"].get(e["videoId"])]
+        if work and api is not None:
+            try:
+                api.call("PATCH", "/api/admin/refauto/edits", {"items": work})
+            except urllib.error.URLError:
+                pass
         for e in edits:
             v_ = led["videos"].get(e["videoId"])
             video = lib.path_of(folder, v_) if v_ else None
@@ -336,7 +386,14 @@ def cycle(folder, base):
         save_ledger(out, led)
 
         if handled:
-            api.call("PATCH", "/api/admin/refauto/edits", {"ids": handled, "status": "done"})
+            by_id = {e["id"]: e for e in edits}
+            items = []
+            for i in handled:
+                e = by_id.get(i) or {}
+                v_ = led["videos"].get(e.get("videoId"))
+                k_ = next((k for k in (v_ or {}).get("kicks", []) if k.get("kick") == e.get("kick")), None)
+                items.append({"id": i, "status": "done", "result": edit_result(e.get("action"), before.get(i), k_)})
+            api.call("PATCH", "/api/admin/refauto/edits", {"items": items})
         if failed:
             api.call("PATCH", "/api/admin/refauto/edits",
                      {"ids": failed, "status": "failed", "result": "영상 파일을 찾지 못함"})

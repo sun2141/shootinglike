@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Cpu, ExternalLink, EyeOff, Gauge, Loader2, Pencil, RefreshCw, RotateCcw, Scissors, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Clock, Cpu, ExternalLink, EyeOff, Gauge, Loader2, Pencil, RefreshCw, RotateCcw, Scissors, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useVideoWakeup } from "@/lib/ios-video";
 import { EDGE_STEPS, GOAL_TOO_LITTLE, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
 
@@ -49,7 +49,7 @@ type Truth = { kmh: number; value: number; unit: "kmh" | "mph"; device: string; 
 const DEVICE_KO: Record<string, string> = { radar: "레이더", tracking: "추적 장비", smart_ball: "스마트볼·앱", other: "기타·모름" };
 const JEV_DEVICE_KO: Record<string, string> = { radar: "레이더", smart_ball_or_app: "스마트볼·앱", tracking_system: "추적 장비", none_or_unknown: "측정 없음·모름" };
 const PENALTY_M = 11;
-type Edit = { id: string; videoId: string; kick: number; action: string; status: string; result: string | null; createdAt: string };
+type Edit = { id: string; videoId: string; kick: number; action: string; status: string; result: string | null; createdAt: string; doneAt?: string | null };
 type ManualRef = { file: string; kick: number; status: string; speed_kmh: number; speed_range?: number[]; dist_m?: number; result?: string; method?: string };
 type Payload = {
   videos: Video[];
@@ -79,8 +79,8 @@ const STATUS_COLOR: Record<string, string> = {
   not_freekick: "text-gray-400 border-gray-500/40",
   error: "text-red-300 border-red-300/40",
 };
-const TABS = ["review", "B", "A", "manual", "not_measurable", "auto_excluded", "not_freekick", "rejected", "truth", "youtube", "manual_refs", "all"] as const;
-const TAB_KO: Record<string, string> = { all: "전체", manual_refs: "수동 분석", truth: "정답 있음", youtube: "유튜브 수집" };
+const TABS = ["edited", "review", "B", "A", "manual", "not_measurable", "auto_excluded", "not_freekick", "rejected", "truth", "youtube", "manual_refs", "all"] as const;
+const TAB_KO: Record<string, string> = { all: "전체", manual_refs: "수동 분석", truth: "정답 있음", youtube: "유튜브 수집", edited: "최근 수정" };
 const hasTruth = (k: Kick | null) => !!k && (!!(k.data?.truth as Truth | undefined) || k.data?.penalty === true);
 type Tab = (typeof TABS)[number];
 
@@ -170,9 +170,27 @@ export default function RefautoAdminPage() {
 
   const pending = useMemo(() => {
     const m = new Map<string, Edit>();
-    for (const e of data?.edits ?? []) if (e.status === "pending") m.set(`${e.videoId}#${e.kick}`, e);
+    for (const e of data?.edits ?? []) if (e.status === "pending" || e.status === "working") m.set(`${e.videoId}#${e.kick}`, e);
     return m;
   }, [data]);
+  /** 킥마다 가장 최근 수정 요청 (정답 저장·대체된 요청 제외) — 카드에 '대기 → 계산 중 → 반영됨' 으로 보인다 */
+  const lastEdit = useMemo(() => {
+    const m = new Map<string, Edit>();
+    for (const e of data?.edits ?? []) {
+      if (e.action === "truth" || e.status === "superseded") continue;
+      const key = `${e.videoId}#${e.kick}`;
+      const old = m.get(key);
+      if (!old || old.createdAt < e.createdAt) m.set(key, e);
+    }
+    return m;
+  }, [data]);
+
+  // 대기·계산 중인 요청이 있으면 1분마다 다시 불러와 진행이 보이게
+  useEffect(() => {
+    if (!pending.size) return;
+    const t = window.setInterval(() => void load(), 60_000);
+    return () => window.clearInterval(t);
+  }, [pending.size, load]);
 
   const post = useCallback(
     async (url: string, body: unknown, ok: string) => {
@@ -202,8 +220,10 @@ export default function RefautoAdminPage() {
           ? items.filter((i) => hasTruth(i.kick))
           : tab === "youtube"
             ? items.filter((i) => i.video.info?.source)
+            : tab === "edited"
+              ? items.filter((i) => i.kick && lastEdit.has(`${i.video.id}#${i.kick.kick}`))
             : items.filter((i) => i.status === tab),
-    [items, tab]
+    [items, tab, lastEdit]
   );
   // 휴대폰 데이터·DB 읽기를 아끼려고 카드(이미지)는 12개씩만 띄운다
   const [limit, setLimit] = useState(PAGE);
@@ -283,7 +303,7 @@ export default function RefautoAdminPage() {
         {message && <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm">{message}</div>}
 
         <div className="-mx-4 px-4 flex gap-2 overflow-x-auto whitespace-nowrap pb-1 sm:mx-0 sm:px-0 sm:flex-wrap sm:overflow-visible">
-          {TABS.filter((t) => counts[t] || t === "review" || t === "all").map((t) => (
+          {TABS.filter((t) => (t === "edited" ? lastEdit.size : counts[t]) || t === "review" || t === "all").map((t) => (
             <button
               key={t}
               onClick={() => {
@@ -294,7 +314,7 @@ export default function RefautoAdminPage() {
                 tab === t ? "bg-[var(--color-neon-green)] text-black border-transparent" : "border-white/15 text-gray-300 hover:bg-white/5"
               }`}
             >
-              {TAB_KO[t] ?? STATUS_KO[t]} {counts[t] ?? 0}
+              {TAB_KO[t] ?? STATUS_KO[t]} {t === "edited" ? lastEdit.size : (counts[t] ?? 0)}
             </button>
           ))}
         </div>
@@ -334,7 +354,6 @@ export default function RefautoAdminPage() {
             {shown.map((it) => {
               const k = it.kick;
               const img = imageUrl(k?.overlayImageId ?? k?.frameImageId);
-              const wait = k ? pending.get(`${it.video.id}#${k.kick}`) : undefined;
               const reasons = k ? (k.reasons ?? []) : [it.video.reason ?? ""];
               return (
                 <div key={`${it.video.id}#${k?.kick ?? 0}`} className="glass-card overflow-hidden flex flex-col">
@@ -384,12 +403,7 @@ export default function RefautoAdminPage() {
                         }
                       />
                     )}
-                    {wait && wait.action !== "truth" && (
-                      <div className="text-xs text-yellow-200">
-                        Mac 반영 대기 (
-                        {wait.action === "recompute" ? "다시 계산" : wait.action === "accept" ? "확정 기록" : wait.action === "keep" ? "자동 제외 되돌리기" : "제외 기록"})
-                      </div>
-                    )}
+                    {k && <EditStatus edit={lastEdit.get(`${it.video.id}#${k.kick}`)} macAt={worker?.at} />}
                     {k?.referenceId && <div className="text-xs text-[var(--color-neon-green)]">레퍼런스 정답표에 등록됨</div>}
                     {k && (
                       <div className="flex flex-wrap gap-2 pt-1">
@@ -462,12 +476,55 @@ export default function RefautoAdminPage() {
             const ok = await post(
               "/api/admin/refauto/edits",
               { videoId: editing.video.id, kick: editing.kick!.kick, action: "recompute", meta, clicks },
-              "수정 요청을 남겼습니다. Mac 이 켜지면 다시 계산합니다."
+              "수정 요청을 남겼습니다. 카드에 '대기 중 → Mac 계산 중 → 반영됨' 으로 진행이 보이고, '최근 수정' 탭에서 모아 볼 수 있어요."
             );
             if (ok) setEditing(null);
           }}
         />
       )}
+    </div>
+  );
+}
+
+const ACTION_KO: Record<string, string> = { recompute: "다시 계산", accept: "확정 기록", reject: "제외 기록", keep: "자동 제외 되돌리기" };
+
+/** 수정 요청 진행: 대기 중 → Mac 계산 중 → 반영됨(전후 결과) / 실패. 최근 24시간 것만 */
+function EditStatus({ edit, macAt }: { edit?: Edit; macAt?: string }) {
+  if (!edit) return null;
+  const what = ACTION_KO[edit.action] ?? edit.action;
+  if (edit.status === "pending") {
+    return (
+      <div className="flex items-start gap-1.5 rounded-lg border border-yellow-200/30 bg-yellow-200/10 px-2.5 py-1.5 text-xs text-yellow-100">
+        <Clock size={13} className="mt-0.5 shrink-0" />
+        <span>
+          {what} 대기 중 · 요청 {ago(edit.createdAt)} — Mac 다음 실행 때 계산 (보통 5~10분, Mac 마지막 동기화 {ago(macAt)})
+        </span>
+      </div>
+    );
+  }
+  if (edit.status === "working") {
+    return (
+      <div className="flex items-start gap-1.5 rounded-lg border border-sky-300/30 bg-sky-300/10 px-2.5 py-1.5 text-xs text-sky-100">
+        <Loader2 size={13} className="mt-0.5 shrink-0 animate-spin" />
+        <span>Mac 이 {what} 중… 끝나면 여기에 결과가 나옵니다.</span>
+      </div>
+    );
+  }
+  if (edit.status === "failed") {
+    return (
+      <div className="flex items-start gap-1.5 rounded-lg border border-red-300/30 bg-red-300/10 px-2.5 py-1.5 text-xs text-red-200">
+        <X size={13} className="mt-0.5 shrink-0" />
+        <span>{what} 실패{edit.result ? `: ${edit.result}` : ""}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-start gap-1.5 rounded-lg border border-[var(--color-neon-green)]/30 bg-[var(--color-neon-green)]/10 px-2.5 py-1.5 text-xs text-gray-100">
+      <Check size={13} className="mt-0.5 shrink-0 text-[var(--color-neon-green)]" />
+      <span>
+        {what} 반영됨 · {ago(edit.doneAt ?? edit.createdAt)}
+        {edit.result ? ` — ${edit.result}` : " (위 판정·숫자가 다시 계산한 결과)"}
+      </span>
     </div>
   );
 }

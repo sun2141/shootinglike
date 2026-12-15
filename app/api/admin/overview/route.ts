@@ -40,7 +40,7 @@ export async function GET(req: Request) {
       prisma.referenceVideo.count({ where: { isActive: true } }),
       prisma.refautoVideo.count(),
       prisma.refautoKick.groupBy({ by: ["status"], _count: { _all: true } }),
-      prisma.refautoEdit.count({ where: { status: "pending" } }),
+      prisma.refautoEdit.count({ where: { status: { in: ["pending", "working"] } } }),
       prisma.refautoState.findMany(),
       prisma.analysis.findFirst({ orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
       prisma.referenceVideo.findFirst({ orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
