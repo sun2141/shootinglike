@@ -177,12 +177,49 @@ def run(folder, redo=False, only=None):
     except Exception:
         traceback.print_exc()
     try:
+        backfill_clips(folder, led, out)
+    except Exception:
+        traceback.print_exc()
+    try:
+        import exclude
+        n_ex = exclude.apply(led, folder, lib.path_of, pipeline.load_meta, out)
+        if n_ex:
+            print(f"자동 제외: {n_ex}개 킥 (측정이 안 될 것 같은 킥 — 관리자 화면에서 되돌릴 수 있음)")
+    except Exception:
+        traceback.print_exc()
+    try:
         lib.organize(folder, led, dups, should_stop=lib.paused)
     except Exception:
         traceback.print_exc()                      # 정리가 실패해도 분석 결과 저장·업로드는 계속한다
     save_ledger(out, led)
     summary(led)
     return done
+
+
+def backfill_clips(folder, led, out, max_videos=12):
+    """예전에 처리해 확인용 짧은 영상이 없는 킥에 만들어 준다 (한 번에 몇 개씩 — 실행이 길어지지 않게)."""
+    import clip
+    import library as lib
+    done = 0
+    for v in led["videos"].values():
+        if done >= max_videos or lib.paused():
+            break
+        need = [k for k in v.get("kicks", []) if k.get("kick") and k.get("frame") is not None and "clip" not in k]
+        if not need:
+            continue
+        p = lib.path_of(folder, v)
+        if p is None or not p.exists():
+            continue
+        for k in need:
+            try:
+                k["clip"] = clip.write_clip(p, k["kick"], int(k["frame"]), out / "clips")
+            except Exception as e:
+                print(f"- {v.get('file')} 킥{k['kick']}: 확인용 짧은 영상 실패 ({e})")
+                k["clip"] = None
+        done += 1
+    if done:
+        print(f"확인용 짧은 영상: 영상 {done}개 만듦")
+        save_ledger(out, led)
 
 
 def status_ko(r):
@@ -200,7 +237,7 @@ def status_ko(r):
     return ", ".join(parts) or s
 
 
-GRADE_KO = {"A": "확정", "B": "추정", "review": "확인 필요", "not_measurable": "측정 불가", "manual": "수동 확정"}
+GRADE_KO = {"A": "확정", "B": "추정", "review": "확인 필요", "not_measurable": "측정 불가", "manual": "수동 확정", "auto_excluded": "자동 제외"}
 
 
 def summary(led):

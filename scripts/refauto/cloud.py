@@ -150,6 +150,15 @@ def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
     for i in (ov_i, fr_i):
         if i:
             imgs.append(i)
+    # 확인용 짧은 영상 (수정 화면에서 넘겨 보며 공·골대를 찍는다). 이미지와 같은 표에 mime 만 다르게
+    clip_i = None
+    cl = k.get("clip") or None
+    if cl:
+        cp = out / "clips" / cl["file"]
+        if cp.exists() and 0 < cp.stat().st_size <= 1_400_000:
+            b = cp.read_bytes()
+            clip_i = {"id": hashlib.sha1(b).hexdigest(), "mime": "video/mp4", "bytes": b, "width": None, "height": None}
+            imgs.append(clip_i)
     track = k.get("track") or []
     t_end = (f.get("goal_cross") or {}).get("t") or (track[-1][1] if track else None)
     calib = k.get("calib") or {}
@@ -167,6 +176,10 @@ def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
             # 킥 지점(골대 좌표, m): x 가로(골대 가운데 0) · y 골라인까지(음수) · z 높이 — 페널티 지점(0, -11) 확인에 쓴다
             "p0": [round(float(x), 3) for x in f["P0"]] if f.get("P0") and not f.get("no_goal") else None,
             "no_goal": bool(f.get("no_goal")),      # 골대 없이 잰 킥 (골라인 거리 없음)
+            "clip": ({"imageId": clip_i["id"], "start": cl["start"], "step": cl["step"], "count": cl["count"],
+                      "fps": cl["fps"]} if clip_i else None),
+            "ref_frame": k.get("ref_frame"),
+            "excluded_from": k.get("excluded_from") if k.get("status") == "auto_excluded" else None,
             **({"truth": truth.get("truth"), "penalty": truth.get("penalty")} if truth else {}),
         },
         "overlayImageId": ov_i["id"] if ov_i else None,
@@ -201,7 +214,7 @@ def video_payload(out, fp, v, imgs, truth=None):
 
 def digest(v, truth=None):
     keep = {k: v.get(k) for k in ("file", "status", "reason", "meta", "processed_at")}
-    keep["kicks"] = [{x: k.get(x) for x in ("kick", "status", "reasons", "fit", "notes")} for k in v.get("kicks", [])]
+    keep["kicks"] = [{x: k.get(x) for x in ("kick", "status", "reasons", "fit", "notes", "clip")} for k in v.get("kicks", [])]
     keep["payload"] = PAYLOAD
     keep["truth"] = truth
     keep["source"] = bool(source_of(v))
@@ -269,7 +282,11 @@ def cycle(folder, base):
                 handled.append(e["id"])
                 continue
             if e["action"] == "recompute":
-                sidecar_update(video, e["kick"], e.get("meta") or {}, e.get("clicks"))
+                sidecar_update(video, e["kick"], e.get("meta") or {}, e.get("clicks"), recompute=True)
+                redo.add(name)
+            elif e["action"] == "keep":
+                # 자동 제외 되돌리기 → 다시 계산 (keep 표시가 있으면 다시는 자동 제외하지 않는다)
+                sidecar_update(video, e["kick"], None, None, "keep")
                 redo.add(name)
             else:
                 flag = "accepted" if e["action"] == "accept" else "rejected"

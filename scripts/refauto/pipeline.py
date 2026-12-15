@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 import calib
+import clip
 import detect
 import goalless
 import physics
@@ -169,8 +170,16 @@ def process(video, out_dir, log=print):
         fr_dir = out_dir.parent / "frames"
         fr_dir.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(fr_dir / f"{video.stem}_k{kn + 1}.jpg"), ref, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        # 관리자 화면에서 넘겨 보며 공·골대를 찍을 짧은 영상 (못 만들어도 계산은 그대로)
+        try:
+            rec["clip"] = clip.write_clip(video, kn + 1, i0, out_dir.parent / "clips")
+        except Exception as e:
+            log(f"  킥{kn + 1}: 확인용 짧은 영상을 만들지 못함 ({e})")
+            rec["clip"] = None
         s = rd.scale
         mk = manual.get(str(kn + 1), {})
+        # 기준 장면이 아닌 장면에 찍은 점 → 기준 장면 좌표 (손으로 든 영상만 필요)
+        mk = clip.clicks_to_ref(mk, rd, stab, max(0, i0 - 4))
         # 2) 골대
         # 사람이 찍은 골대가 이긴다: 네 모서리(goal) → 그대로, 일부(goal_partial) → 자동 검출을 건너뛴다
         if "goal" in mk:

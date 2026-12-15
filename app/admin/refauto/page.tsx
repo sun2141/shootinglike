@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Cpu, ExternalLink, EyeOff, Gauge, Loader2, Pencil, RefreshCw, Scissors, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Cpu, ExternalLink, EyeOff, Gauge, Loader2, Pencil, RefreshCw, RotateCcw, Scissors, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useVideoWakeup } from "@/lib/ios-video";
 import { EDGE_STEPS, GOAL_TOO_LITTLE, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
 
 /**
@@ -63,6 +64,7 @@ const STATUS_KO: Record<string, string> = {
   manual: "수동 확정",
   rejected: "제외",
   not_measurable: "측정 불가",
+  auto_excluded: "자동 제외",
   not_freekick: "프리킥 아님",
   error: "오류",
 };
@@ -73,10 +75,11 @@ const STATUS_COLOR: Record<string, string> = {
   review: "text-orange-300 border-orange-300/40",
   rejected: "text-gray-400 border-gray-500/40",
   not_measurable: "text-red-300 border-red-300/40",
+  auto_excluded: "text-gray-400 border-gray-500/40",
   not_freekick: "text-gray-400 border-gray-500/40",
   error: "text-red-300 border-red-300/40",
 };
-const TABS = ["review", "B", "A", "manual", "not_measurable", "not_freekick", "rejected", "truth", "youtube", "manual_refs", "all"] as const;
+const TABS = ["review", "B", "A", "manual", "not_measurable", "auto_excluded", "not_freekick", "rejected", "truth", "youtube", "manual_refs", "all"] as const;
 const TAB_KO: Record<string, string> = { all: "전체", manual_refs: "수동 분석", truth: "정답 있음", youtube: "유튜브 수집" };
 const hasTruth = (k: Kick | null) => !!k && (!!(k.data?.truth as Truth | undefined) || k.data?.penalty === true);
 type Tab = (typeof TABS)[number];
@@ -211,7 +214,10 @@ export default function RefautoAdminPage() {
   const neededImages = useMemo(() => {
     const ids = shown.map((i) => i.kick?.overlayImageId ?? i.kick?.frameImageId).filter(Boolean) as string[];
     const k = editing?.kick;
-    if (k) ids.push(...[k.frameImageId, ...(k.candidateFrames ?? []).map((c) => c.imageId)].filter(Boolean) as string[]);
+    if (k) {
+      const clipId = (k.data?.clip as { imageId?: string } | null | undefined)?.imageId;
+      ids.push(...([k.frameImageId, ...(k.candidateFrames ?? []).map((c) => c.imageId), clipId].filter(Boolean) as string[]));
+    }
     return ids;
   }, [shown, editing]);
 
@@ -380,7 +386,8 @@ export default function RefautoAdminPage() {
                     )}
                     {wait && wait.action !== "truth" && (
                       <div className="text-xs text-yellow-200">
-                        Mac 반영 대기 ({wait.action === "recompute" ? "다시 계산" : wait.action === "accept" ? "확정 기록" : "제외 기록"})
+                        Mac 반영 대기 (
+                        {wait.action === "recompute" ? "다시 계산" : wait.action === "accept" ? "확정 기록" : wait.action === "keep" ? "자동 제외 되돌리기" : "제외 기록"})
                       </div>
                     )}
                     {k?.referenceId && <div className="text-xs text-[var(--color-neon-green)]">레퍼런스 정답표에 등록됨</div>}
@@ -397,6 +404,20 @@ export default function RefautoAdminPage() {
                         <button onClick={() => setEditing(it)} className="flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-sm">
                           <Pencil size={14} /> 수정
                         </button>
+                        {k.status === "auto_excluded" && (
+                          <button
+                            onClick={() =>
+                              void post(
+                                "/api/admin/refauto/edits",
+                                { videoId: it.video.id, kick: k.kick, action: "keep" },
+                                "되돌리기를 요청했습니다. Mac 이 다시 계산하고 다시는 자동 제외하지 않습니다."
+                              )
+                            }
+                            className="flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-sm"
+                          >
+                            <RotateCcw size={14} /> 되돌리기
+                          </button>
+                        )}
                         {k.status !== "rejected" && (
                           <button
                             onClick={() => void post("/api/admin/refauto/edits", { videoId: it.video.id, kick: k.kick, action: "reject" }, "제외했습니다.")}
@@ -565,6 +586,8 @@ function TruthBox({ kick, busy, onSave }: { kick: Kick; busy: boolean; onSave: (
 }
 
 type Tool = "kicker" | "goal" | "ball";
+/** 킥 앞뒤 짧은 영상: start + i*step = i 번째 장면의 원본 프레임 번호 */
+type Clip = { imageId: string; start: number; step: number; count: number; fps: number };
 const NEED: Record<Tool, number> = { kicker: 2, goal: 4, ball: 2 };
 const HINT: Record<Tool, string[]> = {
   kicker: ["키커 발바닥(땅)", "키커 머리 꼭대기"],
@@ -646,6 +669,50 @@ function Editor({
   const [aspect, setAspect] = useState(16 / 9);
   const url = imageUrl(frame);
   const moving = Number((k.data ?? {}).camera_motion_px) > 4;
+  /** 킥 앞뒤 짧은 영상 (Mac 이 올린 것). 공이 발에 가린 기준 장면 대신 공이 잘 보이는 장면에서 찍게 한다 */
+  const clip = ((k.data ?? {}).clip as Clip | null | undefined) ?? null;
+  const clipUrl = clip ? imageUrl(clip.imageId) : null;
+  const vidRef = useRef<HTMLVideoElement>(null);
+  useVideoWakeup(vidRef, clipUrl);
+  /** 짧은 영상의 몇 번째 장면을 보는 중인지 (null = 사진: 기준 장면이나 고른 장면) */
+  const [clipI, setClipI] = useState<number | null>(null);
+  const [clipReady, setClipReady] = useState(false);
+  /** 도구별로 점을 찍은 장면의 원본 프레임 번호 (기준 장면이면 없음) → Mac 이 기준 장면 좌표로 옮긴다 */
+  const [toolFrames, setToolFrames] = useState<Partial<Record<Tool, number>>>({});
+  const refFrame = Number((k.data ?? {}).ref_frame);
+  /** 영상 장면을 처음 열 때: 기준 장면과 같은 때 (모르면 킥 조금 전) */
+  const clipStartI = clip
+    ? Math.max(0, Math.min(clip.count - 1, Number.isFinite(refFrame) ? Math.round((refFrame - clip.start) / clip.step) : Math.round(clip.count * 0.75)))
+    : 0;
+  /** 지금 보이는 장면의 원본 프레임 번호. 기준 장면이면 null */
+  const curFrameNo = (): number | null => {
+    if (clipI !== null && clip) return clip.start + clipI * clip.step;
+    const n = frames.find((f) => f.imageId === frame)?.n ?? -1;
+    return n >= 0 ? n : null;
+  };
+  const markFrame = (t: Tool) => {
+    const n = curFrameNo();
+    setToolFrames((o) => {
+      const next = { ...o };
+      if (n === null) delete next[t];
+      else next[t] = n;
+      return next;
+    });
+  };
+  /** 짧은 영상의 i 번째 장면으로 (null 이면 사진으로 돌아간다) */
+  const showClip = (i: number | null) => {
+    if (i === null || !clip) {
+      setClipI(null);
+      return;
+    }
+    const j = Math.max(0, Math.min(clip.count - 1, Math.round(i)));
+    setClipI(j);
+    const v = vidRef.current;
+    if (v) {
+      v.pause();
+      v.currentTime = (j + 0.5) / clip.fps;
+    }
+  };
 
   // 모달이 열려 있는 동안 뒤 화면이 같이 스크롤되지 않게
   useEffect(() => {
@@ -686,6 +753,7 @@ function Editor({
   };
   const pickFrame = (id: string) => {
     setFrame(id);
+    setClipI(null);
     setView({ z: 1, tx: 0, ty: 0 });
   };
 
@@ -704,13 +772,19 @@ function Editor({
   useEffect(() => {
     const img = imgRef.current;
     const c = canvas.current;
-    if (!img || !c) return;
-    c.width = img.width;
-    c.height = img.height;
+    const v = vidRef.current;
+    // 짧은 영상의 장면을 보는 중이면 영상에서, 아니면 사진에서 그린다 (좌표는 둘 다 기준 장면 폭 coordW 기준)
+    const fromClip = clipI !== null && !!v && v.readyState >= 2 && v.videoWidth > 0;
+    const src: HTMLImageElement | HTMLVideoElement | null = fromClip ? v : img;
+    if (!src || !c) return;
+    const W = fromClip ? v!.videoWidth : img!.width;
+    const Hh = fromClip ? v!.videoHeight : img!.height;
+    c.width = W;
+    c.height = Hh;
     const x = c.getContext("2d")!;
-    x.drawImage(img, 0, 0);
-    const s = img.width / coordW;
-    const u = img.width / 640;
+    x.drawImage(src, 0, 0, W, Hh);
+    const s = W / coordW;
+    const u = W / 640;
     x.lineWidth = 2 * u;
     for (const t of ["goal", "ball", "kicker"] as Tool[]) {
       const list = ptsOf(t);
@@ -748,10 +822,10 @@ function Editor({
       lc.fillStyle = "#000";
       lc.fillRect(0, 0, L.width, L.height);
       const cw = c.getBoundingClientRect().width || 1;
-      const half = Math.max(6, 15 * (img.width / cw));
+      const half = Math.max(6, 15 * (W / cw));
       const sc = L.width / (half * 2);
       lc.imageSmoothingEnabled = false;
-      lc.drawImage(img, p[0] * s - half, p[1] * s - half, half * 2, half * 2, 0, 0, L.width, L.height);
+      lc.drawImage(src, p[0] * s - half, p[1] * s - half, half * 2, half * 2, 0, 0, L.width, L.height);
       lc.save();
       lc.translate(L.width / 2, L.height / 2);
       lc.scale(sc, sc);
@@ -782,7 +856,7 @@ function Editor({
       lc.fillRect(m - 1.5, m - 1.5, 3, 3);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ptsOf 는 아래 상태들로만 정해진다
-  }, [imgReady, pts, goalPts, goalModes, coordW, loupeAt, view]);
+  }, [imgReady, pts, goalPts, goalModes, coordW, loupeAt, view, clipI, clipReady]);
 
   /** 기준 장면의 세로 크기 (좌표 단위) */
   const coordH = coordW / aspect;
@@ -859,10 +933,12 @@ function Editor({
       }
     }
     setPtsOf(tool, (old) => [...old, p]);
+    markFrame(tool);
     return idx;
   };
   const startDrag = (t: Tool, idx: number, p: [number, number], e: { clientX: number; clientY: number }) => {
     setDrag({ tool: t, idx, sx: e.clientX, sy: e.clientY, px: p[0], py: p[1] });
+    markFrame(t);
     showLoupe(p);
   };
 
@@ -995,6 +1071,11 @@ function Editor({
   };
   const clearTool = () => {
     if (tool === "goal") setGoalModes([]);
+    setToolFrames((o) => {
+      const next = { ...o };
+      delete next[tool];
+      return next;
+    });
     setPtsOf(tool, () => []);
     setGoalStep("corner");
   };
@@ -1025,6 +1106,13 @@ function Editor({
       const [a, b] = pts.ball;
       clicks.ball = [a[0], a[1], 2 * Math.hypot(b[0] - a[0], b[1] - a[1])];
     }
+    // 기준 장면이 아닌 장면에 찍은 도구는 그 장면 번호를 함께 (손으로 든 영상은 Mac 이 기준 장면 좌표로 옮긴다)
+    const fr: Record<string, number> = {};
+    for (const t of ["goal", "ball", "kicker"] as Tool[]) {
+      const has = t === "goal" ? !!(clicks.goal || clicks.goal_partial) : !!clicks[t];
+      if (has && toolFrames[t] !== undefined) fr[t] = toolFrames[t]!;
+    }
+    if (Object.keys(fr).length) clicks.frames = fr;
     for (const t of ["kicker", "goal", "ball"] as Tool[]) {
       const m = ptsOf(t).length;
       if (m > 0 && m < NEED[t]) {
@@ -1095,6 +1183,60 @@ function Editor({
               className={`pointer-events-none absolute top-2 z-10 ${loupeAt?.left ? "left-2" : "right-2"} h-28 w-28 rounded-full border-2 border-white/70 shadow-lg shadow-black/60 ${loupeAt ? "" : "hidden"}`}
             />
           </div>
+          {clip && (
+            <>
+              {/* 화면에는 캔버스로 그린다. 아이폰은 display:none 영상의 장면을 안 올리므로 1px 로 숨겨 둔다 */}
+              <video
+                ref={vidRef}
+                src={clipUrl ?? undefined}
+                muted
+                playsInline
+                preload="auto"
+                disablePictureInPicture
+                onLoadedData={() => setClipReady(true)}
+                onSeeked={() => setImgReady((n) => n + 1)}
+                className="pointer-events-none absolute h-px w-px opacity-0"
+              />
+              <div className="flex items-center gap-2 px-3 py-1.5 text-xs text-gray-300">
+                <button
+                  type="button"
+                  onClick={() => showClip(clipI === null ? clipStartI : null)}
+                  disabled={!clipReady}
+                  className={`shrink-0 rounded-lg border px-2.5 h-10 ${clipI !== null ? "border-[var(--color-neon-green)] text-[var(--color-neon-green)]" : "border-white/15"} disabled:opacity-40`}
+                >
+                  {clipI === null ? (clipReady ? "영상 장면" : "영상 받는 중…") : "기준 장면"}
+                </button>
+                <button
+                  type="button"
+                  aria-label="한 장면 앞"
+                  onClick={() => showClip((clipI ?? clipStartI) - 1)}
+                  disabled={!clipReady}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 disabled:opacity-40"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={clip.count - 1}
+                  value={clipI ?? clipStartI}
+                  disabled={!clipReady}
+                  onChange={(e) => showClip(Number(e.target.value))}
+                  className="min-w-0 flex-1 accent-[var(--color-neon-green)]"
+                  aria-label="영상 장면 고르기"
+                />
+                <button
+                  type="button"
+                  aria-label="한 장면 뒤"
+                  onClick={() => showClip((clipI ?? clipStartI) + 1)}
+                  disabled={!clipReady}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 disabled:opacity-40"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </>
+          )}
           <div className="flex items-center gap-2 px-3 py-1.5 text-xs sm:text-sm text-gray-200 bg-white/5">
             <span className="min-w-0 flex-1 break-keep">{hint}</span>
             <button
@@ -1140,10 +1282,7 @@ function Editor({
             {(["goal", "ball", "kicker"] as Tool[]).map((t) => (
               <button
                 key={t}
-                onClick={() => {
-                  pickTool(t);
-                  if (t !== "kicker") setFrame(frames[0]?.imageId ?? "");
-                }}
+                onClick={() => pickTool(t)}
                 className={`rounded-lg border px-2 py-2.5 text-center ${tool === t ? "border-[var(--color-neon-green)] text-white" : "border-white/15 text-gray-300"}`}
               >
                 <span className="block font-semibold" style={{ color: COLOR[t] }}>
@@ -1181,9 +1320,10 @@ function Editor({
             {tool === "goal"
               ? "골대: 왼아래 → 오른아래 → 오른위 → 왼위 (파이프 중심). 모서리가 가려지거나 화면 밖이면 '보이는 끝 찍기'(주황 점) 또는 '아예 안 보임'. 기둥 하나는 땅~꼭대기가 있어야 합니다."
               : tool === "ball"
-                ? "멈춘 공: 중심 → 가장자리. 대충 누른 뒤 끌면 돋보기로 맞출 수 있습니다."
+                ? `멈춘 공: 중심 → 가장자리. 대충 누른 뒤 끌면 돋보기로 맞출 수 있습니다.${clip ? " 공이 가려 있으면 '영상 장면'에서 공이 잘 보이는 장면을 골라 찍으세요." : ""}`
                 : "키커: 곧게 선 장면에서 발바닥 → 머리 꼭대기. 아래에 키를 입력하세요."}
             {!moving && frames.length > 1 && tool === "kicker" ? " 사진 아래에서 장면을 고를 수 있습니다." : ""}
+            {moving && clip ? " 손으로 든 영상은 한 도구의 점을 모두 같은 장면에서 찍어 주세요 (Mac 이 기준 장면에 맞춰 옮깁니다)." : ""}
           </p>
           <div className="grid grid-cols-2 gap-3">
             {(

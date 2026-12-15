@@ -68,7 +68,18 @@ function cleanClicks(c: unknown) {
     const b = src.ball.map(num);
     if (b.every((x) => x !== null)) out.ball = b;
   }
-  return Object.keys(out).length ? out : null;
+  if (!Object.keys(out).length) return null;
+  // 기준 장면이 아닌 장면(짧은 영상의 한 장면)에 찍은 도구: {도구: 원본 프레임 번호}. Mac 이 기준 장면 좌표로 옮긴다
+  if (src.frames && typeof src.frames === "object") {
+    const fr: Record<string, number> = {};
+    for (const [tool, v] of Object.entries(src.frames as Record<string, unknown>)) {
+      const n = num(v);
+      const has = tool === "goal" ? !!(out.goal || out.goal_partial) : !!out[tool];
+      if ((tool === "goal" || tool === "ball" || tool === "kicker") && has && n !== null && n >= 0 && n < 1e6) fr[tool] = Math.round(n);
+    }
+    if (Object.keys(fr).length) out.frames = fr;
+  }
+  return out;
 }
 
 function cleanMeta(m: unknown) {
@@ -90,7 +101,7 @@ function cleanMeta(m: unknown) {
 
 /**
  * 관리자 화면 → 수정 요청.
- *   {videoId, kick, action: accept|reject|recompute, meta?, clicks?}
+ *   {videoId, kick, action: accept|reject|recompute|keep, meta?, clicks?}   (keep: 자동 제외 되돌리기)
  *   {videoId, kick, action: truth, truth?: {value, unit, device, note} | null, penalty?: boolean | null}
  * 확정·제외는 화면에 바로 반영하고, Mac 이 켜지면 영상 옆 메모(.json)에도 남긴다.
  */

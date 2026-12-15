@@ -16,7 +16,7 @@ JOBS = {}
 LOCK = threading.Lock()
 
 
-def sidecar_update(video, kick, meta, clicks, flag=None):
+def sidecar_update(video, kick, meta, clicks, flag=None, recompute=False):
     p = video.with_suffix(".json")
     d = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     for k, v in (meta or {}).items():
@@ -24,15 +24,34 @@ def sidecar_update(video, kick, meta, clicks, flag=None):
             d.pop(k, None)
         else:
             d[k] = v
-    if clicks is not None or flag:
+    if clicks is not None or flag or recompute:
         c = d.setdefault("clicks", {}).setdefault(str(kick), {})
         if clicks:
+            clicks = dict(clicks)
+            # 기준 장면이 아닌 장면에 찍은 도구: {도구: 원본 프레임 번호}. 새로 찍은 도구는 이번 값으로 (없으면 기준 장면)
+            new_frames = clicks.pop("frames", None) or {}
+            frames = dict(c.get("frames") or {})
+            for tool in ("goal", "ball", "kicker"):
+                if tool in clicks or (tool == "goal" and "goal_partial" in clicks):
+                    frames.pop(tool, None)
+                    if new_frames.get(tool) is not None:
+                        frames[tool] = int(new_frames[tool])
             # 골대는 네 모서리(goal) 아니면 일부(goal_partial) 하나만 — 새로 찍은 쪽이 이긴다
             if "goal" in clicks:
                 c.pop("goal_partial", None)
             if "goal_partial" in clicks:
                 c.pop("goal", None)
             c.update(clicks)
+            if frames:
+                c["frames"] = frames
+            else:
+                c.pop("frames", None)
+        if recompute:
+            # 몇 번째 다시 계산인지 (두 번 넘게 실패하면 자동 제외 — exclude.py)
+            c["recomputes"] = int(c.get("recomputes") or 0) + 1
+        if flag == "keep":
+            # 자동 제외 되돌리기: 다시는 자동 제외하지 않는다
+            c["recomputes"] = 0
         if flag:
             c[flag] = True
     p.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")

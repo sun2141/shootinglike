@@ -4,8 +4,9 @@
  */
 import { NextResponse } from "next/server";
 
-export const KICK_STATUSES = ["A", "B", "review", "manual", "rejected", "not_measurable"] as const;
-export const EDIT_ACTIONS = ["accept", "reject", "recompute", "truth"] as const;
+export const KICK_STATUSES = ["A", "B", "review", "manual", "rejected", "not_measurable", "auto_excluded"] as const;
+/** keep: 자동 제외 되돌리기 (Mac 이 다시 계산하고 다시는 자동 제외하지 않는다) */
+export const EDIT_ACTIONS = ["accept", "reject", "recompute", "truth", "keep"] as const;
 export type EditAction = (typeof EDIT_ACTIONS)[number];
 
 export type SyncKick = {

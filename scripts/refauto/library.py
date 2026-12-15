@@ -24,12 +24,13 @@ FOLDERS = {
     "B": "2_추정",
     "review": "3_확인필요",
     "not_measurable": "4_측정불가",
+    "auto_excluded": "4_측정불가",      # 자동 제외(측정이 안 될 것 같은 킥)도 같은 폴더 — 되돌리면 다시 옮겨진다
     "not_freekick": "5_프리킥아님",
     "rejected": "6_제외",
     "error": "7_오류",
     "duplicate": "8_중복",
 }
-RANK = ["A", "manual", "B", "review", "not_measurable", "rejected"]   # 킥이 여럿이면 가장 좋은 판정으로 분류
+RANK = ["A", "manual", "B", "review", "not_measurable", "auto_excluded", "rejected"]   # 킥이 여럿이면 가장 좋은 판정으로 분류
 
 GUIDE = """프리킥 레퍼런스 영상 폴더 (자동 정리됨)
 

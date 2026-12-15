@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-12-15 · Claude — 레퍼런스 수정 화면: 영상 장면에서 공 찍기 + 자동 제외
+
+- 앞서(d0dfc34) 수정 화면 점 찍기를 앱(프리킥 측정)과 같게: 길게 눌러도 선택 메뉴 안 뜸, 느린 끌기·둥근 확대경, 두 손가락·버튼 확대/이동, 골대 4점 → 공 차례.
+- Mac(`scripts/refauto/clip.py`): 킥마다 킥 5초 전~1초 뒤를 가로 640 H.264(avc1, 1.1MB 이하) `_refauto/clips/` 로 만들어 이미지 표(RefautoImage, mime video/mp4)로 올림 → `data.clip {imageId,start,step,count,fps}`, `data.ref_frame`. 예전 킥은 `refauto.backfill_clips` 가 실행마다 영상 12개씩 채움. 이 컨테이너(리눅스 opencv)는 x264 가 없어 None 으로 넘어감 — Mac 휠에는 libx264 있음.
+- 수정 화면: '영상 장면' 슬라이더로 공이 보이는 장면에서 찍기. clicks.frames {도구: 원본 프레임} 을 함께 보냄 → 손으로 든 영상은 `clip.clicks_to_ref` 가 Stabilizer 호모그래피로 기준 장면 좌표로 옮김(삼각대는 그대로). sidecar 는 도구별 frames 병합.
+- 자동 제외(`scripts/refauto/exclude.py`, 사용자 결정): 사람이 손대지 않은 킥 중 속도 40 km/h 미만·160 초과, 또는 손으로 든 영상+짧은 비행+초점거리 불확실, 또는 다시 계산 2번 넘게 실패 → status `auto_excluded`(폴더 4_측정불가). 화면 '자동 제외' 탭 + '되돌리기'(edit action `keep` → 다시 계산, 다시는 자동 제외 안 함). 12-12 원장 기준 확인 필요 148 → 62, 자동 제외 86.
+- 후속: Mac 에서 avc1 영상이 실제로 만들어지는지 첫 실행 로그 확인. DB(Neon) 용량 — 킥당 영상 0.3~1MB.
+
 ## 2026-12-14 · Claude — '킥도사 관리' 홈 화면 아이콘을 앱 아이콘과 다르게
 
 - 사용자: 관리자 아이콘이 킥도사와 같아 헷갈림 → 어두운 남색 바탕 + 형광 초록 톱니바퀴 + 가운데 축구공. `node scripts/icons/make-admin-icons.mjs` → `public/icons/admin-{192,512,maskable-512,apple-180}.png`.

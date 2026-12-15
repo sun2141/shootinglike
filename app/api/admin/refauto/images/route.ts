@@ -11,7 +11,7 @@ const MAX_IMAGE_BYTES = 1_500_000;
 /**
  * Mac 워커 → 이미지 올리기.
  *   {check: [sha1...]}                       → {missing: [...]}  (이미 있는 건 다시 안 보낸다)
- *   {images: [{id, mime, b64, width, height}]} → {stored: n}
+ *   {images: [{id, mime, b64, width, height}]} → {stored: n}   (mime: image/jpeg · image/png · video/mp4)
  * Vercel 요청 크기 한도(4.5MB) 때문에 워커가 몇 장씩 나눠 보낸다.
  */
 export async function POST(req: Request) {
@@ -33,7 +33,8 @@ export async function POST(req: Request) {
   let stored = 0;
   for (const im of body.images.slice(0, 20)) {
     if (!im || typeof im.id !== "string" || !IMAGE_ID.test(im.id) || typeof im.b64 !== "string") continue;
-    const mime = im.mime === "image/png" ? "image/png" : "image/jpeg";
+    // video/mp4: 수정 화면에서 넘겨 보는 킥 앞뒤 짧은 영상 (Mac 이 1.1MB 이하로 만든다)
+    const mime = im.mime === "image/png" ? "image/png" : im.mime === "video/mp4" ? "video/mp4" : "image/jpeg";
     const bytes = Buffer.from(im.b64, "base64");
     if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) continue;
     await prisma.refautoImage.upsert({

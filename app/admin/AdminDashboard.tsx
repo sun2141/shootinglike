@@ -65,6 +65,7 @@ const VERDICTS: { key: string; label: string; color: string; tab: string }[] = [
   { key: "B", label: "추정", color: "#04d9ff", tab: "B" },
   { key: "review", label: "확인 필요", color: "#ffc53d", tab: "review" },
   { key: "not_measurable", label: "측정 불가", color: "#ff6b6b", tab: "not_measurable" },
+  { key: "auto_excluded", label: "자동 제외", color: "#9ca3af", tab: "auto_excluded" },
   { key: "rejected", label: "제외", color: "#6b7280", tab: "rejected" },
 ];
 
