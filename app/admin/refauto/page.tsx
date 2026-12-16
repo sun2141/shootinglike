@@ -253,7 +253,7 @@ export default function RefautoAdminPage() {
   }, [neededImages, headers]);
 
   return (
-    <div className="min-h-screen p-4 sm:p-8">
+    <div className="safe-top min-h-screen p-4 sm:p-8">
       <header className="max-w-6xl mx-auto flex items-center justify-between mb-6">
         <Link href="/admin" className="text-gray-400 hover:text-white flex items-center gap-2">
           <ArrowLeft size={20} />
@@ -1199,7 +1199,7 @@ function Editor({
     <div className="fixed inset-0 z-50 bg-black/80 flex items-stretch sm:items-center justify-center sm:p-6" role="dialog" aria-modal="true">
       <div className="bg-[#0d1117] sm:border border-white/10 sm:rounded-2xl w-full max-w-6xl h-full sm:h-auto sm:max-h-[95vh] overflow-y-auto overscroll-contain lg:grid lg:grid-cols-[1fr_320px]">
         {/* 사진: 휴대폰에서는 위에 붙어 있어 아래 입력을 하면서도 보인다 */}
-        <div className="sticky top-0 z-10 bg-black lg:static">
+        <div className="safe-sticky sticky top-0 z-10 bg-black lg:static">
           <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm lg:hidden">
             <span className="font-semibold truncate">
               {item.video.file} · 킥{k.kick}

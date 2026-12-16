@@ -65,7 +65,7 @@ export default function HandheldSheet({ mode }: { mode: "admin" | "public" }) {
   return (
     <div className="min-h-screen bg-white text-gray-900">
       <style>{PRINT_CSS}</style>
-      <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white/95 px-4 py-3">
+      <div className="no-print safe-top-bar sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white/95 px-4 py-3">
         {mode === "admin" ? (
           <Link href="/admin/handheld" className="flex items-center gap-1.5 text-sm text-gray-600">
             <ArrowLeft size={18} /> 체크리스트

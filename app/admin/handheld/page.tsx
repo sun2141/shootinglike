@@ -129,7 +129,7 @@ export default function HandheldTestsPage() {
   const autoItems = ITEMS.filter((i) => i.rule);
 
   return (
-    <div className="min-h-screen px-4 py-6 sm:p-8">
+    <div className="safe-top min-h-screen px-4 py-6 sm:p-8">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
         <header className="flex items-center justify-between">
           <Link href="/admin" className="flex items-center gap-2 text-sm text-gray-400 hover:text-white">

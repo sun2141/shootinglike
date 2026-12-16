@@ -175,7 +175,7 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
   const totalKicks = Object.values(kicks).reduce((a, b) => a + b, 0);
   
   return (
-    <div className="min-h-screen px-4 py-6 sm:p-8">
+    <div className="safe-top min-h-screen px-4 py-6 sm:p-8">
       <div className="mx-auto w-full max-w-3xl flex flex-col gap-8">
         <header className="flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 text-sm text-gray-400 hover:text-white">

@@ -5,6 +5,10 @@
 
 ---
 
+## 2026-12-16 · Claude — 관리자 화면 홈 화면 앱에서 위 버튼이 상태바에 가리던 것
+
+- '킥도사 관리'(admin manifest, black-translucent)로 열면 화면이 상태바 밑까지 올라가 새로고침·공유·A4 인쇄 버튼이 가려짐. `globals.css` 에 `.safe-top`·`.safe-top-bar`·`.safe-sticky` (safe-area-inset-top, standalone 에서는 최소 3.5rem — iOS 가 inset 0 을 주는 경우 대비) → 관리자 5개 화면 맨 위, HandheldSheet 위 띠, refauto 붙는 띠에 적용.
+
 ## 2026-12-16 · Claude — 손촬영 체크리스트 공유 주소 `/share/handheld`
 
 - 사용자: 손촬영 체크리스트만 공유할 주소. 토큰 없이 열리는 `/share/handheld` (검색 제외) — 인쇄 화면과 같은 `components/admin/HandheldSheet.tsx`(mode public) 를 쓰고, 개수는 공개 API `/api/status/handheld` (항목별 개수·판정만, 영상 id·파일 이름·속도 없음).

@@ -113,3 +113,26 @@
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* 관리자 화면 홈 화면 앱(black-translucent 상태바): 화면이 상태바 밑까지 올라가므로 위 버튼이 가리지 않게.
+   iOS 가 safe-area-inset-top 을 0 으로 줄 때가 있어 홈 화면 앱(standalone)에서는 최소 3.5rem 을 둔다. */
+.safe-top {
+  padding-top: max(1.5rem, env(safe-area-inset-top));
+}
+.safe-top-bar {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+@media (display-mode: standalone) {
+  .safe-top {
+    padding-top: max(3.5rem, calc(env(safe-area-inset-top) + 0.75rem));
+  }
+  .safe-top-bar {
+    padding-top: max(3.25rem, calc(env(safe-area-inset-top) + 0.5rem));
+  }
+}
+/* 스크롤해도 붙어 있는 띠도 상태바 아래에 */
+@media (display-mode: standalone) {
+  .safe-sticky {
+    top: max(2.75rem, env(safe-area-inset-top)) !important;
+  }
+}

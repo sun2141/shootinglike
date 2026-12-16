@@ -82,7 +82,7 @@ export default function AdminRecordsPage() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col px-4 py-6 sm:p-8">
+    <div className="safe-top min-h-screen flex flex-col px-4 py-6 sm:p-8">
       <header className="w-full max-w-4xl mx-auto flex items-center justify-between mb-8">
         <Link href="/admin" className="text-gray-400 hover:text-white flex items-center gap-2">
           <ArrowLeft size={20} />
