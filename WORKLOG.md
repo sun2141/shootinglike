@@ -5,6 +5,13 @@
 
 ---
 
+## 2026-12-16 · Claude — 프리킥 측정: 갤럭시가 아이폰보다 15% 낮게 나오던 것
+
+- 같은 영상(IMG_0025, 소니 1080p60)이 아이폰 86 km/h, 갤럭시 S25·S22(카톡 인앱) 73 km/h. 프레임을 정확히 푼 계산(Node `NodeSource`, 데스크톱 크롬 두 방식)은 85.7 km/h·20.7 m → 안드로이드의 '재생하며 읽기'(rVFC + 프레임마다 멈춤)가 그림을 시각보다 늦게 붙임.
+- `lib/rearview/browser.ts`: 폰(아이폰·안드로이드)은 공 추적(full·slow)을 한 장씩 탐색해 읽음. `seekFrame()` 은 탐색 뒤 requestVideoFrameCallback 으로 새 그림이 올라올 때까지 기다리고 그 프레임의 mediaTime 을 씀 (콜백이 두 번 안 오면 그 영상에선 안 기다림). 강제: localStorage `fk-seek` = 1/0.
+- `app/analyze/freekick/page.tsx`: 장면 고르기·결과 그림도 새 그림이 올라온 뒤 다시 뜸. 결과 '참고'에 '진단 정보 복사'(입력·읽기 방식·원래 점 JSON).
+- 후속: 갤럭시 실제 기기에서 같은 영상 재확인. 갤럭시 S20 은 이 영상이 아예 안 뜸 — 소니 파일의 PCM(twos) 소리·rtmd 트랙 의심, 미확인.
+
 ## 2026-12-16 · Claude — 관리자 화면 홈 화면 앱에서 위 버튼이 상태바에 가리던 것
 
 - '킥도사 관리'(admin manifest, black-translucent)로 열면 화면이 상태바 밑까지 올라가 새로고침·공유·A4 인쇄 버튼이 가려짐. `globals.css` 에 `.safe-top`·`.safe-top-bar`·`.safe-sticky` (safe-area-inset-top, standalone 에서는 최소 3.5rem — iOS 가 inset 0 을 주는 경우 대비) → 관리자 5개 화면 맨 위, HandheldSheet 위 띠, refauto 붙는 띠에 적용.
