@@ -20,7 +20,7 @@ import { ThumbScreen, DockRow, btnPrimary, btnSecondary, btnTall } from "@/compo
 import { FitBox } from "@/components/thumb/FitBox";
 import { analyzeRearview, type RearviewResult } from "@/lib/rearview/analyze";
 import { CORNER_STEPS, EDGE_STEPS, GOAL_TOO_LITTLE, goalHeightPx, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
-import { VideoFrameSource, processingSize } from "@/lib/rearview/browser";
+import { VideoFrameSource, processingSize, seekFrame } from "@/lib/rearview/browser";
 import { GOALS, type GoalKind } from "@/lib/rearview/camera";
 import { fitRestBall, toGray } from "@/lib/rearview/track";
 import { detectGoalOnCanvas } from "@/lib/rearview/goal-detect";
@@ -64,24 +64,15 @@ const MAX_FILE = 300 * 1024 * 1024;
 /** 내 최고 기록 (이 기기에만) */
 
 /** 결과 그림용: 영상을 t 로 옮겨 처리 해상도로 한 장 뜬다 */
-function snapAt(v: HTMLVideoElement, t: number): Promise<HTMLCanvasElement | null> {
-  return new Promise((resolve) => {
-    const p = processingSize(v);
-    let done = false;
-    const finish = (ok: boolean) => {
-      if (done) return;
-      done = true;
-      if (!ok) return resolve(null);
-      const c = document.createElement("canvas");
-      c.width = p.width;
-      c.height = p.height;
-      c.getContext("2d")?.drawImage(v, 0, 0, p.width, p.height);
-      resolve(c);
-    };
-    v.addEventListener("seeked", () => finish(true), { once: true });
-    window.setTimeout(() => finish(false), 3000);
-    v.currentTime = t;
-  });
+async function snapAt(v: HTMLVideoElement, t: number): Promise<HTMLCanvasElement | null> {
+  const p = processingSize(v);
+  // 탐색 뒤 새 그림이 올라올 때까지 기다린다 (안드로이드는 'seeked' 직후엔 앞 장면이 그려지기도 한다)
+  await seekFrame(v, t);
+  const c = document.createElement("canvas");
+  c.width = p.width;
+  c.height = p.height;
+  c.getContext("2d")?.drawImage(v, 0, 0, p.width, p.height);
+  return c;
 }
 
 export default function FreekickPage() {
@@ -142,6 +133,9 @@ export default function FreekickPage() {
   const [detecting, setDetecting] = useState(false);
   const [progress, setProgress] = useState<{ stage: string; p: number }>({ stage: "", p: 0 });
   const [result, setResult] = useState<RearviewResult | null>(null);
+  /** 기기마다 결과가 다를 때 비교용 진단 (참고 → '진단 정보 복사') */
+  const [diag, setDiag] = useState("");
+  const [diagCopied, setDiagCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 어떤 폰·렌즈로 찍었나 (파일 머리만 읽음). 아직은 기록·표시만 — 측정값에는 쓰지 않는다 */
   const [capture, setCapture] = useState<CaptureInfo | null>(null);
@@ -256,6 +250,11 @@ export default function FreekickPage() {
 
   const onSeeked = useCallback(() => {
     grabFrame();
+    // 안드로이드는 'seeked' 직후엔 앞 장면이 그려지기도 한다 → 새 그림이 실제로 올라오면 한 번 더 뜬다
+    const v = videoRef.current as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }) | null;
+    v?.requestVideoFrameCallback?.(() => {
+      if (phaseRef.current === "mark") grabFrame();
+    });
     // 장면을 바꿨으면 공 크기를 새 장면에서 다시 잰다 (분석 중 탐색은 무시)
     if (phaseRef.current === "mark") setBallD(null);
   }, [grabFrame]);
@@ -728,6 +727,34 @@ export default function FreekickPage() {
         void saveFreekickRecord({ speedKmh: r.speedKmh, speedRange: r.speedRange, distanceM: r.distanceM, elevDeg: r.elevDeg, grade: r.grade });
       } else setBest(null);
       setShowNote(false);
+      let dj = "";
+      try {
+        dj = JSON.stringify({
+          v: 1,
+          ua: navigator.userAgent,
+          read: src.lastMode,
+          video: { w: v.videoWidth, h: v.videoHeight, dur: +v.duration.toFixed(3) },
+          tap: +tapTime.toFixed(3),
+          goal: pts.slice(0, 4).map((q) => (q ? [Math.round(q[0]), Math.round(q[1])] : null)),
+          modes,
+          ball: [Math.round(ballPt[0]), Math.round(ballPt[1]), +(ballD * ballScale).toFixed(1)],
+          grade: r.grade,
+          speed: r.speedKmh && +r.speedKmh.toFixed(1),
+          range: r.speedRange?.map((x) => +x.toFixed(1)),
+          elev: r.elevDeg && +r.elevDeg.toFixed(1),
+          dist: r.distanceM && +r.distanceM.toFixed(2),
+          tKick: r.tKick && +r.tKick.toFixed(3),
+          anchor: r.anchor,
+          timings: r.timings,
+          f: r.calib && Math.round(r.calib.cam.f),
+          debug: r.debug && { tStart: r.debug.tStart, stop: r.debug.stop, raw: r.debug.raw.slice(0, 60).map((q) => [+q.t.toFixed(4), Math.round(q.u), Math.round(q.v)]) },
+          n: r.track.length,
+        });
+      } catch {
+        dj = "";
+      }
+      setDiag(dj);
+      setDiagCopied(false);
       setResult(r);
       setPhase("result");
       v.pause();
@@ -858,6 +885,20 @@ export default function FreekickPage() {
                   골대·공과 잘 겹칠수록 믿을 만해요.
                 </p>
                 {captureLabel(capture) && <p className="mt-1 text-xs text-gray-500">촬영: {captureLabel(capture)}</p>}
+                {diag && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard
+                        ?.writeText(diag)
+                        .then(() => setDiagCopied(true))
+                        .catch(() => setDiagCopied(false));
+                    }}
+                    className="mt-2 text-[11px] text-gray-500 underline"
+                  >
+                    {diagCopied ? "진단 정보를 복사했어요" : "진단 정보 복사"}
+                  </button>
+                )}
               </div>
             </div>
           )}
