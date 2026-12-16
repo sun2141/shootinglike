@@ -195,11 +195,29 @@ export function fitFlight(cam: Cam, P0: Vec3, obsAll: Obs[], opts: { tolPx?: num
   let fit = pack(cam, P0, obs.slice(0, n), raw);
   while (n < obs.length) {
     const m = Math.min(obs.length, n + step);
-    const trialRaw = fitOnce(cam, P0, obs.slice(0, m), fit.params);
-    const trial = pack(cam, P0, obs.slice(0, m), trialRaw);
-    const r = residualsPx(cam, trial, obs.slice(0, m));
+    let trialRaw = fitOnce(cam, P0, obs.slice(0, m), fit.params);
+    let trial = pack(cam, P0, obs.slice(0, m), trialRaw);
+    let r = residualsPx(cam, trial, obs.slice(0, m));
     const lim = Math.max(tol, 3 * median(r.slice(0, n)));
-    const firstBad = r.slice(n, m).findIndex((e) => e > lim);
+    // 홀로 튄 점 하나(공이 작게 보이는 꼭대기 근처에서 조각만 잡힌 프레임)로는 끊지 않는다 — 연달아 둘이 어긋나거나
+    // 마지막 점이 어긋날 때만 거기서 끊는다. 홀로 튄 점은 아래 '튀는 점 빼기'에서 빠진다
+    const firstBadOf = (rr: number[], l: number) =>
+      rr.slice(n, m).findIndex((e, i, a) => e > l && (i + 1 >= a.length || a[i + 1] > l));
+    let firstBad = firstBadOf(r, lim);
+    if (firstBad >= 0) {
+      // 짧은 앞 구간에서 고른 해(회전·항력이 엉뚱한 골짜기)에서 이어 맞추면 뒤 점이 안 맞아 비행을 일찍 끊는다.
+      // 처음부터 다시 맞춰 뒤 점까지 맞으면 그쪽을 쓴다
+      const coldRaw = fitOnce(cam, P0, obs.slice(0, m), null);
+      const cold = pack(cam, P0, obs.slice(0, m), coldRaw);
+      const rc = residualsPx(cam, cold, obs.slice(0, m));
+      const limC = Math.max(tol, 3 * median(rc.slice(0, n)));
+      if (firstBadOf(rc, limC) < 0 && median(rc.slice(0, n)) <= Math.max(tol / 2, 1.5 * median(r.slice(0, n)))) {
+        trialRaw = coldRaw;
+        trial = cold;
+        r = rc;
+        firstBad = -1;
+      }
+    }
     if (firstBad >= 0) {
       if (firstBad > 0) {
         const n2 = n + firstBad;

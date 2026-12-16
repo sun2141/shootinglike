@@ -722,7 +722,11 @@ export function despike(pts: TrackPoint[], tol: number | ((p: TrackPoint) => num
     let wd = 1;
     for (let i = 0; i < out.length; i++) {
       const nb: TrackPoint[] = [];
-      for (let j = Math.max(0, i - 4); j <= Math.min(out.length - 1, i + 4); j++) if (j !== i) nb.push(out[j]);
+      // 앞뒤 4점씩. 양 끝 점은 한쪽 이웃만 있으므로 안쪽으로 넓혀 5점을 채운다 — 안 그러면 킥 순간 발과 겹친
+      // 첫 점을 판정하지 못하고, 그 점에 끌린 곡선 때문에 멀쩡한 다음 점들을 대신 뺀다
+      const lo = Math.max(0, Math.min(i - 4, out.length - 6));
+      const hi = Math.min(out.length - 1, Math.max(i + 4, 5));
+      for (let j = lo; j <= hi; j++) if (j !== i) nb.push(out[j]);
       if (nb.length < 5) continue;
       const [pu, pv] = polyAt(nb, out[i].t);
       const d = Math.hypot(pu - out[i].u, pv - out[i].v) / tolOf(out[i]);
@@ -766,17 +770,28 @@ function polyAt(a: TrackPoint[], t: number): [number, number] {
   return [fit(a.map((p) => p.u)), fit(a.map((p) => p.v))];
 }
 
+/**
+ * 저해상도(카톡으로 받은 720p 등) 영상에서 쓰는 잡음 허용 바닥값. 허용치는 해상도에 비례해 줄이는데(scale = 긴 변/1920),
+ * 공 중심을 잡는 오차는 1~2px 아래로 줄지 않아 720p 에선 멀쩡한 점도 튄다고 보았다. 긴 변 1440 미만은 1440 처럼 본다.
+ */
+export const LOW_RES_FLOOR = 0.75;
+
 /** 첫 바운드·골망·키퍼 접촉 전까지만: 화면 속도가 갑자기 바뀌는 첫 지점에서 자른다 */
 export function flightPart(pts: TrackPoint[], minN = 15, scale = 1): TrackPoint[] {
   for (let k = minN; k < pts.length - 2; k++) {
-    const d0 = Math.max(1e-3, pts[k].t - pts[k - 1].t);
-    const d1 = Math.max(1e-3, pts[k + 1].t - pts[k].t);
-    const v1x = (pts[k].u - pts[k - 1].u) / d0;
-    const v1y = (pts[k].v - pts[k - 1].v) / d0;
-    const v2x = (pts[k + 1].u - pts[k].u) / d1;
-    const v2y = (pts[k + 1].v - pts[k].v) / d1;
+    // 앞뒤 2점 간격으로 본 속도 — 한 칸 차이는 공이 작게 보일 때(저해상도·꼭대기 근처) 1~2px 흔들림만으로도
+    // '갑자기 바뀜'처럼 보여 멀쩡한 비행을 꼭대기에서 잘랐다
+    const m = k + 2 < pts.length ? 2 : 1;
+    const a = pts[k - m];
+    const c = pts[k + m];
+    const d0 = Math.max(1e-3, pts[k].t - a.t);
+    const d1 = Math.max(1e-3, c.t - pts[k].t);
+    const v1x = (pts[k].u - a.u) / d0;
+    const v1y = (pts[k].v - a.v) / d0;
+    const v2x = (c.u - pts[k].u) / d1;
+    const v2y = (c.v - pts[k].v) / d1;
     const dv = Math.hypot(v2x - v1x, v2y - v1y);
-    if (dv > 0.8 * Math.hypot(v1x, v1y) + 120 * scale) return pts.slice(0, k + 1);
+    if (dv > 0.8 * Math.hypot(v1x, v1y) + 120 * Math.max(scale, LOW_RES_FLOOR)) return pts.slice(0, k + 1);
     if (pts[k].t - pts[0].t > 2.0) return pts.slice(0, k + 1);
   }
   return pts;

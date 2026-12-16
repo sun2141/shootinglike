@@ -12,7 +12,7 @@
 import { calibrate, goalInfoOk, isPartialGoal, type CalibResult, type GoalLines, type HeightObs } from './calibrate';
 import { goalObject, type GoalKind, type Vec3 } from './camera';
 import { fitFlight, refitSpeed, type FitResult, type Obs } from './physics';
-import { BallTracker, KickFinder, fitRestBall, toGray, type GrayImage, type TrackPoint } from './track';
+import { BallTracker, KickFinder, LOW_RES_FLOOR, fitRestBall, toGray, type GrayImage, type TrackPoint } from './track';
 
 export interface FrameAccess {
   /** 영상 시각(초) */
@@ -466,7 +466,9 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
   t = now();
   inp.onProgress?.('궤적 계산 중', 0);
   const obs: Obs[] = track.map((p) => ({ t: p.t, u: p.u, v: p.v }));
-  const fit = fitFlight(calib.cam, P0, obs, { tolPx: 3 * s });
+  // 공 중심 오차는 해상도를 낮춰도 1~2px 아래로 줄지 않는다 — 저해상도에선 허용치를 바닥값에서 멈춘다
+  const sNoise = Math.max(s, LOW_RES_FLOOR);
+  const fit = fitFlight(calib.cam, P0, obs, { tolPx: 3 * sNoise });
   // 5) 범위 — 초점거리 끝의 카메라에서는 공 위치도 다시 잡는다
   const lo = refitSpeed(calib.camLo, calib.camLo.ground(inp.ball.u, inp.ball.v, inp.ballM / 2), fit.used, fit.params);
   const hi = refitSpeed(calib.camHi, calib.camHi.ground(inp.ball.u, inp.ball.v, inp.ballM / 2), fit.used, fit.params);
@@ -476,7 +478,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
   const range: [number, number] = [Math.min(speed * 0.97, lo, hi), Math.max(speed * 1.03, lo, hi)];
 
   // 판정
-  if (fit.rmsPx > 5 * s) reasons.push(`궤적이 매끄럽지 않습니다 (오차 ${fit.rmsPx.toFixed(1)}px)`);
+  if (fit.rmsPx > 5 * sNoise) reasons.push(`궤적이 매끄럽지 않습니다 (오차 ${fit.rmsPx.toFixed(1)}px)`);
   if (fit.nUsed < 12 || fit.tSpan < 0.3) reasons.push(`날아가는 구간이 짧습니다 (${fit.nUsed}점, ${fit.tSpan.toFixed(2)}초)`);
   if (!(speed > 20 && speed < 160)) reasons.push(`속도 ${speed.toFixed(0)} km/h 는 비현실적입니다`);
   if (maxMotion > 40 * s) reasons.push('카메라가 많이 움직였습니다 — 삼각대나 고정된 곳에서 찍으면 정확해집니다');

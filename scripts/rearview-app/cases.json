@@ -7,7 +7,8 @@
     "handheld": "손에 든 폰 (흔들림)",
     "fence-bg": "공 뒤 배경이 펜스·나무 (흔들리면 잡음 조각이 많음)",
     "refauto": "refauto 가 확정한 킥 (cases-from-ledger.mts 가 넣음)",
-    "fps60": "원본 60fps"
+    "fps60": "원본 60fps",
+    "lowres": "저해상도 (카톡 전송본 720p 등)"
   },
   "cases": [
     {
@@ -62,7 +63,7 @@
       "baseline": {
         "grade": "estimated",
         "speedKmh": 92.8,
-        "date": "2026-12-12"
+        "date": "2026-12-16"
       }
     },
     {
@@ -111,8 +112,8 @@
       "note": "refauto A · 05.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 82.2,
-        "date": "2026-12-12"
+        "speedKmh": 73.9,
+        "date": "2026-12-16"
       }
     },
     {
@@ -162,8 +163,8 @@
       "note": "refauto A · 05.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 75,
-        "date": "2026-12-12"
+        "speedKmh": 73.4,
+        "date": "2026-12-16"
       }
     },
     {
@@ -212,8 +213,8 @@
       "note": "refauto A · 04.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 85.6,
-        "date": "2026-12-12"
+        "speedKmh": 85.1,
+        "date": "2026-12-16"
       }
     },
     {
@@ -263,8 +264,8 @@
       "note": "refauto A · 04.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 83.4,
-        "date": "2026-12-12"
+        "speedKmh": 83.1,
+        "date": "2026-12-16"
       }
     },
     {
@@ -313,8 +314,8 @@
       "note": "refauto A · 09.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 88.8,
-        "date": "2026-12-12"
+        "speedKmh": 88,
+        "date": "2026-12-16"
       }
     },
     {
@@ -364,8 +365,8 @@
       "note": "refauto A · 09.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 100.7,
-        "date": "2026-12-12"
+        "speedKmh": 88.8,
+        "date": "2026-12-16"
       }
     },
     {
@@ -415,7 +416,7 @@
       "baseline": {
         "grade": "estimated",
         "speedKmh": 80,
-        "date": "2026-12-12"
+        "date": "2026-12-16"
       }
     },
     {
@@ -466,7 +467,7 @@
       "baseline": {
         "grade": "estimated",
         "speedKmh": 80.1,
-        "date": "2026-12-12"
+        "date": "2026-12-16"
       }
     },
     {
@@ -515,8 +516,8 @@
       "note": "refauto manual · IMG_0024.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 70.5,
-        "date": "2026-12-12"
+        "speedKmh": 73.5,
+        "date": "2026-12-16"
       }
     },
     {
@@ -566,8 +567,8 @@
       "note": "refauto manual · IMG_0024.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 77.9,
-        "date": "2026-12-12"
+        "speedKmh": 71.7,
+        "date": "2026-12-16"
       }
     },
     {
@@ -617,7 +618,7 @@
       "baseline": {
         "grade": "estimated",
         "speedKmh": 74,
-        "date": "2026-12-12"
+        "date": "2026-12-16"
       }
     },
     {
@@ -667,8 +668,55 @@
       "note": "refauto A · IMG_0026.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 74.2,
-        "date": "2026-12-12"
+        "speedKmh": 73.8,
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "kakao720-lob-01",
+      "video": "cases/videos/kakao720-lob-01.mp4",
+      "tags": [
+        "lowres",
+        "fps30",
+        "handheld"
+      ],
+      "tap": 1.2,
+      "goal": {
+        "pts": [
+          [
+            350,
+            175
+          ],
+          [
+            514,
+            168
+          ],
+          [
+            516,
+            105
+          ],
+          [
+            350,
+            102
+          ]
+        ],
+        "modes": [
+          "corner",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        436.2,
+        274.3,
+        20.9
+      ],
+      "note": "2026-12-16 사용자 제보: 카톡으로 받은 720x404 영상, 골대 위로 뜬 슛. 예전엔 '궤적이 매끄럽지 않습니다 (오차 3.3px)'로 실패 — 킥 순간 발과 겹친 첫 점을 despike 가 못 빼고 다음 점 6개를 대신 뺐다. 고른 장면 1.0~1.2초에서 61~68 km/h.",
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 68,
+        "date": "2026-12-16"
       }
     }
   ]
