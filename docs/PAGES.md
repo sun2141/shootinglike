@@ -18,6 +18,8 @@
 | `/admin` | 관리자 대시보드 | 지금 상태(해 주실 일 · 수집→분석→확인→정답 흐름) · 자동화 상태 · DB 현황 · 관리/사용자 화면 바로가기 · 아직 없는 기능 |
 | `/admin/refauto` | 자동 분석 결과 | Mac 워커(`scripts/refauto`) 결과 확인·확정·제외·수정. `?tab=review` 처럼 탭 지정 가능 |
 | `/admin/handheld` | 손촬영 테스트 | 손으로 들고 찍을 구도·방법 할 일 목록. 올라온 영상을 흔들림·각도·거리·높이·fps·화각·골대로 자동 분류 (`lib/handheld-tests.ts`) |
+| `/admin/handheld/print` | 손촬영 테스트 A4 인쇄 | 항목별 그림 + 손으로 쓰는 칸 |
+| `/share/handheld` | 손촬영 테스트 공유 (토큰 없음) | 체크리스트·그림·항목별 개수만. 파일 이름·영상은 안 보임. 검색 제외 |
 | `/admin/references` | 레퍼런스 정답표 | 속도를 아는 클립 일괄 업로드·비교 (PC 권장: 브라우저 ffmpeg) |
 | `/admin/records` | 기록 관리 | 리더보드 기록 삭제 |
 
@@ -29,4 +31,4 @@
 
 ## API (참고)
 `/api/analyze` · `/api/leaderboard` · `/api/reference-calibration` · `/api/dataset/upload`(기본 꺼짐) ·
-`/api/admin/overview`(대시보드 현황) · `/api/admin/handheld`(손촬영 테스트) · `/api/status/refauto`(공개, 숫자·상태만 — 매일 요약용) · `/api/admin/references[/id]` · `/api/admin/records` · `/api/admin/refauto` (`/sync` `/images` `/image/[id]` `/edits` `/register`)
+`/api/admin/overview`(대시보드 현황) · `/api/admin/handheld`(손촬영 테스트) · `/api/status/refauto`(공개, 숫자·상태만 — 매일 요약용) · `/api/status/handheld`(공개, 손촬영 항목별 개수만) · `/api/admin/references[/id]` · `/api/admin/records` · `/api/admin/refauto` (`/sync` `/images` `/image/[id]` `/edits` `/register`)

@@ -7,12 +7,12 @@ import { useStoredHand } from "./useHand";
 /**
  * 첫 실행 때 한 번: "어느 손 엄지로 쓰세요?"
  * 두 버튼이 각자 그 엄지의 아래 구석에 있어서, 쥔 손 엄지가 바로 닿는 쪽을 누르면 된다.
- * 관리자 화면에서는 묻지 않는다.
+ * 관리자 화면·공유 체크리스트(/share)에서는 묻지 않는다.
  */
 export function HandAsk() {
   const stored = useStoredHand();
   const path = usePathname();
-  if (stored !== null || path?.startsWith("/admin")) return null;
+  if (stored !== null || path?.startsWith("/admin") || path?.startsWith("/share")) return null;
 
   const pick = (h: Hand) => saveHand(h);
   return (

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronDown, Image as ImageIcon, Loader2, Printer, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Image as ImageIcon, Loader2, Printer, RefreshCw, Share2, X } from "lucide-react";
 import HandheldDiagram from "@/components/admin/HandheldDiagram";
 import { GROUPS, ITEMS, OK_ERR, type Features, type ItemResult, type Overrides } from "@/lib/handheld-tests";
 
@@ -68,6 +68,7 @@ export default function HandheldTestsPage() {
   const token = stored ?? "";
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [old, setOld] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -135,6 +136,16 @@ export default function HandheldTestsPage() {
             <ArrowLeft size={18} /> 대시보드
           </Link>
           <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              const url = `${window.location.origin}/share/handheld`;
+              if (navigator.share) void navigator.share({ title: "손촬영 테스트 체크리스트", url }).catch(() => {});
+              else void navigator.clipboard?.writeText(url).then(() => setNotice(`공유 주소를 복사했어요: ${url}`));
+            }}
+            className="flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 text-xs text-gray-300 hover:bg-white/5"
+          >
+            <Share2 size={14} /> 공유
+          </button>
           <Link
             href="/admin/handheld/print"
             className="flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 text-xs text-gray-300 hover:bg-white/5"
@@ -176,6 +187,7 @@ export default function HandheldTestsPage() {
           </p>
         </section>
 
+        {notice && <p className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-gray-200">{notice}</p>}
         {error && <p className="rounded-xl border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-200">{error}</p>}
 
         {/* 올리는 법·공통 규칙 */}

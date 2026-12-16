@@ -5,6 +5,11 @@
 
 ---
 
+## 2026-12-16 · Claude — 손촬영 체크리스트 공유 주소 `/share/handheld`
+
+- 사용자: 손촬영 체크리스트만 공유할 주소. 토큰 없이 열리는 `/share/handheld` (검색 제외) — 인쇄 화면과 같은 `components/admin/HandheldSheet.tsx`(mode public) 를 쓰고, 개수는 공개 API `/api/status/handheld` (항목별 개수·판정만, 영상 id·파일 이름·속도 없음).
+- 관리자 체크리스트 위 '공유' 버튼(폰 공유 시트 또는 주소 복사). HandAsk(손 묻기)는 /share 에서도 안 뜸.
+
 ## 2026-12-16 · Claude — 관리자 손촬영 테스트 체크리스트 (/admin/handheld) + 촬영 그림 + A4 인쇄
 
 - 사용자: 손으로 들고 찍을 때 측정 신뢰도를 높이려고 테스트할 구도·방법을 관리자 페이지 todo 로, 영상을 올리면 자동으로 항목에 분류. 이어서 항목별 촬영 그림과 A4 인쇄.
