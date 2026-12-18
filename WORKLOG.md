@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-18 · Claude — 야구 정답 비행 시간 식 바로잡음 (plateTime = 릴리스→홈)
+
+- ChatGPT 실험(사용자 공유)이 짚은 것을 51개 투구로 확인: Statcast `plateTime` 은 **릴리스 → 홈 앞** 시간. 예전 식(50ft 부터로 보고 (60.5−ext−50)/v0 를 더함)은 정답 비행 시간을 길게 잡아 속도가 약 −7.5% 어긋났음 (새 식: 평균 구속과 차이 중앙값 −1%).
+- 고친 곳: `lib/experiments/baseball/detector.py`·`GPT_PROMPT.md`·`truth.json` 설명·`baseline_summary.csv`(true_tof·tof 오차 다시 계산), `docs/SPORTS_DATA.md` 에 정의 한 줄. 저장소 밖: ~/sports-data 카탈로그(flight_time_def), results README·exp2 표, ~/baseball-exp/exp2.py. SD카드 baseball-kit.zip 다시 만듦.
+- ChatGPT 실험 요약: 반자동(투구 시작·끝 프레임과 첫 위치를 GPT 가 직접 넣음) 3개 클립에서 진짜 공 추적, DoG 다중 크기 후보 + 밝아지는 배경 차이 + 궤적 전체 곡선(원근+이차) RANSAC. 결과 zip 은 사용자가 받아 SD `sports-data/baseball/gpt-run-1/` 에 넣으면 20개로 다시 확인 예정.
+
 ## 2026-12-18 · Claude — Neon 용량 줄이기(SD카드 보관) · 06번 원래대로 확정 · 야구 실험 패키지 페이지
 
 - **Neon**: 351MB → 93MB. 대부분이 `RefautoImage`(확인용 사진·짧은 영상)였고, 그중 자동 제외·측정 불가 킥의 짧은 영상(clip)·후보 장면 451개(248MB)와 어떤 킥도 안 쓰는 이미지를 SD카드 `/Volumes/KICKDOSA/db-archive/2026-12-18-refauto-images/`(파일 + manifest.json + kicks.ndjson, sha1 확인)로 옮기고 DB 에서 지운 뒤 `vacuum full`. 해당 킥은 `data.archived=true`, `data.clip=null`, `candidateFrames=[]`. 카드용 첫 장면·궤적 그림은 남김.

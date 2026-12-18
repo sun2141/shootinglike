@@ -4,12 +4,12 @@
 
 ## 들어 있는 것
 - `videos/*.mp4` — MLB 중계 클립 (중견수 쪽 카메라, 1280×720, 실제 약 60fps. 머리글 fps 가 120·240 으로 적혀 있어도 실제 프레임 간격은 약 16.7ms — 시각은 프레임마다 적힌 값을 쓰세요)
-- `truth.json` — Statcast 정답: `start_speed_mph`(릴리스 직후), `end_speed_mph`(홈 앞), `plate_time_s`(y=50ft→홈 앞 시간), `extension_ft`(투수판에서 릴리스까지). `file` 이 영상 이름(확장자 없음)
+- `truth.json` — Statcast 정답: `start_speed_mph`(릴리스 직후), `end_speed_mph`(홈 앞), `plate_time_s`(릴리스→홈 앞 시간), `extension_ft`(투수판에서 릴리스까지). `file` 이 영상 이름(확장자 없음)
 - `detector.py` — 기준 검출기 (opencv + numpy). `python detector.py` 하면 `out/summary.csv` 와 `out/<클립>.jpg` 를 만든다
 - `baseline_summary.csv` — 우리 Mac 에서 기준판을 돌린 결과. **눈으로 확인하니 20개 모두 공이 아니었다**(모자·등번호 글자·경기장 로고·다리). 속도 오차 중앙값 33% 는 우연 — 이 기준판을 이기는 것이 목표
 
 ## 정답 비행 시간·속도 (detector.py 와 같은 식)
-- 릴리스 → 홈 앞 시간 = `plate_time_s + (60.5 − extension_ft − 50) / (start_speed_mph × 1.46667)`
+- 릴리스 → 홈 앞 시간 = `plate_time_s` (2026-12-18 바로잡음: 예전 안내문은 50ft 부터로 보고 시간을 더 더해 속도가 약 7.5% 낮게 나왔음)
 - 릴리스 → 홈 앞 거리 = `(60.5 − extension_ft − 17/12) ft × 0.3048` m
 - 비교할 속도 = (start + end) / 2 (km/h 로)
 

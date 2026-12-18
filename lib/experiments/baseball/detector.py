@@ -289,8 +289,8 @@ def run(path, truth):
                    progress=round(fl["progress"], 2))
     t = truth.get(name)
     if t:
-        v0 = t["start_speed_mph"] * 1.46667  # ft/s
-        true_tof = t["plate_time_s"] + (60.5 - t["extension_ft"] - 50) / v0
+        # plate_time_s = 릴리스 → 홈 앞 시간 (51개 투구로 확인: 이렇게 봐야 평균 구속과 맞음, 차이 중앙값 -1%)
+        true_tof = t["plate_time_s"]
         dist_m = (60.5 - t["extension_ft"] - 17 / 12) * FT
         avg = (t["start_speed_mph"] + t["end_speed_mph"]) / 2 * 1.609344
         row.update(truth_kmh=round(avg, 1), true_tof_s=round(true_tof, 4))

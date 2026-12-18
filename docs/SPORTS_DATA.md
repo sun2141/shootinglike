@@ -55,6 +55,7 @@
   "ball": {"type": "baseball", "diameter_m": 0.074, "mass_kg": 0.145},
   "truth": {
     "speed_start_kmh": 113.8, "speed_end_kmh": 106.4, "flight_time_s": 0.53,
+    "flight_time_def": "야구 Statcast plateTime = 릴리스→홈 앞 (50ft 부터가 아님)",
     "source": "statcast | radar | speedgun | manual",
     "accuracy": "정답 자체의 오차 (예: ±1.6 km/h)"
   },

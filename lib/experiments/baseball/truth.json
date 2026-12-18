@@ -4,7 +4,7 @@
  "fields": {
   "start_speed_mph": "릴리스 직후 구속",
   "end_speed_mph": "홈플레이트 앞 구속",
-  "plate_time_s": "y=50ft 지점에서 홈플레이트 앞까지 시간",
+  "plate_time_s": "릴리스에서 홈플레이트 앞까지 시간 (51개 투구로 확인)",
   "extension_ft": "투수판에서 릴리스까지 앞으로 나온 거리 (투수판-홈 60.5ft)"
  },
  "pitches": [
