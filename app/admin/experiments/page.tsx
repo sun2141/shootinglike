@@ -43,6 +43,7 @@ export default function ExperimentsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<string>("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const filesRef = useRef<HTMLInputElement>(null);
 
   async function loadKit(): Promise<Kit> {
     const r = await fetch("/api/admin/experiments/baseball", { headers: token ? { "x-admin-token": token } : {} });
@@ -187,12 +188,32 @@ export default function ExperimentsPage() {
             {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
             onChange={(e) => void onPick(e.target.files)}
           />
-          <button
-            onClick={() => inputRef.current?.click()}
-            className="flex h-12 items-center justify-center gap-2 rounded-xl border border-white/15 text-sm hover:bg-white/5"
-          >
-            <FolderOpen size={18} /> 영상 폴더 고르기
-          </button>
+          {/* 폰(아이폰·안드로이드)은 폴더 고르기가 안 돼서 영상 여러 개 고르기를 따로 둔다 */}
+          <input
+            ref={filesRef}
+            type="file"
+            multiple
+            accept="video/mp4,video/quicktime,.mp4,.mov"
+            className="hidden"
+            onChange={(e) => void onPick(e.target.files)}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={() => inputRef.current?.click()}
+              className="flex h-12 items-center justify-center gap-2 rounded-xl border border-white/15 text-sm hover:bg-white/5"
+            >
+              <FolderOpen size={18} /> 폴더 고르기 (PC)
+            </button>
+            <button
+              onClick={() => filesRef.current?.click()}
+              className="flex h-12 items-center justify-center gap-2 rounded-xl border border-white/15 text-sm hover:bg-white/5"
+            >
+              <FolderOpen size={18} /> 영상 여러 개 고르기 (폰)
+            </button>
+          </div>
+          <p className="text-xs text-gray-500">
+            폰에서는 더 쉬운 방법: SD카드 <span className="font-mono">sports-data/baseball/baseball-kit.zip</span> 을 ChatGPT 앱에 바로 올리고 “안내문 복사”만 누르면 돼요.
+          </p>
           {picked.length > 0 && (
             <p className="text-sm text-gray-300">
               영상 {mp4s.length}개 중 정답이 있는 영상 <b>{matched.length}개</b> · {mb(total)}
