@@ -189,11 +189,11 @@ export default function ExperimentsPage() {
             onChange={(e) => void onPick(e.target.files)}
           />
           {/* 폰(아이폰·안드로이드)은 폴더 고르기가 안 돼서 영상 여러 개 고르기를 따로 둔다 */}
+          {/* accept 를 걸면 아이폰 파일 앱에서 외장(SD카드) 영상이 회색으로 막히는 경우가 있어 아무 파일이나 고르게 하고 코드에서 거른다 */}
           <input
             ref={filesRef}
             type="file"
             multiple
-            accept="video/mp4,video/quicktime,.mp4,.mov"
             className="hidden"
             onChange={(e) => void onPick(e.target.files)}
           />
