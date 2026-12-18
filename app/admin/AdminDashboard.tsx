@@ -515,7 +515,7 @@ function CollectorCard({ c, now }: { c: Collector | null; now?: string }) {
       </div>
       {!c ? (
         <p className="text-xs text-gray-400">
-          아직 한 번도 실행되지 않았습니다. Mac 에서 <code className="font-mono text-gray-300">bash scripts/refauto/install_launchd.sh /Volumes/64B/freekick</code> 를 실행하면 시작됩니다.
+          아직 한 번도 실행되지 않았습니다. Mac 에서 <code className="font-mono text-gray-300">bash scripts/refauto/install_launchd.sh /Volumes/KICKDOSA/freekick</code> 를 실행하면 시작됩니다.
         </p>
       ) : (
         <>

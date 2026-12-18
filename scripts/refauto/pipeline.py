@@ -306,6 +306,15 @@ def process(video, out_dir, log=print):
         rec["candidates"] = candidate_frames(rd, video, kn + 1, fr_dir, rec["n_frames"]) if moving <= 4 else []
         results.append(rec)
         log(f"  킥{kn + 1}: {fitr['speed_kmh']:.1f} km/h, 거리 {-P0[1]:.1f} m, 판정 {st} {'; '.join(why)}")
+    # 사람이 관리자 화면에서 내린 결정(제외·확정)은 계산이 중간에 실패한 킥에도 그대로 남긴다.
+    # (예전에는 보정·추적 실패로 일찍 끝난 킥이 'review' 로 돌아가 제외한 영상이 다시 '확인 필요'로 떴다)
+    for rec in results:
+        human = manual.get(str(rec["kick"]), {})
+        if human.get("rejected"):
+            rec["status"] = "rejected"
+        elif human.get("accepted") and rec.get("fit") and rec.get("status") != "manual":
+            rec["status"] = "manual"
+            rec["reasons"] = list(rec.get("reasons") or []) + ["사람이 확인 페이지에서 확정"]
     good = [r for r in results if r.get("status") in ("A", "B", "review")]
     status = "freekick" if good else (results[0]["status"] if results else "not_freekick")
     return {"file": video.name, "status": status, "info": info, "meta": meta, "kicks": results}

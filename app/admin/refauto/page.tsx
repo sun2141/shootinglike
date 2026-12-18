@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Clock, Cpu, ExternalLink, EyeOff, Gauge, Loader2, Pencil, RefreshCw, RotateCcw, Scissors, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Clock, Cpu, ExternalLink, EyeOff, Gauge, Loader2, Pencil, RefreshCw, RotateCcw, Scissors, Search, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useVideoWakeup } from "@/lib/ios-video";
 import { EDGE_STEPS, GOAL_TOO_LITTLE, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
 
@@ -79,8 +79,23 @@ const STATUS_COLOR: Record<string, string> = {
   not_freekick: "text-gray-400 border-gray-500/40",
   error: "text-red-300 border-red-300/40",
 };
-const TABS = ["edited", "review", "B", "A", "manual", "not_measurable", "auto_excluded", "not_freekick", "rejected", "truth", "youtube", "manual_refs", "all"] as const;
-const TAB_KO: Record<string, string> = { all: "전체", manual_refs: "수동 분석", truth: "정답 있음", youtube: "유튜브 수집", edited: "최근 수정" };
+const TABS = ["edited", "review", "done", "B", "A", "manual", "not_measurable", "excluded", "auto_excluded", "not_freekick", "rejected", "truth", "youtube", "manual_refs", "all"] as const;
+/** 늘 보이는 큰 탭 — 나머지는 '세부 보기'를 열면 보인다 */
+const MAIN_TABS = ["review", "done", "B", "not_measurable", "excluded", "all"] as const;
+const TAB_KO: Record<string, string> = {
+  all: "전체",
+  manual_refs: "수동 분석",
+  truth: "정답 있음",
+  youtube: "유튜브 수집",
+  edited: "최근 수정",
+  done: "확정",
+  A: "자동 확정",
+  excluded: "제외",
+  rejected: "직접 제외",
+};
+/** 묶음 탭: 확정 = 자동 확정 + 수동 확정, 제외 = 직접 제외 + 자동 제외 + 프리킥 아님 */
+const GROUP: Record<string, readonly string[]> = { done: ["A", "manual"], excluded: ["rejected", "auto_excluded", "not_freekick"] };
+const EXCLUDED = new Set(GROUP.excluded);
 const hasTruth = (k: Kick | null) => !!k && (!!(k.data?.truth as Truth | undefined) || k.data?.penalty === true);
 type Tab = (typeof TABS)[number];
 
@@ -108,6 +123,8 @@ export default function RefautoAdminPage() {
   });
   const [data, setData] = useState<Payload | null>(null);
   const [tabSel, setTab] = useState<Tab | null>(null);
+  const [moreTabs, setMoreTabs] = useState(false);
+  const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [editing, setEditing] = useState<Item | null>(null);
@@ -154,19 +171,20 @@ export default function RefautoAdminPage() {
     const c: Record<string, number> = { all: items.length, manual_refs: data?.state.manual_refs?.length ?? 0 };
     for (const i of items) {
       c[i.status] = (c[i.status] ?? 0) + 1;
+      for (const [g, members] of Object.entries(GROUP)) if (members.includes(i.status)) c[g] = (c[g] ?? 0) + 1;
       if (hasTruth(i.kick)) c.truth = (c.truth ?? 0) + 1;
       if (i.video.info?.source) c.youtube = (c.youtube ?? 0) + 1;
     }
     return c;
   }, [items, data]);
 
-  // 탭을 고르기 전에는: '확인 필요'가 비어 있으면 손볼 것이 많은 '측정 불가'(없으면 전체)를 보여 준다
+  // 탭을 고르기 전에는: '확인 필요'가 비어 있으면 '확정'(없으면 측정 불가 → 전체)을 보여 준다
   // 대시보드에서 ?tab=… 으로 들어오면 그 탭부터
   const urlTab = useSyncExternalStore(noop, () => new URLSearchParams(window.location.search).get("tab"), () => null);
   const tab: Tab =
     tabSel ??
     ((TABS as readonly string[]).includes(urlTab ?? "") ? (urlTab as Tab) : null) ??
-    (counts.review || !data ? "review" : counts.not_measurable ? "not_measurable" : "all");
+    (counts.review || !data ? "review" : counts.done ? "done" : counts.not_measurable ? "not_measurable" : "all");
 
   const pending = useMemo(() => {
     const m = new Map<string, Edit>();
@@ -212,19 +230,24 @@ export default function RefautoAdminPage() {
     [headers, load]
   );
 
-  const filtered = useMemo(
-    () =>
-      tab === "all"
-        ? items
-        : tab === "truth"
-          ? items.filter((i) => hasTruth(i.kick))
-          : tab === "youtube"
-            ? items.filter((i) => i.video.info?.source)
-            : tab === "edited"
-              ? items.filter((i) => i.kick && lastEdit.has(`${i.video.id}#${i.kick.kick}`))
-            : items.filter((i) => i.status === tab),
-    [items, tab, lastEdit]
-  );
+  /** 수동 분석(사람이 3D 로 보정한 값) — 파일 이름으로 카드에 함께 보여 준다 */
+  const manualByFile = useMemo(() => {
+    const m = new Map<string, ManualRef>();
+    for (const r of data?.state.manual_refs ?? []) m.set(`${r.file.normalize("NFC")}#${r.kick}`, r);
+    return m;
+  }, [data]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().normalize("NFC").toLowerCase();
+    // 파일 이름을 찾으면 탭과 상관없이 전체에서 찾는다 (예: '06' → 06.MP4 가 어느 탭에 있든 보인다)
+    if (q) return items.filter((i) => i.video.file.normalize("NFC").toLowerCase().includes(q));
+    if (tab === "all") return items;
+    if (tab === "truth") return items.filter((i) => hasTruth(i.kick));
+    if (tab === "youtube") return items.filter((i) => i.video.info?.source);
+    if (tab === "edited") return items.filter((i) => i.kick && lastEdit.has(`${i.video.id}#${i.kick.kick}`));
+    if (GROUP[tab]) return items.filter((i) => GROUP[tab].includes(i.status));
+    return items.filter((i) => i.status === tab);
+  }, [items, tab, lastEdit, query]);
   // 휴대폰 데이터·DB 읽기를 아끼려고 카드(이미지)는 12개씩만 띄운다
   const [limit, setLimit] = useState(PAGE);
   const shown = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
@@ -297,21 +320,46 @@ export default function RefautoAdminPage() {
         {worker?.cv && worker.cv_expected && worker.cv !== worker.cv_expected && (
           <div className="rounded-lg border border-yellow-300/30 bg-yellow-300/10 px-3 py-2 text-sm text-yellow-100">
             Mac 의 OpenCV 판({worker.cv})이 검증한 판({worker.cv_expected})과 달라 검출 결과가 다를 수 있습니다. Mac 에서{" "}
-            <code className="font-mono">bash scripts/refauto/install_launchd.sh /Volumes/64B/freekick</code> 를 한 번 실행하세요.
+            <code className="font-mono">bash scripts/refauto/install_launchd.sh /Volumes/KICKDOSA/freekick</code> 를 한 번 실행하세요.
           </div>
         )}
         {message && <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm">{message}</div>}
 
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setLimit(PAGE);
+              }}
+              placeholder="파일 이름 찾기 (예: 06, IMG_0024)"
+              className="w-full rounded-lg bg-white/5 border border-white/10 pl-9 pr-3 py-2 text-base sm:text-sm"
+            />
+          </div>
+          <button
+            onClick={() => setMoreTabs((v) => !v)}
+            className={`shrink-0 rounded-lg border px-3 py-2 text-sm ${moreTabs ? "border-[var(--color-neon-green)]/50 text-[var(--color-neon-green)]" : "border-white/15 text-gray-300"}`}
+          >
+            세부 보기
+          </button>
+        </div>
+
         <div className="-mx-4 px-4 flex gap-2 overflow-x-auto whitespace-nowrap pb-1 sm:mx-0 sm:px-0 sm:flex-wrap sm:overflow-visible">
-          {TABS.filter((t) => (t === "edited" ? lastEdit.size : counts[t]) || t === "review" || t === "all").map((t) => (
+          {(moreTabs ? TABS : MAIN_TABS)
+            .filter((t) => (t === "edited" ? lastEdit.size : counts[t]) || t === "review" || t === "all" || (!moreTabs && t !== "B"))
+            .map((t) => (
             <button
               key={t}
               onClick={() => {
                 setTab(t);
+                setQuery("");
                 setLimit(PAGE);
               }}
               className={`shrink-0 rounded-full px-3 py-2 sm:py-1.5 text-sm border ${
-                tab === t ? "bg-[var(--color-neon-green)] text-black border-transparent" : "border-white/15 text-gray-300 hover:bg-white/5"
+                tab === t && !query ? "bg-[var(--color-neon-green)] text-black border-transparent" : "border-white/15 text-gray-300 hover:bg-white/5"
               }`}
             >
               {TAB_KO[t] ?? STATUS_KO[t]} {t === "edited" ? lastEdit.size : (counts[t] ?? 0)}
@@ -319,7 +367,8 @@ export default function RefautoAdminPage() {
           ))}
         </div>
 
-        {tab === "manual_refs" ? (
+        {query && <p className="text-xs text-gray-400 -mt-2">&quot;{query}&quot; 찾은 결과 {filtered.length}개 (모든 탭에서)</p>}
+        {tab === "manual_refs" && !query ? (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-gray-400 text-left">
@@ -385,6 +434,9 @@ export default function RefautoAdminPage() {
                         </span>
                       </div>
                     )}
+                    {k && manualByFile.get(`${it.video.file.normalize("NFC")}#${k.kick}`) && (
+                      <ManualLine m={manualByFile.get(`${it.video.file.normalize("NFC")}#${k.kick}`)!} />
+                    )}
                     {(k?.notes ?? []).length > 0 && <div className="text-xs text-gray-400">{k!.notes!.join(" · ")}</div>}
                     {reasons.filter(Boolean).length > 0 && (
                       <ul className="list-disc pl-4 text-xs text-gray-400 space-y-0.5">
@@ -432,9 +484,25 @@ export default function RefautoAdminPage() {
                             <RotateCcw size={14} /> 되돌리기
                           </button>
                         )}
-                        {k.status !== "rejected" && (
+                        {(k.status === "rejected" || k.status === "manual") && k.source === "manual" && (
                           <button
-                            onClick={() => void post("/api/admin/refauto/edits", { videoId: it.video.id, kick: k.kick, action: "reject" }, "제외했습니다.")}
+                            onClick={() =>
+                              void post(
+                                "/api/admin/refauto/edits",
+                                { videoId: it.video.id, kick: k.kick, action: "restore" },
+                                k.status === "rejected"
+                                  ? "제외를 취소했습니다. Mac 이 다시 계산해 자동 판정으로 돌려놓습니다."
+                                  : "확정을 취소했습니다. Mac 이 다시 계산해 자동 판정으로 돌려놓습니다."
+                              )
+                            }
+                            className="flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-sm"
+                          >
+                            <RotateCcw size={14} /> {k.status === "rejected" ? "제외 취소" : "확정 취소"}
+                          </button>
+                        )}
+                        {!EXCLUDED.has(k.status) && (
+                          <button
+                            onClick={() => void post("/api/admin/refauto/edits", { videoId: it.video.id, kick: k.kick, action: "reject" }, "제외했습니다. '제외' 탭으로 옮겼어요.")}
                             className="flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-sm"
                           >
                             <X size={14} /> 제외
@@ -486,7 +554,26 @@ export default function RefautoAdminPage() {
   );
 }
 
-const ACTION_KO: Record<string, string> = { recompute: "다시 계산", accept: "확정 기록", reject: "제외 기록", keep: "자동 제외 되돌리기" };
+const ACTION_KO: Record<string, string> = {
+  recompute: "다시 계산",
+  accept: "확정 기록",
+  reject: "제외 기록",
+  keep: "자동 제외 되돌리기",
+  restore: "제외·확정 취소",
+};
+
+/** 사람이 골대·선·사람 키로 3D 보정한 값 (수동 분석) */
+function ManualLine({ m }: { m: ManualRef }) {
+  return (
+    <div className="rounded-lg border border-[var(--color-neon-green)]/30 bg-[var(--color-neon-green)]/5 px-2.5 py-1.5 text-xs text-gray-200">
+      <span className="text-[var(--color-neon-green)] font-semibold">사람 3D 보정 {m.status === "manual" ? "확정" : "추정"}</span>{" "}
+      <span className="font-mono">
+        {m.speed_kmh.toFixed(1)} km/h{m.speed_range ? ` (${m.speed_range[0]}~${m.speed_range[1]})` : ""}
+      </span>
+      {m.result ? ` · ${m.result}` : ""}
+    </div>
+  );
+}
 
 /** 수정 요청 진행: 대기 중 → Mac 계산 중 → 반영됨(전후 결과) / 실패. 최근 24시간 것만 */
 function EditStatus({ edit, macAt }: { edit?: Edit; macAt?: string }) {

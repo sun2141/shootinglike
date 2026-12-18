@@ -5,6 +5,15 @@
 
 ---
 
+## 2026-12-18 · Claude — 관리자 레퍼런스: 제외한 킥이 다시 '확인 필요'로 뜨던 것 + 보기 편하게
+
+- 원인 1 (Mac): `pipeline.process` 가 카메라 보정·공 추적·골대 없이 재기 실패로 일찍 끝난 킥은 사람 결정(sidecar `rejected`)을 보지 않고 `review` 로 남김 → 다시 계산되면 제외한 영상이 '확인 필요'로 돌아옴(예: yt_3MM_recW13k 등 6개, 12-16 에 제외했는데 원장은 review). 이제 루프 끝에서 모든 킥에 사람 결정을 적용(제외는 항상, 확정은 궤적이 있을 때).
+- 원인 2 (서버): Mac 이 계산하는 동안 누른 확정·제외는 Mac 이 옛 판정을 올리면 덮어써짐. `sync` 가 그 킥에 대기 중(pending/working) accept/reject 요청이 있으면 화면 판정을 유지.
+- 새 동작 `restore` (제외·확정 취소): 서버는 대기 중 accept/reject 를 취소, Mac 은 sidecar 의 rejected/accepted 를 지우고 keep 표시 후 다시 계산 (`review.sidecar_update`, `cloud.py`).
+- 화면(`/admin/refauto`): 큰 탭 6개(확인 필요 · 확정[자동+수동] · 추정 · 측정 불가 · 제외[직접+자동+프리킥 아님] · 전체) + '세부 보기'로 기존 세부 탭. 파일 이름 찾기(모든 탭에서). 확인 필요가 비면 '확정' 탭부터. 카드에 사람 3D 보정값(수동 분석) 표시, 제외한 카드에 '제외 취소'·직접 확정 카드에 '확정 취소'. 설치 안내 경로를 `/Volumes/KICKDOSA/freekick` + `REFCOLLECT=0` 으로.
+- 06.MP4: SD `freekick/1_확정/06.MP4`, DB 에는 '수동 확정'(자동 61.4 km/h, 사람 추정 47 km/h 43~50) — 기본 탭(측정 불가)과 가로로 긴 탭 줄 끝에 있어 안 보였음.
+- 후속: Mac 은 저장소의 py 를 바로 쓰므로 git pull 만 하면 됨(이 Mac 은 이미 최신).
+
 ## 2026-12-18 · Claude — 영상 폴더를 128GB SD카드(KICKDOSA)로 옮김 (Mac 설정만, 코드 변경 없음)
 
 - 사용자: SD카드를 킥도사 전용으로. 128GB SD 를 exFAT `KICKDOSA` 로 포맷, USB `64B/freekick` 전체(1335개, 11.4GB)를 `/Volumes/KICKDOSA/freekick` 으로 복사·검증(개수·바이트 일치, 42개 md5).

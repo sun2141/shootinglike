@@ -239,7 +239,7 @@ def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
     }
 
 
-STATUS_KO = {"A": "확정", "B": "추정", "review": "확인 필요", "manual": "수동 확정", "rejected": "제외",
+STATUS_KO = {"A": "확정", "B": "추정", "review": "확인 필요", "manual": "수동 확정", "rejected": "제외", "not_freekick": "프리킥 아님",
              "not_measurable": "측정 불가", "auto_excluded": "자동 제외"}
 
 
@@ -362,7 +362,7 @@ def cycle(folder, base):
             k_ = next((k for k in (v_ or {}).get("kicks", []) if k.get("kick") == e["kick"]), None)
             before[e["id"]] = kick_brief(k_)
         work = [{"id": e["id"], "status": "working", "result": "Mac 다시 계산 중"} for e in edits
-                if e["action"] in ("recompute", "keep") and led["videos"].get(e["videoId"])]
+                if e["action"] in ("recompute", "keep", "restore") and led["videos"].get(e["videoId"])]
         if work and api is not None:
             try:
                 api.call("PATCH", "/api/admin/refauto/edits", {"items": work})
@@ -390,9 +390,10 @@ def cycle(folder, base):
             if e["action"] == "recompute":
                 sidecar_update(video, e["kick"], e.get("meta") or {}, e.get("clicks"), recompute=True)
                 redo.add(name)
-            elif e["action"] == "keep":
+            elif e["action"] in ("keep", "restore"):
                 # 자동 제외 되돌리기 → 다시 계산 (keep 표시가 있으면 다시는 자동 제외하지 않는다)
-                sidecar_update(video, e["kick"], None, None, "keep")
+                # restore: 사람이 제외·확정한 것을 지우고 다시 계산
+                sidecar_update(video, e["kick"], None, None, e["action"])
                 redo.add(name)
             else:
                 flag = "accepted" if e["action"] == "accept" else "rejected"

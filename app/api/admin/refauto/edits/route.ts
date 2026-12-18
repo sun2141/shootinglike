@@ -102,7 +102,8 @@ function cleanMeta(m: unknown) {
 
 /**
  * 관리자 화면 → 수정 요청.
- *   {videoId, kick, action: accept|reject|recompute|keep, meta?, clicks?}   (keep: 자동 제외 되돌리기)
+ *   {videoId, kick, action: accept|reject|recompute|keep|restore, meta?, clicks?}
+ *   (keep: 자동 제외 되돌리기, restore: 사람이 제외·확정한 것 되돌리기 → Mac 이 결정을 지우고 다시 계산)
  *   {videoId, kick, action: truth, truth?: {value, unit, device, note} | null, penalty?: boolean | null}
  * 확정·제외는 화면에 바로 반영하고, Mac 이 켜지면 영상 옆 메모(.json)에도 남긴다.
  */
@@ -162,6 +163,13 @@ export async function POST(req: Request) {
     where: { videoId, kick, status: "pending", action },
     data: { status: "superseded", doneAt: new Date() },
   });
+  if (action === "restore") {
+    // 되돌리기: 아직 Mac 이 반영하지 않은 확정·제외 요청은 취소
+    await prisma.refautoEdit.updateMany({
+      where: { videoId, kick, status: "pending", action: { in: ["accept", "reject"] } },
+      data: { status: "superseded", doneAt: new Date() },
+    });
+  }
   const edit = await prisma.refautoEdit.create({
     data: {
       videoId,

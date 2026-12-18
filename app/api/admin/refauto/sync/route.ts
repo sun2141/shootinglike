@@ -41,6 +41,14 @@ export async function POST(req: Request) {
     await prisma.$transaction(async (tx) => {
       await tx.refautoVideo.upsert({ where: { id }, update: videoData, create: { id, ...videoData } });
       const old = await tx.refautoKick.findMany({ where: { videoId: id } });
+      // 화면에서 확정·제외를 눌렀는데 Mac 이 아직 반영하지 않은 킥: Mac 이 보낸 옛 판정으로 덮어쓰지 않는다
+      // (Mac 이 계산하는 동안 누른 제외가 '확인 필요'로 되돌아가던 문제)
+      const decided = new Map<number, string>();
+      const openEdits = await tx.refautoEdit.findMany({
+        where: { videoId: id, action: { in: ["accept", "reject"] }, status: { in: ["pending", "working"] } },
+        orderBy: { createdAt: "asc" },
+      });
+      for (const e of openEdits) decided.set(e.kick, e.action === "accept" ? "manual" : "rejected");
       const keepRef = new Map(old.map((k) => [k.kick, k.referenceId]));
       // 화면에서 입력한 정답(truth·penalty)은 Mac 이 아직 모르는 사이에 다시 올려도 지워지지 않게 남긴다
       const keepTruth = new Map<number, Record<string, unknown>>();
@@ -60,9 +68,10 @@ export async function POST(req: Request) {
           kd.truth = prev.truth;
           kd.penalty = prev.penalty;
         }
+        const human = decided.get(kick);
         const data = {
-          status: str(k.status, 40) ?? "review",
-          source: str(k.source, 40) ?? "auto",
+          status: human ?? str(k.status, 40) ?? "review",
+          source: human ? "manual" : (str(k.source, 40) ?? "auto"),
           reasons: json(k.reasons ?? []) as Prisma.InputJsonValue,
           notes: json(k.notes ?? []) as Prisma.InputJsonValue,
           speedKmh: num(k.speedKmh),

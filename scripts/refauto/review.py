@@ -49,10 +49,15 @@ def sidecar_update(video, kick, meta, clicks, flag=None, recompute=False):
         if recompute:
             # 몇 번째 다시 계산인지 (두 번 넘게 실패하면 자동 제외 — exclude.py)
             c["recomputes"] = int(c.get("recomputes") or 0) + 1
-        if flag == "keep":
+        if flag in ("keep", "restore"):
             # 자동 제외 되돌리기: 다시는 자동 제외하지 않는다
             c["recomputes"] = 0
-        if flag:
+        if flag == "restore":
+            # 사람이 제외·확정한 것 되돌리기: 결정을 지우고 다시 계산 → 자동 판정으로 돌아간다
+            c.pop("rejected", None)
+            c.pop("accepted", None)
+            c["keep"] = True
+        elif flag:
             c[flag] = True
     p.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
 

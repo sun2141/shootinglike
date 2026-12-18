@@ -40,7 +40,7 @@ const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const COLLECT_EVERY = 6 * HOUR;
 const ANALYZE_EVERY = 5 * MIN;
-const INSTALL_CMD = "bash scripts/refauto/install_launchd.sh /Volumes/64B/freekick";
+const INSTALL_CMD = "REFCOLLECT=0 bash scripts/refauto/install_launchd.sh /Volumes/KICKDOSA/freekick";
 
 function ago(ms: number) {
   if (!Number.isFinite(ms)) return "기록 없음";
@@ -111,7 +111,7 @@ export function buildStatus(s: StatusInput) {
     steps.push({ n: 2, title: "영상 분석", tone: "wait", status: "일시정지 (USB 안전 분리 중)", next: "USB 를 다시 꽂으면 5분 안에 이어서" });
   } else if (usbOut) {
     steps.push({ n: 2, title: "영상 분석", tone: "warn", status: `USB 영상 폴더가 안 보여 멈춤 · 마지막 분석 ${ago(wAge)}`, next: "USB 를 꽂으면 5분 안에 이어서" });
-    if (!needs.some((n) => n.key === "wait")) needs.push({ key: "usb", title: "USB 를 Mac 에 꽂아 주세요", detail: "영상 분석은 USB 의 영상 폴더(/Volumes/64B/freekick)가 있어야 돕니다. Mac 은 켜져 있습니다." });
+    if (!needs.some((n) => n.key === "wait")) needs.push({ key: "usb", title: "SD카드(KICKDOSA)를 Mac 에 꽂아 주세요", detail: "영상 분석은 SD카드의 영상 폴더(/Volumes/KICKDOSA/freekick)가 있어야 돕니다. Mac 은 켜져 있습니다." });
   } else if (analyzing) {
     const nextAt = Math.max(wAt || 0, hAt || 0) + ANALYZE_EVERY;
     steps.push({
