@@ -1382,7 +1382,12 @@ function Editor({
             </>
           )}
           <div className="flex items-center gap-2 px-3 py-1.5 text-xs sm:text-sm text-gray-200 bg-white/5">
-            <span className="min-w-0 flex-1 break-keep">{hint}</span>
+            <span className="min-w-0 flex-1 break-keep">
+              {hint}
+              {(k.data as { archived?: boolean } | null)?.archived && !clip ? (
+                <span className="block text-[11px] text-gray-400">짧은 영상·다른 장면은 SD카드에 보관됨 — 되살리면 다시 올라와요</span>
+              ) : null}
+            </span>
             <button
               type="button"
               onClick={() => stepZoom(-1)}

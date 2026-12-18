@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-12-18 · Claude — Neon 용량 줄이기(SD카드 보관) · 06번 원래대로 확정 · 야구 실험 패키지 페이지
+
+- **Neon**: 351MB → 93MB. 대부분이 `RefautoImage`(확인용 사진·짧은 영상)였고, 그중 자동 제외·측정 불가 킥의 짧은 영상(clip)·후보 장면 451개(248MB)와 어떤 킥도 안 쓰는 이미지를 SD카드 `/Volumes/KICKDOSA/db-archive/2026-12-18-refauto-images/`(파일 + manifest.json + kicks.ndjson, sha1 확인)로 옮기고 DB 에서 지운 뒤 `vacuum full`. 해당 킥은 `data.archived=true`, `data.clip=null`, `candidateFrames=[]`. 카드용 첫 장면·궤적 그림은 남김.
+  - 도구: `node --env-file=.env.local scripts/refauto/db_archive.mjs size|export|verify|prune|restore <폴더>` (restore 로 되살리기).
+  - Mac 워커(`cloud.py kick_payload`): 자동 제외·측정 불가 킥은 clip·후보 장면을 안 올림 (`SLIM_STATUSES`). PAYLOAD 는 안 올려서 다시 올리기 없음. 되살리면 다시 계산되며 그때 올라감.
+  - 서버: `sync` 끝에 하루 넘은 '안 쓰는 이미지' 지움, `images` check 때 이미 있는 이미지는 createdAt 을 새로(지우기에 안 걸리게). 수정 화면에 "SD카드에 보관됨" 안내.
+- **06.MP4**: 사용자 요청으로 유소년·4호 설정을 되돌려(성인·5호) 다시 계산 → 61.4 km/h 수동 확정(원래 값). 카탈로그(~/sports-data)에는 "실제는 유소년 골대·4호 공, 앱 값은 정답 아님, 사람 3D 47 km/h(43~50) 참고"로 적음.
+- **/admin/experiments** (새): "야구 공 검출기 실험 패키지" — 영상 폴더를 고르면 브라우저에서 zip(영상 + truth.json + detector.py + GPT_PROMPT.md + baseline_summary.csv) 을 만들어 받음, 안내문 복사, ChatGPT 열기. 480MB 넘으면 나눔. 키트 파일은 `lib/experiments/baseball/` (Statcast 정답은 내부용이라 관리자 API `/api/admin/experiments/baseball` 로만 내줌, `outputFileTracingIncludes`). zip 은 `lib/zip.ts`(저장만).
+  - SD카드 `KICKDOSA/sports-data/baseball/GPT용 패키지 만들기.command` 로도 같은 zip.
+  - 기준 검출기(밝은 작은 점 + 원근 움직임) 결과: 속도 오차 중앙값 33% 지만 눈으로 보면 20개 모두 공 아님(모자·글자·로고). 이것을 GPT 가 고쳐 보는 것이 실험.
+  - 알게 된 것: MLB 클립 머리글 fps 120·240 은 틀림 — 실제는 모두 약 60fps (프레임 시각 사용). 이전 보고의 120·240fps 는 잘못.
+
 ## 2026-12-18 · Claude — 관리자 레퍼런스: 제외한 킥이 다시 '확인 필요'로 뜨던 것 + 보기 편하게
 
 - 원인 1 (Mac): `pipeline.process` 가 카메라 보정·공 추적·골대 없이 재기 실패로 일찍 끝난 킥은 사람 결정(sidecar `rejected`)을 보지 않고 `review` 로 남김 → 다시 계산되면 제외한 영상이 '확인 필요'로 돌아옴(예: yt_3MM_recW13k 등 6개, 12-16 에 제외했는데 원장은 review). 이제 루프 끝에서 모든 킥에 사람 결정을 적용(제외는 항상, 확정은 궤적이 있을 때).

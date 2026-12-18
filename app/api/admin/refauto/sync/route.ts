@@ -103,5 +103,13 @@ export async function POST(req: Request) {
       await prisma.refautoState.upsert({ where: { key }, update: { value }, create: { key, value } });
     }
   }
+  // 다시 계산으로 어떤 킥도 안 쓰게 된 이미지·영상은 지운다 (하루 넘은 것만 — 올리는 중인 것은 건드리지 않음)
+  await prisma
+    .$executeRawUnsafe(
+      `delete from "RefautoImage" i where i."createdAt" < now() - interval '1 day' and not exists (
+         select 1 from "RefautoKick" k where i.id in (k."overlayImageId", k."frameImageId", k.data->'clip'->>'imageId')
+           or coalesce(k."candidateFrames",'[]'::jsonb) @> jsonb_build_array(jsonb_build_object('imageId', i.id)))`
+    )
+    .catch(() => 0);
   return NextResponse.json({ synced: n });
 }

@@ -30,6 +30,7 @@ from review import sidecar_update
 from upload import token
 
 IMG_W = 1280            # 올리는 이미지 가로 (DB 용량을 아끼려고 줄인다)
+SLIM_STATUSES = ("auto_excluded", "not_measurable")
 PAYLOAD = "p3"          # 올리는 모양이 바뀌면 올리기를 한 번 다시 한다 (p2: 출처·정답·킥 지점 좌표, p3: 촬영 구도·촬영 시각)
 BATCH_BYTES = 3_000_000  # Vercel 요청 한도 4.5MB 안쪽
 
@@ -191,8 +192,11 @@ def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
     fr = out / "frames" / f"{stem}_k{k.get('kick')}.jpg"
     ov_i = encode(ov) if ov.exists() else None
     fr_i = encode(fr) if fr.exists() else None
+    # 자동 제외·측정 불가 킥은 확인용 짧은 영상·후보 장면을 올리지 않는다 (DB 용량 — 원본은 SD카드에 있고,
+    # 관리자 화면에서 되살리면 다시 계산되며 그때 올라간다). 카드에 보일 첫 장면·궤적 그림만 올린다
+    slim = k.get("status") in SLIM_STATUSES
     cands = []
-    for c in k.get("candidates", []) or []:
+    for c in ([] if slim else (k.get("candidates", []) or [])):
         ci = encode(out / "frames" / c["file"], 960)
         if ci:
             imgs.append(ci)
@@ -202,7 +206,7 @@ def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
             imgs.append(i)
     # 확인용 짧은 영상 (수정 화면에서 넘겨 보며 공·골대를 찍는다). 이미지와 같은 표에 mime 만 다르게
     clip_i = None
-    cl = k.get("clip") or None
+    cl = None if slim else (k.get("clip") or None)
     if cl:
         cp = out / "clips" / cl["file"]
         if cp.exists() and 0 < cp.stat().st_size <= 1_400_000:

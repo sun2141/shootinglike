@@ -26,6 +26,8 @@ export async function POST(req: Request) {
     const ids = body.check.filter((x: unknown) => typeof x === "string" && IMAGE_ID.test(x)).slice(0, 500);
     const have = await prisma.refautoImage.findMany({ where: { id: { in: ids } }, select: { id: true } });
     const haveSet = new Set(have.map((h) => h.id));
+    // 다시 쓰일 이미지: 시각을 새로 해 두어 동기화 뒤 '안 쓰는 이미지 지우기'(하루 넘은 것)에 걸리지 않게 한다
+    if (have.length) await prisma.refautoImage.updateMany({ where: { id: { in: [...haveSet] } }, data: { createdAt: new Date() } });
     return NextResponse.json({ missing: ids.filter((id: string) => !haveSet.has(id)) });
   }
 
