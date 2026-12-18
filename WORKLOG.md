@@ -5,6 +5,21 @@
 
 ---
 
+## 2026-12-18 · Claude — 영상 폴더를 128GB SD카드(KICKDOSA)로 옮김 (Mac 설정만, 코드 변경 없음)
+
+- 사용자: SD카드를 킥도사 전용으로. 128GB SD 를 exFAT `KICKDOSA` 로 포맷, USB `64B/freekick` 전체(1335개, 11.4GB)를 `/Volumes/KICKDOSA/freekick` 으로 복사·검증(개수·바이트 일치, 42개 md5).
+- Mac launchd `com.shootinglike.refauto` plist 경로를 `/Volumes/KICKDOSA/freekick` 으로 바꿈(원본 `~/.refauto/plist-backup-20261218/`). 첫 실행 정상, 공개 현황 running·usb true.
+- `~/sports-data/soccer/freekick` → SD, 야구 videos 폴더도 SD 로 링크. npm 캐시 비움(17GB → 1.4GB).
+- 앞으로 설치 명령은 `bash scripts/refauto/install_launchd.sh /Volumes/KICKDOSA/freekick` (REFCOLLECT=0 권장 — 유튜브 수집 중단).
+
+## 2026-12-18 · Claude — 종목별 데이터·측정 방법 정리 원칙 (`docs/SPORTS_DATA.md`)
+
+- 사용자: 앱은 축구용, 다른 종목 데이터는 명확히 구분해 모으고, 공통 방법과 종목별 값을 나눠 정리하면서 개발.
+- 세 층: 공통 방법(검출·추적·보정·거리÷시간) / 종목 값(공 지름·항력·회전·구도) / 앱 적용(축구 정답으로 검증된 것만). 다른 종목 데이터로 공식 숫자를 맞추지 않음.
+- 데이터는 저장소 밖 Mac `~/sports-data/` (catalog.jsonl 한 줄 = 클립 하나, 종목·출처·사용조건·정답·구도·용도). 축구는 USB `freekick` 을 링크만.
+- 야구: MLB Savant 경기 717942 투구 40개 정답 확보, 영상은 서버 403 으로 못 받음. 앱 코드 변경 없음.
+- catalog 필드: camera(tripod|handheld|broadcast)·view(side|rear_diag|toward_camera)·ball.mass_kg·truth.source/accuracy·scene.known_lengths·tests(방법 번호 1~9, 문서 5절).
+- 유튜브 레이더 수집 중단 (사용자 결정): Mac 에서 `launchctl disable` + `bootout` 으로 `com.shootinglike.refcollect` 만 끔. 분석 워커 `com.shootinglike.refauto` 는 그대로. 코드·plist 그대로. 다시 켜기: `launchctl enable gui/$(id -u)/com.shootinglike.refcollect && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.shootinglike.refcollect.plist`.
 ## 2026-12-16 · Claude — 프리킥 측정: 갤럭시가 아이폰보다 15% 낮게 나오던 것
 
 - 같은 영상(IMG_0025, 소니 1080p60)이 아이폰 86 km/h, 갤럭시 S25·S22(카톡 인앱) 73 km/h. 프레임을 정확히 푼 계산(Node `NodeSource`, 데스크톱 크롬 두 방식)은 85.7 km/h·20.7 m → 안드로이드의 '재생하며 읽기'(rVFC + 프레임마다 멈춤)가 그림을 시각보다 늦게 붙임.
