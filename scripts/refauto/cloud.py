@@ -315,6 +315,35 @@ def digest(v, truth=None):
 
 
 # ------------------------------------------------------------ 한 번 돌기
+def apply_human_flags(folder, led, log=print):
+    """영상 옆 메모(.json)의 사람 결정(제외·확정)을 원장 판정에 맞춘다.
+    예전 계산이 실패한 킥에 결정을 적용하지 않아 제외한 킥이 '확인 필요'로 남아 있던 것을 고친다 (다시 계산 없이)."""
+    fixed = 0
+    for v in led["videos"].values():
+        if not v.get("kicks"):
+            continue
+        video = lib.path_of(folder, v)
+        side = video.with_suffix(".json") if video else None
+        if not side or not side.exists():
+            continue
+        try:
+            clicks = json.loads(side.read_text(encoding="utf-8")).get("clicks") or {}
+        except Exception:
+            continue
+        for k in v["kicks"]:
+            human = clicks.get(str(k.get("kick"))) or {}
+            want = None
+            if human.get("rejected"):
+                want = "rejected"
+            elif human.get("accepted") and k.get("fit"):
+                want = "manual"
+            if want and k.get("status") != want:
+                log(f"  사람 결정 반영: {v['file']} 킥{k.get('kick')} {k.get('status')} → {want}")
+                k["status"], k["source"] = want, "manual"
+                fixed += 1
+    return fixed
+
+
 def heartbeat(base, folder, usb, paused=False):
     """관리자 대시보드가 'Mac 꺼짐'과 'USB 빠짐·일시정지'를 구별하도록 살아 있다는 신호만 보낸다 (실패해도 무시)."""
     tok = token()
@@ -415,6 +444,12 @@ def cycle(folder, base):
 
         # 2) 새 영상
         run(folder)
+
+        led = load_ledger(out)
+        if apply_human_flags(folder, led):
+            save_ledger(out, led)
+            lib.organize(folder, led)
+            save_ledger(out, led)
 
         lib.backup(folder, out / "ledger.json")
         if api is None:
