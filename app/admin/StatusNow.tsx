@@ -39,7 +39,7 @@ type Step = { n: number; title: string; tone: Tone; status: string; next?: strin
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const COLLECT_EVERY = 6 * HOUR;
-const ANALYZE_EVERY = 5 * MIN;
+const ANALYZE_EVERY = 30 * MIN; // Mac 은 5분마다 USB 를 보지만 서버에는 결과가 있을 때·30분마다만 연락 (DB 비용)
 const INSTALL_CMD = "REFCOLLECT=0 bash scripts/refauto/install_launchd.sh /Volumes/KICKDOSA/freekick";
 
 function ago(ms: number) {
@@ -73,9 +73,9 @@ export function buildStatus(s: StatusInput) {
   const wAge = now - wAt; // NaN → 비교가 모두 false
   const cAge = now - cAt;
   const hAge = now - hAt;
-  const hbFresh = hAge < 20 * MIN;
+  const hbFresh = hAge < 45 * MIN;
   // 결과 올리기(worker)는 한 번 돌 때 끝에 오고, heartbeat 는 시작할 때도 온다 — 긴 분석(최대 약 1시간) 중에도 '돌아가는 중'
-  const analyzing = wAge < 20 * MIN || (s.heartbeat?.usb === true && !s.heartbeat?.paused && hAge < 90 * MIN);
+  const analyzing = wAge < 45 * MIN || (s.heartbeat?.usb === true && !s.heartbeat?.paused && hAge < 90 * MIN);
   const collectorAlive = cAge < COLLECT_EVERY + HOUR;
   const usbOut = (hbFresh && s.heartbeat?.usb === false) || (!analyzing && !hbFresh && collectorAlive);
   const paused = hbFresh && s.heartbeat?.paused === true;
@@ -108,9 +108,9 @@ export function buildStatus(s: StatusInput) {
 
   // ② 영상 분석
   if (paused) {
-    steps.push({ n: 2, title: "영상 분석", tone: "wait", status: "일시정지 (USB 안전 분리 중)", next: "USB 를 다시 꽂으면 5분 안에 이어서" });
+    steps.push({ n: 2, title: "영상 분석", tone: "wait", status: "일시정지 (USB 안전 분리 중)", next: "USB 를 다시 꽂으면 바로 이어서" });
   } else if (usbOut) {
-    steps.push({ n: 2, title: "영상 분석", tone: "warn", status: `USB 영상 폴더가 안 보여 멈춤 · 마지막 분석 ${ago(wAge)}`, next: "USB 를 꽂으면 5분 안에 이어서" });
+    steps.push({ n: 2, title: "영상 분석", tone: "warn", status: `USB 영상 폴더가 안 보여 멈춤 · 마지막 분석 ${ago(wAge)}`, next: "USB 를 꽂으면 바로 이어서" });
     if (!needs.some((n) => n.key === "wait")) needs.push({ key: "usb", title: "SD카드(KICKDOSA)를 Mac 에 꽂아 주세요", detail: "영상 분석은 SD카드의 영상 폴더(/Volumes/KICKDOSA/freekick)가 있어야 돕니다. Mac 은 켜져 있습니다." });
   } else if (analyzing) {
     const nextAt = Math.max(wAt || 0, hAt || 0) + ANALYZE_EVERY;
@@ -119,7 +119,7 @@ export function buildStatus(s: StatusInput) {
       title: "영상 분석",
       tone: "ok",
       status: `돌아가는 중 · 마지막 신호 ${ago(Math.min(...[wAge, hAge].filter(Number.isFinite)))}`,
-      next: `다음 확인 ${nextAt > now ? `약 ${clock(nextAt, now)}` : "곧"} (5분마다 · 새 영상이 들어오면 바로)`,
+      next: `다음 확인 ${nextAt > now ? `약 ${clock(nextAt, now)}` : "곧"} (서버 연락 30분마다 · 새 영상 결과는 바로)`,
     });
   } else {
     steps.push({ n: 2, title: "영상 분석", tone: "off", status: Number.isFinite(wAge) ? `멈춤 · 마지막 분석 ${ago(wAge)}` : "아직 한 번도 실행되지 않음", next: "Mac 이 켜지고 USB 가 꽂히면 시작" });
@@ -141,7 +141,7 @@ export function buildStatus(s: StatusInput) {
     title: "사람 확인",
     tone: s.review ? "warn" : "ok",
     status: s.review ? `확인할 킥 ${s.review}건` : "확인할 킥 없음",
-    next: s.editsPending ? `고친 것 ${s.editsPending}건 Mac 반영 대기 (분석이 돌면 5분 안에)` : s.notMeasurable ? `측정 불가 ${s.notMeasurable}건은 손으로 고치면 살릴 수 있음` : undefined,
+    next: s.editsPending ? `고친 것 ${s.editsPending}건 Mac 반영 대기 (30분 안에)` : s.notMeasurable ? `측정 불가 ${s.notMeasurable}건은 손으로 고치면 살릴 수 있음` : undefined,
     href: s.review ? "/admin/refauto?tab=review" : "/admin/refauto",
   });
   if (s.review) needs.push({ key: "review", title: `확인할 킥 ${s.review}건`, detail: "킥마다 확정 · 제외, 틀렸으면 골대·공을 눌러 고칩니다.", href: "/admin/refauto?tab=review" });

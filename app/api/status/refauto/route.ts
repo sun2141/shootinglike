@@ -45,8 +45,8 @@ export async function GET() {
     const wAge = age(w?.at);
     const hAge = age(hb?.at);
     const cAge = age(c?.at);
-    const hbFresh = hAge < 20 * MIN;
-    const analyzing = wAge < 20 * MIN || (hb?.usb === true && !hb?.paused && hAge < 90 * MIN);
+    const hbFresh = hAge < 45 * MIN; // Mac 은 서버에 30분마다만 연락한다
+    const analyzing = wAge < 45 * MIN || (hb?.usb === true && !hb?.paused && hAge < 90 * MIN);
     const collectorAlive = cAge < 7 * HOUR;
     let state: "running" | "paused" | "usb_missing" | "mac_off" | "never";
     if (!w && !hb && !c) state = "never";

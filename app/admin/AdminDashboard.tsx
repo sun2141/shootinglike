@@ -261,7 +261,7 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
                 </IconBox>
                 <div>
                   <div className="font-semibold">레퍼런스 영상 자동 분석</div>
-                  <p className="text-xs text-gray-400">USB 영상 폴더를 Mac 이 5분마다 분석 → 결과를 여기에 올림</p>
+                  <p className="text-xs text-gray-400">Mac 이 5분마다 USB 영상 폴더를 분석 → 결과가 있을 때·30분마다 여기에 올림</p>
                 </div>
               </div>
               <StatusPill state={data ? workerState : "unknown"} />
@@ -319,6 +319,12 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
           <AccuracyCard a={data?.accuracy} />
         </section>
 
+        {/* 비용 */}
+        <section className="flex flex-col gap-3">
+          <SectionTitle>이번 달 비용 (DB)</SectionTitle>
+          <CostCard token={token} ready={!needToken && stored !== null} />
+        </section>
+
         {/* 데이터베이스 */}
         <section className="flex flex-col gap-3">
           <SectionTitle>데이터베이스 현황</SectionTitle>
@@ -338,7 +344,7 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
                     style={{ width: `${data ? Math.min(100, (100 * data.db.bytes) / DB_LIMIT_BYTES) : 0}%` }}
                   />
                 </div>
-                <p className="mt-1 text-[11px] text-gray-500">Neon Postgres · 무료 플랜 한도 0.5GB 기준 · 그중 확인 이미지 {data ? mb(data.db.images.bytes) : "–"}</p>
+                <p className="mt-1 text-[11px] text-gray-500">Neon Postgres · 0.5GB 참고선 (Launch 플랜은 GB당 월 $0.35) · 그중 확인 이미지 {data ? mb(data.db.images.bytes) : "–"}</p>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -625,6 +631,90 @@ function ErrBox({ title, s, note }: { title: string; s?: ErrSummary; note: strin
       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/5">
         <div className="h-full rounded-full bg-[#ffc53d]" style={{ width: `${Math.min(100, (100 * n) / TARGET_N)}%` }} />
       </div>
+    </div>
+  );
+}
+
+type NeonCost = {
+  configured: boolean;
+  error?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  cuHours?: number;
+  storageGb?: number;
+  transferGb?: number;
+  costSoFar?: number;
+  costMonth?: number;
+  cuHoursMonth?: number;
+};
+
+const USD_KRW = 1450; // 대략 환율 (참고용)
+function usd(x?: number) {
+  if (x === undefined) return "–";
+  return `$${x < 10 ? x.toFixed(2) : x.toFixed(1)}`;
+}
+function krw(x?: number) {
+  return x === undefined ? "" : `약 ${(Math.round((x * USD_KRW) / 100) * 100).toLocaleString("ko-KR")}원`;
+}
+
+/** Neon API 로 이번 사용 기간의 계산 시간·용량·전송량 → 예상 비용. DB 에는 접속하지 않는다 (서버에서 10분 캐시). */
+function CostCard({ token, ready }: { token: string; ready: boolean }) {
+  const [c, setC] = useState<NeonCost | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    let alive = true;
+    void fetch("/api/admin/cost", { headers: token ? { "x-admin-token": token } : {}, cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => alive && setC(j))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [token, ready]);
+
+  const day = (iso?: string) => (iso ? `${new Date(iso).getMonth() + 1}/${new Date(iso).getDate()}` : "");
+  return (
+    <div className="glass-card p-4 sm:p-5 flex flex-col gap-3">
+      <div className="flex items-start gap-3">
+        <IconBox color="#ffc53d">
+          <Gauge size={18} />
+        </IconBox>
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold">Neon 데이터베이스 · Launch 플랜</div>
+          <p className="text-xs text-gray-400">
+            쓴 만큼 냄: 계산 시간 CU-시간당 $0.106 · 저장 GB당 월 $0.35 · 전송 500GB까지 무료. 요청이 5분 없으면 DB 가 잠들어 비용이 멈춥니다.
+          </p>
+        </div>
+      </div>
+      {!c ? (
+        <p className="text-xs text-gray-500">불러오는 중…</p>
+      ) : !c.configured ? (
+        <p className="rounded-lg border border-yellow-300/30 bg-yellow-300/10 px-3 py-2 text-xs text-yellow-100">
+          비용을 보려면 Neon API 키가 필요합니다: Neon 콘솔 → 설정 → API keys 에서 만들고, Vercel 프로젝트 환경변수{" "}
+          <code className="font-mono">NEON_API_KEY</code> 로 넣은 뒤 다시 배포.
+        </p>
+      ) : c.error ? (
+        <p className="rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-xs text-red-200">사용량을 불러오지 못했습니다 ({c.error}).</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-white/5 p-3">
+              <div className="text-[11px] text-gray-400">지금까지 ({day(c.periodStart)}~)</div>
+              <div className="mt-1 font-mono text-xl font-bold">{usd(c.costSoFar)}</div>
+              <div className="text-[11px] text-gray-500">{krw(c.costSoFar)}</div>
+            </div>
+            <div className="rounded-xl bg-white/5 p-3">
+              <div className="text-[11px] text-gray-400">이대로면 한 달 ({day(c.periodEnd)}까지)</div>
+              <div className="mt-1 font-mono text-xl font-bold">{usd(c.costMonth)}</div>
+              <div className="text-[11px] text-gray-500">{krw(c.costMonth)}</div>
+            </div>
+          </div>
+          <p className="text-[11px] text-gray-500">
+            계산 {c.cuHours?.toFixed(1)} CU-시간 (한 달 예상 {c.cuHoursMonth?.toFixed(0)}, 무료 한도는 100) · 저장 {c.storageGb?.toFixed(2)} GB · 전송{" "}
+            {c.transferGb?.toFixed(1)} GB · Neon 의 현재 사용량으로 계산한 예상치라 청구서와 조금 다를 수 있음
+          </p>
+        </>
+      )}
     </div>
   );
 }

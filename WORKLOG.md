@@ -5,6 +5,13 @@
 
 ---
 
+## 2026-12-20 · Claude — DB(Neon) 비용 줄이기 + 관리자 화면에 이번 달 비용
+
+- 배경: 12-20 Neon 무료 플랜 계산 시간(월 100 CU-시간)을 다 써 DB 전체가 멈춤(53000 quota). Mac 워커가 5분마다 서버를 불러 DB 가 한 번도 잠들지 못한 것이 원인으로 보임. 사용자가 Launch 플랜(쓴 만큼, CU-시간 $0.106)으로 올림.
+- `scripts/refauto/cloud.py`: Mac 은 계속 5분마다(+폴더 변경 시) USB 를 보지만, 서버 연락은 '올릴 결과·처리한 수정이 있을 때'와 30분마다(`REFAUTO_CONTACT_MIN`, 기본 30)만. 수정 요청 확인·heartbeat 도 30분마다. 마지막 연락 시각은 `~/.refauto/last_contact`. 화면에서 고친 내용은 최대 30분 뒤 반영. **Mac 에서 `git pull` 해야 적용.**
+- 상태 판단 20분 → 45분: `app/admin/StatusNow.tsx`, `app/api/status/refauto/route.ts`. 안내 문구도 30분 기준으로.
+- 관리자 대시보드에 '이번 달 비용 (DB)' 카드: `/api/admin/cost` → `lib/neon-cost.ts` 가 Neon API(GET /projects/{id}) 의 이번 사용 기간 숫자로 지금까지·한 달 예상 비용(달러·원) 계산. DB 에는 접속 안 함, 서버 메모리 10분 캐시. **필요: Vercel 환경변수 `NEON_API_KEY`** (없으면 카드가 설정 안내만 보임). 프로젝트 id 기본 flat-cherry-47959908 (`NEON_PROJECT_ID` 로 바꿀 수 있음).
+
 ## 2026-12-18 · Claude — 야구 정답 비행 시간 식 바로잡음 (plateTime = 릴리스→홈)
 
 - ChatGPT 실험(사용자 공유)이 짚은 것을 51개 투구로 확인: Statcast `plateTime` 은 **릴리스 → 홈 앞** 시간. 예전 식(50ft 부터로 보고 (60.5−ext−50)/v0 를 더함)은 정답 비행 시간을 길게 잡아 속도가 약 −7.5% 어긋났음 (새 식: 평균 구속과 차이 중앙값 −1%).

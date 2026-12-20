@@ -361,16 +361,43 @@ def heartbeat(base, folder, usb, paused=False):
         print(f"상태 신호 보내기 실패: {e}")
 
 
+# 서버(DB) 연락 줄이기 — Neon 은 요청이 5분 없어야 잠든다. 5분마다 연락하면 하루 종일 깨어 있어 비용이 든다.
+# 그래서 Mac 은 5분마다 USB 를 보되, 서버에는 '올릴 결과가 있을 때'와 '30분마다 한 번'(수정 요청 확인 + 살아 있음)만 연락한다.
+CONTACT_EVERY = int(os.environ.get("REFAUTO_CONTACT_MIN", "30")) * 60
+CONTACT_FILE = lib.STATE_DIR / "last_contact"
+
+
+def contact_due():
+    try:
+        return time.time() - float(CONTACT_FILE.read_text().strip()) >= CONTACT_EVERY - 30
+    except (OSError, ValueError):
+        return True
+
+
+def mark_contact():
+    try:
+        CONTACT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        CONTACT_FILE.write_text(str(time.time()))
+    except OSError:
+        pass
+
+
 def cycle(folder, base):
+    due = contact_due()
     if lib.paused():
         print(f"일시정지 중입니다 ({lib.PAUSE}). USB 안전 분리가 끝나면 풀립니다.")
-        heartbeat(base, folder, folder.exists(), paused=True)
+        if due:
+            heartbeat(base, folder, folder.exists(), paused=True)
+            mark_contact()
         return
     if not folder.exists():
         print(f"{folder} 가 없습니다 (USB 가 빠졌나요?). 다음 실행에 다시 봅니다.")
-        heartbeat(base, folder, False)
+        if due:
+            heartbeat(base, folder, False)
+            mark_contact()
         return
-    heartbeat(base, folder, True)  # 분석이 길어져도 '돌아가는 중'으로 보이게 시작할 때 한 번
+    if due:
+        heartbeat(base, folder, True)  # 분석이 길어져도 '돌아가는 중'으로 보이게 시작할 때 한 번
     tok = token()
     if not tok:
         sys.exit("ADMIN_REFERENCE_TOKEN 을 찾지 못했습니다. .env.local 에 넣거나 환경변수로 주세요.")
@@ -381,12 +408,14 @@ def cycle(folder, base):
         started = time.time()
         led = load_ledger(out)
 
-        # 1) 수정 요청
-        try:
-            edits = api.call("GET", "/api/admin/refauto/edits?status=open")["edits"]
-        except urllib.error.URLError as e:
-            print(f"관리자 서버에 닿지 않습니다 ({e}). 로컬 처리만 합니다.")
-            edits, api = [], None
+        # 1) 수정 요청 (30분마다만 확인 — 화면에서 고친 내용은 최대 30분 뒤 반영)
+        edits = []
+        if due:
+            try:
+                edits = api.call("GET", "/api/admin/refauto/edits?status=open")["edits"]
+            except urllib.error.URLError as e:
+                print(f"관리자 서버에 닿지 않습니다 ({e}). 로컬 처리만 합니다.")
+                edits, api = [], None
         redo, handled, failed = set(), [], []
         # 다시 계산하는 요청: 화면에 'Mac 계산 중' 으로 보이게 하고, 끝나면 전후를 비교해 결과로 남긴다
         before = {}
@@ -465,6 +494,10 @@ def cycle(folder, base):
         # 3) 바뀐 것만 올리기
         led = load_ledger(out)
         truth = load_truth(out)
+        pending = [fp for fp, v in led["videos"].items() if v.get("synced") != digest(v, truth.get(fp))]
+        if not due and not pending and not handled and not failed:
+            print("올릴 것 없음 — 서버 연락은 30분마다만 (DB 가 잠들 수 있게)")
+            return
         n = 0
         for fp, v in led["videos"].items():
             d = digest(v, truth.get(fp))
@@ -508,4 +541,5 @@ def cycle(folder, base):
             "heartbeat": {"at": datetime.now(timezone.utc).isoformat(), "host": socket.gethostname(),
                           "folder": str(folder), "usb": True, "paused": False},
         }})
+        mark_contact()
         print(f"동기화: 영상 {n}개 올림 · 수정 요청 {len(handled)}건 처리")
