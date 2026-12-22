@@ -1,0 +1,280 @@
+"""가상 영상 실험실 Mac 작업: 관리자 화면(/admin/lab)에서 만든 실험을 가져와 영상을 만들고, 앱과 같은 코드로 재고, 결과를 올린다.
+
+refauto.py --cloud 끝에 이어서 불린다 (5분마다). 한 번에 BUDGET 초만 일하고 나머지는 다음 실행에서 잇는다 —
+새 영상 분석이 밀리지 않게. 서버(DB)에는 30분 확인 때와 실험이 끝났을 때만 연락한다.
+영상·중간 결과: <영상 폴더>/_lab/  (같은 조건이면 영상을 다시 만들지 않는다)
+
+손으로 돌리기 (서버 없이):
+    python3 scripts/virtual-lab/lab.py /tmp/lab '{"mode":"virtual","goal":"adult","conds":["fps"],"sources":[]}'
+"""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(HERE.parent / "refauto"))
+sys.path.insert(0, str(HERE))
+import cv2  # noqa: E402
+
+import library as lib  # noqa: E402
+
+CONDS = json.loads((REPO / "lib/virtual-lab/conditions.json").read_text(encoding="utf-8"))
+BUDGET = int(os.environ.get("VLAB_BUDGET_SEC", "240"))
+WORKERS = int(os.environ.get("VLAB_WORKERS", "2"))
+RENDER_V = "r1"              # 그리는 방식이 바뀌면 올린다 → 영상을 새로 만든다
+IMG_W = 720
+
+
+def plan(cfg):
+    """설정 → 영상 목록. 변형은 원본도 함께 재서 '원래 얼마나 맞는지' 를 같이 보인다."""
+    out = []
+    if cfg["mode"] == "virtual":
+        for c in CONDS["virtual"]:
+            if c["id"] in cfg["conds"]:
+                out += [{"cond": c["id"], "step": s["id"], "kick": k, "goal": cfg["goal"]}
+                        for s in c["steps"] for k in range(1, CONDS["kicksPerStep"] + 1)]
+    else:
+        src = [s for s in CONDS["sources"] if s["id"] in cfg["sources"]]
+        out += [{"cond": "orig", "step": "orig", "kick": s["id"], "file": s["file"]} for s in src]
+        for c in CONDS["degrade"]:
+            if c["id"] in cfg["conds"]:
+                out += [{"cond": c["id"], "step": st["id"], "kick": s["id"], "file": s["file"]} for st in c["steps"] for s in src]
+    for i in out:
+        i["id"] = f"{i['cond']}-{i['step']}-{i['kick']}".replace("_", "-").lower()
+    return out
+
+
+def tool(name):
+    """launchd 의 PATH 에는 node 가 없을 수 있다."""
+    p = shutil.which(name)
+    if p:
+        return p
+    for d in ("/opt/homebrew/bin", "/usr/local/bin", *sorted(map(str, Path.home().glob(".nvm/versions/node/*/bin")), reverse=True)):
+        if (Path(d) / name).exists():
+            return str(Path(d) / name)
+    return None
+
+
+def version():
+    r = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
+    return r.stdout.strip() or None
+
+
+def video_for(item, folder, lab):
+    key = json.dumps({k: v for k, v in item.items() if k != "id"}, sort_keys=True) + RENDER_V
+    d = lab / "videos"
+    d.mkdir(parents=True, exist_ok=True)
+    out = d / f"{item['id']}-{hashlib.sha1(key.encode()).hexdigest()[:8]}.mp4"
+    if out.exists() and Path(f"{out}.json").exists():
+        return out
+    tmp = out.with_suffix(".tmp.mp4")
+    if "file" in item:
+        from degrade import degrade
+        src = lib.find(folder, item["file"])
+        if src is None:
+            raise RuntimeError(f"원본 {item['file']} 이 영상 폴더에 없습니다")
+        degrade(src, item["kick"], item["cond"], item["step"], tmp)
+    else:
+        from render import render
+        render(item, tmp)
+    os.replace(f"{tmp}.json", f"{out}.json")
+    os.replace(tmp, out)                     # 영상이 마지막 — 중간에 꺼져도 반쪽 영상을 쓰지 않는다
+    return out
+
+
+def thin(path, n=36):
+    if not path:
+        return None
+    st = max(1, -(-len(path) // n))
+    keep = path[::st]
+    return [[round(p[0], 3), round(p[1], 1), round(p[2], 1)] for p in (keep if keep[-1] == path[-1] else [*keep, path[-1]])]
+
+
+def track_score(truth, res):
+    """정답 궤적과 비교: 골라인까지 장면 중 제자리(공 반지름 정도)를 잡은 수, 엉뚱한 것을 잡은 수."""
+    got, tr = res.get("track") or [], truth.get("track")
+    if not tr:
+        return {"n": None, "good": len(got), "bad": 0}
+    s, half = max(truth["width"], truth["height"]) / 1920, 0.5 / truth["fps"]
+    good = bad = 0
+    for t, u, v in got:
+        m = min(tr, key=lambda p: abs(p[0] - t))
+        if abs(m[0] - t) > half:
+            continue
+        if (m[1] - u) ** 2 + (m[2] - v) ** 2 <= (12 * s) ** 2:
+            good += 1
+        else:
+            bad += 1
+    return {"n": len(tr), "good": good, "bad": bad}
+
+
+VAL = ("speedKmh", "distanceM", "elevDeg", "crossZ")
+
+
+def one(item, folder, lab):
+    r = {"id": item["id"], "cond": item["cond"], "step": item["step"], "kick": item["kick"]}
+    none = {k: None for k in VAL}
+    try:
+        v = video_for(item, folder, lab)
+        truth = json.loads(Path(f"{v}.json").read_text(encoding="utf-8"))
+        res_p = Path(f"{v}.result.json")
+        res_p.unlink(missing_ok=True)
+        npx = tool("npx")
+        env = {**os.environ, "PATH": f"{Path(npx).parent}:{os.environ.get('PATH', '')}"}
+        p = subprocess.run([npx, "--yes", "tsx", str(HERE / "measure.mts"), str(v)], cwd=REPO, env=env, capture_output=True, text=True, timeout=600)
+        if not res_p.exists():
+            raise RuntimeError("측정 프로그램이 멈췄습니다: " + (p.stderr.strip().splitlines() or ["이유 모름"])[-1][:160])
+        res = json.loads(res_p.read_text(encoding="utf-8"))
+        if "error" in res:
+            raise RuntimeError("측정 오류: " + res["error"][:160])
+    except Exception as e:  # noqa: BLE001 — 하나가 실패해도 나머지는 잰다
+        return {**r, "error": str(e)[:240], "truth": none, "app": {**none, "grade": "failed", "reasons": []}}
+    rnd = lambda x: None if x is None else round(float(x), 2)
+    return {
+        **r, "video": v.name, "width": truth["width"], "height": truth["height"],
+        "truth": {**{k: rnd(truth[k]) for k in VAL}, "bounced": truth["bounced"]},
+        "app": {**{k: rnd(res[k]) for k in VAL}, "grade": res["grade"], "reasons": res["reasons"][:3]},
+        "goalAuto": {k: res["goalAuto"][k] for k in ("found", "used", "errPx")},
+        "ballAuto": res["ballAuto"], "tracking": track_score(truth, res),
+        "truthPath": thin(truth["track"]), "appPath": thin(res["track"]), "M": truth.get("M"),
+    }
+
+
+def link_originals(items):
+    """변형 영상의 비교 궤적 = 원본에서 잡은 궤적을 그 변형 화면으로 옮긴 것."""
+    orig = {i["kick"]: i for i in items if i["cond"] == "orig"}
+    for i in items:
+        o, M = orig.get(i["kick"]), i.pop("M", None)
+        if not M or not o or o is i or not o.get("appPath"):
+            continue
+        out = []
+        for t, x, y in o["appPath"]:
+            q = [M[r][0] * x + M[r][1] * y + M[r][2] for r in range(3)]
+            out.append([t, round(q[0] / q[2], 1), round(q[1] / q[2], 1)])
+        i["truthPath"] = out
+    return items
+
+
+def still(v):
+    """화면에 보일 한 장 (공을 고른 장면)."""
+    tap = json.loads(Path(f"{v}.json").read_text(encoding="utf-8"))["tap"]
+    c = cv2.VideoCapture(str(v))
+    c.set(cv2.CAP_PROP_POS_MSEC, tap * 1000)
+    ok, im = c.read()
+    c.release()
+    if not ok:
+        return None
+    im = cv2.resize(im, (IMG_W, round(im.shape[0] * IMG_W / im.shape[1])), interpolation=cv2.INTER_AREA)
+    b = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 72])[1].tobytes()
+    return {"id": hashlib.sha1(b).hexdigest(), "mime": "image/jpeg", "bytes": b, "width": im.shape[1], "height": im.shape[0]}
+
+
+def work(run, folder, lab, deadline, log=print):
+    """남은 영상을 시간 안에서 처리. 다 끝났으면 True."""
+    p = lab / "runs" / f"{run['id']}.json"
+    items = plan(run["config"])
+    done = run.setdefault("results", {})
+
+    def go(it):
+        if time.time() > deadline or lib.paused():
+            return None
+        return one(it, folder, lab)
+
+    todo = [i for i in items if i["id"] not in done]
+    with ThreadPoolExecutor(WORKERS) as ex:
+        for it, r in zip(todo, ex.map(go, todo)):
+            if r is None:
+                continue
+            done[it["id"]] = r
+            write(p, run)
+    log(f"가상 영상 실험 {run['id']}: {len(done)}/{len(items)}")
+    return len(done) == len(items)
+
+
+def write(p, v):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    t = p.with_suffix(".tmp")
+    t.write_text(json.dumps(v, ensure_ascii=False), encoding="utf-8")
+    t.replace(p)
+
+
+def finish(run, lab, api):
+    from cloud import push_images
+    items = link_originals([dict(run["results"][i["id"]]) for i in plan(run["config"])])
+    imgs = []
+    for i in items:
+        v = i.pop("video", None)
+        im = still(lab / "videos" / v) if v and (lab / "videos" / v).exists() else None
+        if im:
+            imgs.append(im)
+            i["imageId"] = im["id"]
+    push_images(api, imgs)
+    api.call("POST", "/api/admin/lab", {"op": "finish", "id": run["id"], "items": items, "version": run.get("version")}, timeout=120)
+
+
+def cycle(folder, base, due):
+    """refauto 한 바퀴 뒤에 부른다. due = 이번이 30분마다의 서버 확인 차례인가."""
+    from cloud import Api, mark_contact
+    from upload import token
+    if not folder.exists() or lib.paused():
+        return
+    lab = folder / "_lab"
+    runs = lab / "runs"
+    local = {}
+    for p in sorted(runs.glob("*.json")) if runs.exists() else []:
+        try:
+            local[p.stem] = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+    if not due and all(r.get("sent") for r in local.values()):
+        return
+    tok = token()
+    if not tok:
+        return
+    api = Api(base, tok)
+    lab.mkdir(exist_ok=True)
+    with lib.Lock(lab / ".lock"):
+        if due:
+            try:
+                opened = api.call("GET", "/api/admin/lab?open=1")["runs"]
+            except urllib.error.URLError as e:
+                print(f"가상 영상 실험 목록을 받지 못했습니다 ({e})")
+                opened = []
+            for r in opened:
+                if r["id"] not in local:
+                    local[r["id"]] = {"id": r["id"], "config": r["config"], "version": version(), "results": {}}
+                    write(runs / f"{r['id']}.json", local[r["id"]])
+                    api.call("POST", "/api/admin/lab", {"op": "start", "id": r["id"]})
+        deadline = time.time() + BUDGET
+        for rid, run in sorted(local.items()):
+            if run.get("sent") or time.time() > deadline:
+                continue
+            try:
+                if tool("npx") is None:
+                    api.call("POST", "/api/admin/lab", {"op": "fail", "id": rid, "error": "Mac 에서 node(npx) 를 찾지 못했습니다."})
+                elif not work(run, folder, lab, deadline):
+                    break
+                else:
+                    finish(run, lab, api)
+                    mark_contact()
+                run["sent"] = True
+                write(runs / f"{rid}.json", run)
+            except urllib.error.URLError as e:
+                print(f"가상 영상 실험 결과를 올리지 못했습니다 — 다음 실행에 다시 ({e})")
+                break
+
+
+if __name__ == "__main__":
+    d = Path(sys.argv[1])
+    d.mkdir(parents=True, exist_ok=True)
+    run_ = {"id": "local", "config": json.loads(sys.argv[2])}
+    work(run_, Path(sys.argv[3]) if len(sys.argv) > 3 else d, d, time.time() + 36000)
+    write(d / "items.json", {"items": link_originals([dict(run_["results"][i["id"]]) for i in plan(run_["config"])])})

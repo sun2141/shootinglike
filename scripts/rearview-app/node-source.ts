@@ -34,7 +34,8 @@ export class NodeSource implements FrameSource {
     const H = this.height;
     const fsz = W * H * 4;
     const i0 = Math.max(0, Math.floor(t0 * this.fps) - 1);
-    const ss = i0 / this.fps;
+    // 반 프레임 앞에서 연다: 장면 시각 그대로 넘기면 반올림(1.066667 → "1.0667")으로 그 장면이 빠져 시각이 한 장씩 밀렸다
+    const ss = Math.max(0, i0 - 0.5) / this.fps;
     const p = spawn("ffmpeg", ["-v", "error", "-ss", ss.toFixed(4), "-i", this.file, "-t", (t1 - ss + 0.05).toFixed(3), "-f", "rawvideo", "-pix_fmt", "rgba", "-"]);
     const fr = Buffer.alloc(fsz);
     let fill = 0;

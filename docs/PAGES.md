@@ -20,6 +20,7 @@
 | `/admin/handheld` | 손촬영 테스트 | 손으로 들고 찍을 구도·방법 할 일 목록. 올라온 영상을 흔들림·각도·거리·높이·fps·화각·골대로 자동 분류 (`lib/handheld-tests.ts`) |
 | `/admin/handheld/print` | 손촬영 테스트 A4 인쇄 | 항목별 그림 + 손으로 쓰는 칸 |
 | `/share/handheld` | 손촬영 테스트 공유 (토큰 없음) | 체크리스트·그림·항목별 개수만. 파일 이름·영상은 안 보임. 검색 제외 |
+| `/admin/lab` | 가상 영상 실험실 | 정답을 아는 가상 프리킥 영상·변형한 삼각대 영상으로 측정이 틀리는 조건 찾기. `/new` 새 실험 · `/[실험]` 조건별 결과 · `/[실험]/[영상]` 영상 하나. 만들기·측정은 Mac (`scripts/virtual-lab`) |
 | `/admin/references` | 레퍼런스 정답표 | 속도를 아는 클립 일괄 업로드·비교 (PC 권장: 브라우저 ffmpeg) |
 | `/admin/records` | 기록 관리 | 리더보드 기록 삭제 |
 
@@ -31,4 +32,4 @@
 
 ## API (참고)
 `/api/analyze` · `/api/leaderboard` · `/api/reference-calibration` · `/api/dataset/upload`(기본 꺼짐) ·
-`/api/admin/overview`(대시보드 현황) · `/api/admin/handheld`(손촬영 테스트) · `/api/status/refauto`(공개, 숫자·상태만 — 매일 요약용) · `/api/status/handheld`(공개, 손촬영 항목별 개수만) · `/api/admin/references[/id]` · `/api/admin/records` · `/api/admin/refauto` (`/sync` `/images` `/image/[id]` `/edits` `/register`)
+`/api/admin/overview`(대시보드 현황) · `/api/admin/handheld`(손촬영 테스트) · `/api/admin/lab`(가상 영상 실험) · `/api/status/refauto`(공개, 숫자·상태만 — 매일 요약용) · `/api/status/handheld`(공개, 손촬영 항목별 개수만) · `/api/admin/references[/id]` · `/api/admin/records` · `/api/admin/refauto` (`/sync` `/images` `/image/[id]` `/edits` `/register`)

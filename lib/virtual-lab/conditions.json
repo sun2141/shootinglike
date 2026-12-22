@@ -1,0 +1,39 @@
+{
+  "about": "가상 영상 실험실의 조건 목록. 관리자 화면(app/admin/lab)과 Mac 작업(scripts/virtual-lab)이 같이 읽는다. base = 기본 장면과 같은 단계.",
+  "kicksPerStep": 3,
+  "virtual": [
+    { "id": "angle", "name": "찍는 각도", "on": true, "steps": [
+      { "id": "10", "label": "10°", "weak": "공 바로 뒤 10°" }, { "id": "30", "label": "30°", "base": true }, { "id": "45", "label": "45°" }, { "id": "60", "label": "60°" }] },
+    { "id": "dist", "name": "폰에서 공까지 거리", "on": true, "steps": [
+      { "id": "3", "label": "3m" }, { "id": "6", "label": "6m", "base": true }, { "id": "9", "label": "9m" }] },
+    { "id": "shake", "name": "손떨림", "on": true, "steps": [
+      { "id": "none", "label": "없음", "base": true }, { "id": "weak", "label": "약함" }, { "id": "strong", "label": "강함" }] },
+    { "id": "fps", "name": "초당 장면 수", "on": true, "steps": [
+      { "id": "60", "label": "60fps", "base": true }, { "id": "30", "label": "30fps" }] },
+    { "id": "speed", "name": "공 속도", "suffix": " km/h", "steps": [
+      { "id": "50", "label": "50" }, { "id": "70", "label": "70" }, { "id": "90", "label": "90" }, { "id": "110", "label": "110" }] },
+    { "id": "curve", "name": "공 휘어짐", "steps": [
+      { "id": "none", "label": "없음", "base": true }, { "id": "mid", "label": "보통" }, { "id": "strong", "label": "많이" }] },
+    { "id": "res", "name": "화질", "steps": [
+      { "id": "1080", "label": "1080p", "base": true }, { "id": "720", "label": "720p" }, { "id": "480", "label": "480p" }] },
+    { "id": "light", "name": "밝기", "steps": [
+      { "id": "day", "label": "낮", "base": true }, { "id": "evening", "label": "저녁" }] },
+    { "id": "goal", "name": "골대 보임", "steps": [
+      { "id": "full", "label": "전체", "base": true }, { "id": "cut", "label": "한쪽 잘림" }] }
+  ],
+  "sources": [
+    { "id": "rf-04", "file": "04.MP4", "kmh": 80.9 },
+    { "id": "rf-05", "file": "05.MP4", "kmh": 68.4 },
+    { "id": "rf-09", "file": "09.MP4", "kmh": 88.0 },
+    { "id": "rf-11", "file": "11.MP4", "kmh": 81.9 },
+    { "id": "rf-IMG_0024", "file": "IMG_0024.MP4", "kmh": 83.5 },
+    { "id": "rf-IMG_0026", "file": "IMG_0026.MP4", "kmh": 72.3 }
+  ],
+  "degrade": [
+    { "id": "shake", "name": "손떨림", "on": true, "steps": [{ "id": "weak", "label": "약함" }, { "id": "strong", "label": "강함" }] },
+    { "id": "res", "name": "화질", "on": true, "steps": [{ "id": "720", "label": "720p" }, { "id": "480", "label": "480p" }] },
+    { "id": "fps", "name": "초당 장면 수", "steps": [{ "id": "30", "label": "30fps" }] },
+    { "id": "dark", "name": "어둡게", "steps": [{ "id": "weak", "label": "약함" }, { "id": "strong", "label": "강함" }] },
+    { "id": "kakao", "name": "카톡 전송 화질", "steps": [{ "id": "720", "label": "720p로 다시 압축" }] }
+  ]
+}

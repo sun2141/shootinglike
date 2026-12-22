@@ -76,7 +76,8 @@ def push_images(api, imgs):
         im = uniq[iid]
         item = {"id": iid, "mime": im["mime"], "b64": base64.b64encode(im["bytes"]).decode(),
                 "width": im["width"], "height": im["height"]}
-        if batch and size + len(item["b64"]) > BATCH_BYTES:
+        # 서버는 한 번에 20장까지만 받는다 (넘으면 말없이 버려진다)
+        if batch and (len(batch) >= 20 or size + len(item["b64"]) > BATCH_BYTES):
             api.call("POST", "/api/admin/refauto/images", {"images": batch}, timeout=120)
             batch, size = [], 0
         batch.append(item)

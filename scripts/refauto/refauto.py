@@ -276,7 +276,15 @@ def main():
         collect.cycle(folder, a.api, dry_run=a.dry_run, opts=opts)
     elif a.cloud:
         import cloud
+        due = cloud.contact_due()          # cycle 이 연락 시각을 새로 적기 전에 본다
         cloud.cycle(folder, a.api)
+        # 관리자 화면 '가상 영상 실험실' (scripts/virtual-lab) — 실패해도 레퍼런스 작업에는 영향이 없다
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "virtual-lab"))
+        try:
+            import lab
+            lab.cycle(folder, a.api, due)
+        except Exception as e:  # noqa: BLE001
+            print(f"가상 영상 실험 실패: {type(e).__name__}: {e}")
     elif a.review:
         import review
         review.serve(folder, a.port)
