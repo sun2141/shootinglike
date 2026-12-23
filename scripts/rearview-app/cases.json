@@ -62,8 +62,8 @@
       "note": "2026-12-12 사용자 제보 (카톡 2268×1080 30fps). 공 약 3.3 m 앞, 수비벽 위로 시선 방향.",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 92.8,
-        "date": "2026-12-16"
+        "speedKmh": 101.7,
+        "date": "2026-12-24"
       }
     },
     {
@@ -112,8 +112,8 @@
       "note": "refauto A · 05.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 73.9,
-        "date": "2026-12-16"
+        "speedKmh": 71.6,
+        "date": "2026-12-24"
       }
     },
     {
@@ -163,8 +163,8 @@
       "note": "refauto A · 05.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 73.4,
-        "date": "2026-12-16"
+        "speedKmh": 71.0,
+        "date": "2026-12-24"
       }
     },
     {
@@ -213,8 +213,8 @@
       "note": "refauto A · 04.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 85.1,
-        "date": "2026-12-16"
+        "speedKmh": 88.1,
+        "date": "2026-12-24"
       }
     },
     {
@@ -264,8 +264,8 @@
       "note": "refauto A · 04.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 83.1,
-        "date": "2026-12-16"
+        "speedKmh": 85.8,
+        "date": "2026-12-24"
       }
     },
     {
@@ -314,8 +314,8 @@
       "note": "refauto A · 09.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 88,
-        "date": "2026-12-16"
+        "speedKmh": 89.0,
+        "date": "2026-12-24"
       }
     },
     {
@@ -365,8 +365,8 @@
       "note": "refauto A · 09.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 88.8,
-        "date": "2026-12-16"
+        "speedKmh": 90.2,
+        "date": "2026-12-24"
       }
     },
     {
@@ -415,8 +415,8 @@
       "note": "refauto A · 11.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 80,
-        "date": "2026-12-16"
+        "speedKmh": 80.8,
+        "date": "2026-12-24"
       }
     },
     {
@@ -466,8 +466,8 @@
       "note": "refauto A · 11.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 80.1,
-        "date": "2026-12-16"
+        "speedKmh": 80.6,
+        "date": "2026-12-24"
       }
     },
     {
@@ -516,8 +516,8 @@
       "note": "refauto manual · IMG_0024.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 73.5,
-        "date": "2026-12-16"
+        "speedKmh": 76.8,
+        "date": "2026-12-24"
       }
     },
     {
@@ -567,8 +567,8 @@
       "note": "refauto manual · IMG_0024.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 71.7,
-        "date": "2026-12-16"
+        "speedKmh": 78.8,
+        "date": "2026-12-24"
       }
     },
     {
@@ -617,8 +617,8 @@
       "note": "refauto A · IMG_0026.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 74,
-        "date": "2026-12-16"
+        "speedKmh": 70.0,
+        "date": "2026-12-24"
       }
     },
     {
@@ -668,8 +668,8 @@
       "note": "refauto A · IMG_0026.MP4#1",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 73.8,
-        "date": "2026-12-16"
+        "speedKmh": 70.6,
+        "date": "2026-12-24"
       }
     },
     {
@@ -715,8 +715,8 @@
       "note": "2026-12-16 사용자 제보: 카톡으로 받은 720x404 영상, 골대 위로 뜬 슛. 예전엔 '궤적이 매끄럽지 않습니다 (오차 3.3px)'로 실패 — 킥 순간 발과 겹친 첫 점을 despike 가 못 빼고 다음 점 6개를 대신 뺐다. 고른 장면 1.0~1.2초에서 61~68 km/h.",
       "baseline": {
         "grade": "estimated",
-        "speedKmh": 68,
-        "date": "2026-12-16"
+        "speedKmh": 69.5,
+        "date": "2026-12-24"
       }
     }
   ]
