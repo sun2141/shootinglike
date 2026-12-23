@@ -408,8 +408,8 @@ def render(item, out):
     gw, gh = sc.gw / 2 + TUBE / 2, sc.gh + TUBE / 2
     px = lambda P, c=c0: [round(float(x) * k, 2) for x in c.proj(np.asarray(P, float))]
     z = c0.to_cam(sc.p0)
-    # 공의 화면 지름: 시선에 수직인 방향
-    dia = sc.f * sc.d / math.sqrt(z[2] ** 2 - (sc.d / 2) ** 2) * k
+    # 공의 화면 지름: 가운데서 벗어나면 타원 — 앱이 맞추는 '원'과 견주게 짧은·긴 지름의 기하평균
+    dia = sc.f * sc.d / math.sqrt(z[2] ** 2 - (sc.d / 2) ** 2) * k * math.sqrt(np.linalg.norm(z) / z[2])
     ts = np.arange(math.ceil(T_KICK * fps), n) / fps
     v = sc.v0
     truth = {

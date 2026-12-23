@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "fs";
 import { analyzeRearview } from "../../lib/rearview/analyze";
 import { detectGoal } from "../../lib/rearview/goal-detect";
 import { goalHeightPx, goalInput, goalTapsOk, type GoalMode, type Pt } from "../../lib/rearview/goal-taps";
-import { fitRestBall, toGray } from "../../lib/rearview/track";
+import { fitTappedBall } from "../../lib/rearview/track";
 import { NodeSource } from "../rearview-app/node-source";
 
 type Truth = {
@@ -52,19 +52,20 @@ async function one(file: string) {
 
   // 공: 사람이 조금 빗겨 탭한다고 보고 앱의 원 맞춤을 그대로
   const gh = goalHeightPx(pts, modes, H * 0.15) || H * 0.15;
-  const R = Math.round(Math.max(40, 0.35 * gh));
-  const x0 = Math.round(tr.ball[0] + 0.12 * tr.ball[2]) - R, y0 = Math.round(tr.ball[1] - 0.1 * tr.ball[2]) - R;
-  const box = new Uint8ClampedArray(4 * R * R * 4);
-  for (let y = 0; y < 2 * R; y++)
-    for (let x = 0; x < 2 * R; x++) {
-      const X = x + x0, Y = y + y0;
-      if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
-      for (let c = 0; c < 4; c++) box[(y * 2 * R + x) * 4 + c] = (rgba as Uint8ClampedArray)[(Y * W + X) * 4 + c];
-    }
-  const fit = fitRestBall(toGray(box, 2 * R, 2 * R), R, R, Math.max(3, 0.03 * gh), 0.3 * gh);
-  const ballAuto = !!fit && fit.d > 0.08 * gh && fit.d < 0.7 * gh;
+  const crop = (x0: number, y0: number, n: number) => {
+    const box = new Uint8ClampedArray(4 * n * n);
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const X = x + x0, Y = y + y0;
+        if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+        for (let c = 0; c < 4; c++) box[(y * n + x) * 4 + c] = (rgba as Uint8ClampedArray)[(Y * W + X) * 4 + c];
+      }
+    return box;
+  };
+  const fit = fitTappedBall(crop, [tr.ball[0] + 0.12 * tr.ball[2], tr.ball[1] - 0.1 * tr.ball[2]], gh);
+  const ballAuto = !!fit;
   // 자동으로 못 맞추면 사람이 크기를 맞춘다 (정답 크기)
-  const ball = ballAuto ? { u: fit!.u + x0, v: fit!.v + y0, d: fit!.d } : { u: tr.ball[0], v: tr.ball[1], d: tr.ball[2] };
+  const ball = ballAuto ? { u: fit!.u, v: fit!.v, d: fit!.d } : { u: tr.ball[0], v: tr.ball[1], d: tr.ball[2] };
 
   const gi = goalInput(pts, modes);
   const r = await analyzeRearview(src, { tapTime: tr.tap, goal: gi.goal, goalLines: gi.lines, goalKind: tr.goalKind, ball, ballM: tr.ballM, heights: [] });

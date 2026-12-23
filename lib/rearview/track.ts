@@ -23,6 +23,8 @@ export interface TrackPoint {
   u: number;
   v: number;
   dia: number;
+  /** 공 윤곽으로 다시 잡은 중심 (ballCenter). 추적 판단에는 u·v 를 쓰고, 궤적 계산에 넘길 때만 이 값을 쓴다 */
+  center?: [number, number];
 }
 
 // ------------------------------------------------------------ 멈춘 공 원 맞춤
@@ -136,6 +138,66 @@ export function fitRestBall(img: GrayImage, cx: number, cy: number, rMin: number
   const med = res.length ? res[Math.floor(res.length / 2)] : 9;
   if (Math.hypot(c[0] - cx, c[1] - cy) > Math.max(6, r * 1.2)) return null;
   return { u: c[0], v: c[1], d: 2 * r, resid: med };
+}
+
+/**
+ * 사람이 공 근처를 탭했을 때의 공 맞춤 (화면·검사 도구 공용). goalPx = 골대 높이(px), region = 화면 조각 읽기.
+ * 보통 공 지름은 골대 높이의 0.6배를 넘지 않지만, 공이 폰에서 3 m 안팎이면 더 크다. 그때 보통 범위로 맞추면
+ * 공 안쪽 무늬를 테두리로 보고 작게 잡으므로, 큰 공도 따로 찾아(bigBall) 있으면 그쪽을 쓴다.
+ */
+export function fitTappedBall(
+  region: (x: number, y: number, size: number) => Uint8ClampedArray | Uint8Array,
+  tap: [number, number],
+  goalPx: number,
+): { u: number; v: number; d: number } | null {
+  const fit = (R: number, lo: number, hi: number) => {
+    const x = Math.round(tap[0]) - R;
+    const y = Math.round(tap[1]) - R;
+    const f = fitRestBall(toGray(region(x, y, 2 * R), 2 * R, 2 * R), R, R, lo, hi);
+    return f && { u: f.u + x, v: f.v + y, d: f.d };
+  };
+  const a = fit(Math.round(Math.max(40, 0.35 * goalPx)), Math.max(3, 0.03 * goalPx), 0.3 * goalPx);
+  const small = a && a.d > 0.08 * goalPx && a.d < 0.7 * goalPx ? a : null;
+  const big = bigBall(region, tap, goalPx);
+  return big && (!small || big.d > 1.2 * small.d) ? big : small;
+}
+
+/**
+ * 골대 높이의 0.45~1.3배로 보이는 큰 공 (폰 바로 앞). 무늬가 크게 보여 테두리 하나하나로는 헷갈리므로,
+ * '원 바로 안쪽이 바로 바깥(잔디)보다 밝다' 가 거의 모든 방향에서 맞는 원을 고른 뒤 테두리로 다듬는다.
+ */
+function bigBall(region: (x: number, y: number, size: number) => Uint8ClampedArray | Uint8Array, tap: [number, number], goalPx: number) {
+  const R = Math.round(Math.max(60, 1.1 * goalPx));
+  const ox = Math.round(tap[0]) - R;
+  const oy = Math.round(tap[1]) - R;
+  const img = toGray(region(ox, oy, 2 * R), 2 * R, 2 * R);
+  const dirs: [number, number][] = [];
+  for (let k = 0; k < 40; k++) {
+    const deg = k * 9;
+    if (deg <= 40 || deg >= 140) dirs.push([Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)]);
+  }
+  // 방향별 (안쪽 - 바깥쪽) 밝기의 하위 20% 값
+  const score = (x: number, y: number, r: number) => {
+    const d = dirs.map(([a, b]) => {
+      const at = (k: number) => bil(img, x + a * r * k, y + b * r * k);
+      return (at(0.84) + at(0.92)) / 2 - (at(1.08) + at(1.16)) / 2;
+    });
+    if (d.some(Number.isNaN)) return -Infinity;
+    return d.sort((p, q) => p - q)[Math.floor(0.2 * d.length)];
+  };
+  let best = { s: 15, x: 0, y: 0, r: 0 };
+  for (let r = 0.225 * goalPx; r <= 0.65 * goalPx; r *= 1.06) {
+    const st = Math.max(1.5, 0.08 * r);
+    for (let x = R - 0.6 * r; x <= R + 0.6 * r; x += st)
+      for (let y = R - 0.6 * r; y <= R + 0.6 * r; y += st) {
+        const v = score(x, y, r);
+        if (v > best.s) best = { s: v, x, y, r };
+      }
+  }
+  if (!best.r) return null;
+  const f = fitRestBall(img, best.x, best.y, 0.85 * best.r, 1.15 * best.r);
+  if (!f || Math.abs(f.d / (2 * best.r) - 1) > 0.15) return null;
+  return { u: f.u + ox, v: f.v + oy, d: f.d };
 }
 
 // ------------------------------------------------------------ 킥 순간 찾기
@@ -281,6 +343,7 @@ interface Blob {
   y: number;
   dia: number;
   area: number;
+  center?: [number, number];
 }
 
 export interface TrackerSetup {
@@ -368,6 +431,75 @@ export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number,
     out.push({ x: sx / cnt + x0 + c.ox, y: sy / cnt + y0 + c.oy, dia: Math.max(maxx - minx + 1, maxy - miny + 1), area: cnt });
   }
   return out;
+}
+
+/**
+ * 공 윤곽의 중심. blobsIn 은 밝은 점만 모아 무게중심을 잡으므로, 그늘진 아래쪽과 검은 무늬가 빠져
+ * 중심이 공 지름의 10~20% 만큼 위로 치우친다 (멀어질수록 작아지는 치우침이라 속도가 빠르게 나온다).
+ * 여기서는 밝기와 상관없이 앞뒤 장면과 달라진 점을 모두 모아, 여러 방향으로 가장 바깥까지의 거리로 중심을 푼다.
+ * 발·그림자가 붙어 둥글지 않으면 null (밝은 점 중심을 그대로 쓴다).
+ */
+export function ballCenter(c: Crop, prev: Crop, next: Crop, b: Blob): [number, number] | null {
+  const bx = b.x - c.ox;
+  const by = b.y - c.oy;
+  const half = Math.ceil(0.85 * b.dia) + 2;
+  const x0 = Math.max(0, Math.round(bx) - half);
+  const y0 = Math.max(0, Math.round(by) - half);
+  const x1 = Math.min(c.width, Math.round(bx) + half + 1);
+  const y1 = Math.min(c.height, Math.round(by) + half + 1);
+  const bw = x1 - x0;
+  const bh = y1 - y0;
+  if (bw < 3 || bh < 3) return null;
+  const m = new Uint8Array(bw * bh);
+  const a = c.data;
+  const far = (q: Crop['data'], k: number) => Math.max(Math.abs(a[k] - q[k]), Math.abs(a[k + 1] - q[k + 1]), Math.abs(a[k + 2] - q[k + 2])) > 20;
+  for (let y = 0; y < bh; y++)
+    for (let x = 0; x < bw; x++) {
+      const k = ((y + y0) * c.width + x + x0) * 4;
+      if (far(prev.data, k) && far(next.data, k)) m[y * bw + x] = 1;
+    }
+  // 공 가운데에서 이어진 점만
+  const stack: number[] = [];
+  const seed = Math.max(1.5, 0.4 * b.dia);
+  for (let y = 0; y < bh; y++)
+    for (let x = 0; x < bw; x++)
+      if (m[y * bw + x] === 1 && Math.hypot(x + x0 - bx, y + y0 - by) <= seed) {
+        m[y * bw + x] = 2;
+        stack.push(y * bw + x);
+      }
+  const N = 24;
+  const cs = Array.from({ length: N }, (_, i) => [Math.cos((2 * Math.PI * i) / N), Math.sin((2 * Math.PI * i) / N)]);
+  const h = new Float64Array(N).fill(-Infinity);
+  while (stack.length) {
+    const q = stack.pop()!;
+    const x = q % bw;
+    const y = (q - x) / bw;
+    for (let i = 0; i < N; i++) h[i] = Math.max(h[i], x * cs[i][0] + y * cs[i][1]);
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx;
+        const yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= bw || yy >= bh || m[yy * bw + xx] !== 1) continue;
+        m[yy * bw + xx] = 2;
+        stack.push(yy * bw + xx);
+      }
+  }
+  if (!Number.isFinite(h[0])) return null;
+  // h(방향) = 중심·방향 + 반지름
+  let cx = 0;
+  let cy = 0;
+  let r = 0;
+  for (let i = 0; i < N; i++) {
+    cx += (2 / N) * h[i] * cs[i][0];
+    cy += (2 / N) * h[i] * cs[i][1];
+    r += h[i] / N;
+  }
+  let dev = 0;
+  for (let i = 0; i < N; i++) dev = Math.max(dev, Math.abs((h[i] + h[(i + N / 2) % N]) / 2 - r), Math.abs(h[i] - cx * cs[i][0] - cy * cs[i][1] - r));
+  const x = cx + x0 + c.ox;
+  const y = cy + y0 + c.oy;
+  if (r < 0.35 * b.dia || r > 0.8 * b.dia + 1 || dev > 0.25 * r + 1 || Math.hypot(x - b.x, y - b.y) > 0.35 * b.dia + 1) return null;
+  return [x, y];
 }
 
 /**
@@ -529,6 +661,7 @@ export class BallTracker {
         // 골대 쪽 방향
         return (dx * this.dir[0] + dy * this.dir[1]) / d > this.cosCone;
       });
+    for (const b of blobs) b.center = ballCenter(c, this.buf[0], this.buf[6], b) ?? undefined;
     this.hist.push({ t: c.t, blobs });
     const chain = this.findChain();
     if (chain) {
@@ -572,8 +705,8 @@ export class BallTracker {
             // 그 속도로 거슬러 가면 킥 순간(변화 시작 뒤)에 멈춘 자리에 있어야 한다
             if (da / sp > since + 0.08) continue;
             const chain: TrackPoint[] = [
-              { t: H[i].t, u: a.x, v: a.y, dia: a.dia },
-              { t: H[j].t, u: b.x, v: b.y, dia: b.dia },
+              { t: H[i].t, u: a.x, v: a.y, dia: a.dia, center: a.center },
+              { t: H[j].t, u: b.x, v: b.y, dia: b.dia, center: b.center },
             ];
             let miss = 0;
             // 폰 바로 앞 공은 펜스·나무 앞에서 몇 프레임 안 보이기도 한다 — 한 프레임 더 기다린다
@@ -611,7 +744,7 @@ export class BallTracker {
                 }
               }
               if (pick) {
-                chain.push({ t: H[k].t, u: pick.x, v: pick.y, dia: pick.dia });
+                chain.push({ t: H[k].t, u: pick.x, v: pick.y, dia: pick.dia, center: pick.center });
                 miss = 0;
               } else miss++;
             }
@@ -683,7 +816,7 @@ export class BallTracker {
       return;
     }
     this.miss = 0;
-    this.pts.push({ t: c.t, u: pick.x, v: pick.y, dia: pick.dia });
+    this.pts.push({ t: c.t, u: pick.x, v: pick.y, dia: pick.dia, center: ballCenter(c, this.buf[0], this.buf[6], pick) ?? undefined });
   }
 
   /** 추적 끝: 자유 비행 구간만, 킥 직후 발과 겹친 점은 뺀 결과 */
@@ -704,7 +837,7 @@ export class BallTracker {
     //  (공이 아주 크게 보이면 골대까지 거리의 20% 로 대신 — 안 그러면 쓸 만한 점까지 잘린다)
     const off = Math.min(2.5 * bp, 0.2 * this.goalDist);
     while (pts.length > 12 && Math.hypot(pts[0].u - rest.u, pts[0].v - rest.v) < off) pts = pts.slice(1);
-    return pts.slice(0, 150);
+    return pts.slice(0, 150).map((p) => (p.center ? { ...p, u: p.center[0], v: p.center[1] } : p));
   }
 }
 

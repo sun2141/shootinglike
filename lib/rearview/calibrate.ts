@@ -138,11 +138,18 @@ function residualFactory(inp: CalibInput) {
   };
 }
 
+/**
+ * 그 자리의 공이 화면에 보이는 지름 (px).
+ * 공은 화면 가운데에서 벗어날수록 바깥으로 늘어난 타원으로 찍힌다: 짧은 지름 f·d/깊이, 긴 지름은 그것의 (거리/깊이)배.
+ * 공 맞춤(fitRestBall)은 원이라 둘의 기하평균과 견준다. 옆에서 찍어 공이 화면 끝에 있으면 5~10% 차이가 난다.
+ */
 export function predictedBallPx(cam: Cam, u: number, v: number, ballM: number): number {
   const P = cam.ground(u, v, ballM / 2);
   const C = cam.C;
   const dist = Math.hypot(P[0] - C[0], P[1] - C[1], P[2] - C[2]);
-  return (cam.f * ballM) / dist;
+  const z = cam.depth(P);
+  if (!(z > 0)) return (cam.f * ballM) / dist;
+  return ((cam.f * ballM) / z) * Math.sqrt(dist / z);
 }
 
 // ------------------------------------------------------------ 골대 일부만 보일 때의 시작 자세

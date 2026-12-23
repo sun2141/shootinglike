@@ -22,7 +22,7 @@ import { analyzeRearview, type RearviewResult } from "@/lib/rearview/analyze";
 import { CORNER_STEPS, EDGE_STEPS, GOAL_TOO_LITTLE, goalHeightPx, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
 import { VideoFrameSource, processingSize, seekFrame } from "@/lib/rearview/browser";
 import { GOALS, type GoalKind } from "@/lib/rearview/camera";
-import { fitRestBall, toGray } from "@/lib/rearview/track";
+import { fitTappedBall } from "@/lib/rearview/track";
 import { detectGoalOnCanvas } from "@/lib/rearview/goal-detect";
 import { drawResult, resultCrop, shareImage } from "@/lib/rearview/result-image";
 import { captureLabel, readCaptureInfo, type CaptureInfo } from "@/lib/capture-info";
@@ -273,16 +273,11 @@ export default function FreekickPage() {
       const c = frameCanvas.current;
       if (!c) return;
       const gh = goalHeightPx(goalPts, goalModes, c.height * 0.15) || c.height * 0.15;
-      const R = Math.round(Math.max(40, 0.35 * gh));
-      const x0 = Math.round(ball[0]) - R;
-      const y0 = Math.round(ball[1]) - R;
       const ctx = c.getContext("2d", { willReadFrequently: true });
       if (!ctx) return;
-      const img = ctx.getImageData(x0, y0, 2 * R, 2 * R);
-      const g = toGray(img.data, 2 * R, 2 * R);
-      const fit = fitRestBall(g, R, R, Math.max(3, 0.03 * gh), 0.3 * gh);
-      if (fit && fit.d > 0.08 * gh && fit.d < 0.7 * gh) {
-        setPts((p) => [...p.slice(0, 4), [fit.u + x0, fit.v + y0]]);
+      const fit = fitTappedBall((x, y, n) => ctx.getImageData(x, y, n, n).data, ball, gh);
+      if (fit) {
+        setPts((p) => [...p.slice(0, 4), [fit.u, fit.v]]);
         setBallD(fit.d);
       } else {
         setBallD(0.2 * gh); // 못 찾으면 대략값 — 사용자가 크기를 맞춘다
