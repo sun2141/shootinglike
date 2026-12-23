@@ -64,6 +64,8 @@ export async function GET(req: Request) {
       return NextResponse.json({ run, items: ((it?.value as { items?: Item[] } | null)?.items ?? []) as Item[] });
     }
     const [all, auto] = await Promise.all([runs(), getAuto()]);
+    // 아직 git pull 하지 않은 Mac 이 부르는 옛 주소 — 끝난 것과 옛 코드가 모르는 자동 실험은 주지 않는다
+    if (q.get("open")) return NextResponse.json({ runs: openRuns(all).filter((r) => !r.auto) });
     return NextResponse.json({ runs: all, auto });
   } catch (error) {
     console.error("virtual lab failed:", error);

@@ -12,7 +12,7 @@
 import { calibrate, goalInfoOk, isPartialGoal, type CalibResult, type GoalLines, type HeightObs } from './calibrate';
 import { goalObject, type GoalKind, type Vec3 } from './camera';
 import { fitFlight, refitSpeed, type FitResult, type Obs } from './physics';
-import { BallTracker, KickFinder, LOW_RES_FLOOR, fitRestBall, toGray, type GrayImage, type TrackPoint } from './track';
+import { BallTracker, KickFinder, LOW_RES_FLOOR, outerRim, type GrayImage, type TrackPoint } from './track';
 
 export interface FrameAccess {
   /** 영상 시각(초) */
@@ -200,14 +200,12 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
     const lines = inp.goalLines
       ? (Object.fromEntries(Object.entries(inp.goalLines).map(([k, v]) => [k, v?.map(mv)])) as GoalLines)
       : undefined;
-    // 공: 밀린 자리에서 원을 다시 맞춘다 (그 장면의 공 테두리에 맞게). 이상하면 옮긴 값 그대로
+    // 공: 밀린 자리에서 테두리를 다시 찾아 중심을 맞춘다. 크기는 고른 장면에서 맞춘(또는 사람이 고친) 값을 그대로 —
+    // 차기 직전에는 발이 테두리를 가려 다르게 잡힐 수 있다. 이상하면 옮긴 값 그대로
     let ball = { u: inp.ball.u + near.drift[0], v: inp.ball.v + near.drift[1], d: inp.ball.d };
-    const R = Math.round(ball.d * 1.2);
     await src.scan(tA, tA, 'full', (f) => {
-      const x0 = Math.round(ball.u) - R;
-      const y0 = Math.round(ball.v) - R;
-      const b = fitRestBall(toGray(f.region(x0, y0, 2 * R, 2 * R), 2 * R, 2 * R), R, R, 0.35 * ball.d, 0.65 * ball.d);
-      if (b && Math.hypot(b.u - R, b.v - R) < 0.25 * ball.d && Math.abs(b.d / ball.d - 1) < 0.2) ball = { u: b.u + x0, v: b.v + y0, d: b.d };
+      const b = outerRim((x, y, n) => f.region(x, y, n, n), ball, [src.width, src.height]);
+      if (b && Math.hypot(b.u - ball.u, b.v - ball.v) < 0.25 * ball.d && Math.abs(b.d / ball.d - 1) < 0.1) ball = { u: b.u, v: b.v, d: ball.d };
       return false;
     });
     const r = await analyzeOnce(src, { ...inp, tapTime: tA, goal: inp.goal.map((p) => (p ? mv(p) : null)), goalLines: lines, ball });

@@ -141,7 +141,7 @@ function residualFactory(inp: CalibInput) {
 /**
  * 그 자리의 공이 화면에 보이는 지름 (px).
  * 공은 화면 가운데에서 벗어날수록 바깥으로 늘어난 타원으로 찍힌다: 짧은 지름 f·d/깊이, 긴 지름은 그것의 (거리/깊이)배.
- * 공 맞춤(fitRestBall)은 원이라 둘의 기하평균과 견준다. 옆에서 찍어 공이 화면 끝에 있으면 5~10% 차이가 난다.
+ * 공 맞춤(fitTappedBall)의 지름은 두 지름의 기하평균이라 그것과 견준다. 옆에서 찍어 공이 화면 끝에 있으면 5~10% 차이가 난다.
  */
 export function predictedBallPx(cam: Cam, u: number, v: number, ballM: number): number {
   const P = cam.ground(u, v, ballM / 2);

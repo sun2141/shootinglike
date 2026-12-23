@@ -52,6 +52,11 @@ function bil(img: GrayImage, x: number, y: number): number {
   return (data[i] * (1 - a) + data[i + 1] * a) * (1 - b) + (data[i + w] * (1 - a) + data[i + w + 1] * a) * b;
 }
 
+const det3 = (M: number[][]) =>
+  M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) -
+  M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) +
+  M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+
 function circleLsq(P: [number, number][]): { cx: number; cy: number; r: number } | null {
   // x²+y² = 2ax + 2by + c
   let sxx = 0, sxy = 0, syy = 0, sx = 0, sy = 0, n = 0, sxz = 0, syz = 0, sz = 0;
@@ -66,10 +71,6 @@ function circleLsq(P: [number, number][]): { cx: number; cy: number; r: number }
     [2 * sx, 2 * sy, n],
   ];
   const b = [sxz, syz, sz];
-  const det3 = (M: number[][]) =>
-    M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) -
-    M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) +
-    M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
   const D = det3(A);
   if (Math.abs(D) < 1e-9) return null;
   const col = (k: number) => A.map((row, i) => row.map((v, j) => (j === k ? b[i] : v)));
@@ -140,8 +141,125 @@ export function fitRestBall(img: GrayImage, cx: number, cy: number, rMin: number
   return { u: c[0], v: c[1], d: 2 * r, resid: med };
 }
 
+/** 바탕색 퍼짐에 더하는 카메라 잡음 (0~255), 바탕과 이만큼(표준편차 배수) 다르면 더 달라도 같게 본다 */
+const RIM_NOISE = 10;
+const RIM_CAP = 8;
+
 /**
- * 사람이 공 근처를 탭했을 때의 공 맞춤 (화면·검사 도구 공용). goalPx = 골대 높이(px), region = 화면 조각 읽기.
+ * 밝기 경계로 맞춘 원은 공의 어두운 무늬가 테두리에 걸리면 안쪽으로 끌려 4~9% 작다 (거리가 멀게, 속도가 빠르게 나온다).
+ * 잔디 색과의 차이로 방향마다 '안은 공, 밖은 바탕' 인 경계 후보를 모두 모으고, 가장 많은 방향이 함께 지나는 원을 고른다.
+ * 무늬·다리·표시물·그림자의 경계는 한 원 위에 놓이지 않아 빠진다. 뚜렷한 원이 없으면 null.
+ * 화면 가운데에서 벗어난 공은 바깥쪽으로 늘어난 타원이라, 폰 기본 화각으로 그만큼 되돌린 뒤 원을 맞춘다 (d = 두 지름의 기하평균).
+ */
+export function outerRim(
+  region: (x: number, y: number, size: number) => Uint8ClampedArray | Uint8Array,
+  f: { u: number; v: number; d: number },
+  frame: [number, number],
+) {
+  const r0 = f.d / 2;
+  if (r0 < 5) return null; // 너무 작으면 1px 이 몇 % 라 더 나아지지 않는다
+  const R = Math.ceil(1.7 * r0) + 3;
+  const ox = Math.round(f.u) - R;
+  const oy = Math.round(f.v) - R;
+  const n = 2 * R;
+  const rgba = region(ox, oy, n);
+  const c0: [number, number] = [f.u - ox, f.v - oy];
+  // 바탕색: 공 둘레 고리의 중앙값과 퍼짐(공분산). 잔디는 밝기가 들쭉날쭉하므로 그 방향의 차이는 작게, 색이 다른 것은 크게 본다
+  const ring: number[][] = [];
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const q = Math.hypot(x - c0[0], y - c0[1]) / r0;
+      const i = (y * n + x) * 4;
+      if (q > 1.3 && q < 1.65) ring.push([rgba[i], rgba[i + 1], rgba[i + 2]]);
+    }
+  const bg = [0, 1, 2].map((k) => ring.map((p) => p[k]).sort((p, q) => p - q)[ring.length >> 1]);
+  // 고리에 걸린 다리·표시물이 퍼짐을 키우지 않게 바탕에 가까운 70% 만 쓴다
+  const off = (p: ArrayLike<number>, i = 0) => [p[i] - bg[0], p[i + 1] - bg[1], p[i + 2] - bg[2]];
+  const core = ring.map((p) => off(p)).sort((p, q) => Math.hypot(...p) - Math.hypot(...q)).slice(0, Math.ceil(0.7 * ring.length));
+  const S = [0, 1, 2].map((a) => [0, 1, 2].map((b) => core.reduce((s, p) => s + p[a] * p[b], 0) / core.length + (a === b ? RIM_NOISE ** 2 : 0)));
+  const D = det3(S);
+  const inv = [0, 1, 2].map((a) =>
+    [0, 1, 2].map((b) => (S[(b + 1) % 3][(a + 1) % 3] * S[(b + 2) % 3][(a + 2) % 3] - S[(b + 1) % 3][(a + 2) % 3] * S[(b + 2) % 3][(a + 1) % 3]) / D),
+  );
+  const diff: GrayImage = { width: n, height: n, data: new Float32Array(n * n) };
+  for (let i = 0; i < n * n; i++) {
+    const p = off(rgba, i * 4);
+    let q = 0;
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) q += p[a] * inv[a][b] * p[b];
+    diff.data[i] = Math.min(RIM_CAP, Math.sqrt(Math.max(0, q)));
+  }
+
+  // 늘어난 방향(화면 가운데 → 공)과 비율
+  const ex = f.u - frame[0] / 2;
+  const ey = f.v - frame[1] / 2;
+  const el = Math.hypot(ex, ey) || 1;
+  const q0 = Math.hypot(1, el / (0.74 * Math.max(...frame)));
+  const along = (x: number, y: number, k: number): [number, number] => {
+    const a = (((x - c0[0]) * ex + (y - c0[1]) * ey) / el) * (k - 1);
+    return [x + (a * ex) / el, y + (a * ey) / el];
+  };
+
+  const N = 90;
+  // 방향마다 경계 후보 (x, y, 무게). 바로 밖이 바탕색이면 진짜 테두리일 가능성이 크고, 밖도 바탕이 아니면(무늬·다리·그림자) 약하게 본다
+  const cand: [number, number, number][][] = [];
+  for (let k = 0; k < N; k++) {
+    const dx = Math.cos((k / N) * 2 * Math.PI);
+    const dy = Math.sin((k / N) * 2 * Math.PI);
+    const at = (r: number) => bil(diff, c0[0] + dx * r, c0[1] + dy * r);
+    const g: number[] = [];
+    for (let r = 0.75 * r0; r <= 1.45 * r0; r += 0.25) g.push(at(r - 0.75) - at(r + 0.75));
+    const c: [number, number, number][] = [];
+    for (let i = 1; i < g.length - 1; i++)
+      if (g[i] > 0.12 * RIM_CAP && g[i] >= g[i - 1] && g[i] > g[i + 1]) {
+        const r = 0.75 * r0 + 0.25 * i;
+        const out = (at(r + 1.5) + at(r + 2.25) + at(r + 3)) / 3;
+        c.push([...along(c0[0] + dx * r, c0[1] + dy * r, 1 / q0), out < 0.4 * RIM_CAP ? 1 : 0.3]);
+      }
+    cand.push(c);
+  }
+  const tol = Math.max(0.7, 0.025 * r0);
+  const votes = (x: number, y: number, r: number) => {
+    let s = 0;
+    for (const c of cand) {
+      let w = 0;
+      for (const p of c) {
+        const e = Math.abs(Math.hypot(p[0] - x, p[1] - y) - r) / (2 * tol);
+        if (e < 1) w = Math.max(w, p[2] * (1 - e * e));
+      }
+      s += w;
+    }
+    return s;
+  };
+  let best = { s: 0, x: 0, y: 0, r: 0 };
+  const st = Math.max(0.5, 0.025 * r0);
+  // 대부분은 처음 원 가까이에 있다. 거기 없으면(처음 원이 많이 작게 잡힘) 넓게 한 번 더
+  for (const [rMax, move] of [[1.22, 0.18], [1.4, 0.3]]) {
+    for (let r = 0.92 * r0; r <= rMax * r0; r += st)
+      for (let x = c0[0] - move * r0; x <= c0[0] + move * r0; x += st)
+        for (let y = c0[1] - move * r0; y <= c0[1] + move * r0; y += st) {
+          const s = votes(x, y, r);
+          if (s > best.s) best = { s, x, y, r };
+        }
+    if (best.s >= 0.45 * N) break;
+  }
+  if (best.s < 0.45 * N) return null;
+  let c = { cx: best.x, cy: best.y, r: best.r };
+  for (let it = 0; it < 3; it++) {
+    const P: [number, number][] = [];
+    for (const l of cand) {
+      const near = l.map((p) => ({ p, e: Math.abs(Math.hypot(p[0] - c.cx, p[1] - c.cy) - c.r) })).sort((a, b) => a.e - b.e)[0];
+      if (near && near.e < 1.5 * tol) P.push([near.p[0], near.p[1]]);
+    }
+    const q = P.length >= 0.4 * N ? circleLsq(P) : null;
+    if (!q) return null;
+    c = q;
+  }
+  const [u, v] = along(c.cx, c.cy, q0);
+  return { u: u + ox, v: v + oy, d: 2 * c.r * Math.sqrt(q0) };
+}
+
+/**
+ * 사람이 공 근처를 탭했을 때의 공 맞춤 (화면·검사 도구 공용). goalPx = 골대 높이(px), region = 화면 조각 읽기, frame = 화면 크기.
  * 보통 공 지름은 골대 높이의 0.6배를 넘지 않지만, 공이 폰에서 3 m 안팎이면 더 크다. 그때 보통 범위로 맞추면
  * 공 안쪽 무늬를 테두리로 보고 작게 잡으므로, 큰 공도 따로 찾아(bigBall) 있으면 그쪽을 쓴다.
  */
@@ -149,6 +267,7 @@ export function fitTappedBall(
   region: (x: number, y: number, size: number) => Uint8ClampedArray | Uint8Array,
   tap: [number, number],
   goalPx: number,
+  frame: [number, number],
 ): { u: number; v: number; d: number } | null {
   const fit = (R: number, lo: number, hi: number) => {
     const x = Math.round(tap[0]) - R;
@@ -159,7 +278,8 @@ export function fitTappedBall(
   const a = fit(Math.round(Math.max(40, 0.35 * goalPx)), Math.max(3, 0.03 * goalPx), 0.3 * goalPx);
   const small = a && a.d > 0.08 * goalPx && a.d < 0.7 * goalPx ? a : null;
   const big = bigBall(region, tap, goalPx);
-  return big && (!small || big.d > 1.2 * small.d) ? big : small;
+  const f = big && (!small || big.d > 1.2 * small.d) ? big : small;
+  return f && (outerRim(region, f, frame) ?? f);
 }
 
 /**
@@ -195,8 +315,21 @@ function bigBall(region: (x: number, y: number, size: number) => Uint8ClampedArr
       }
   }
   if (!best.r) return null;
-  const f = fitRestBall(img, best.x, best.y, 0.85 * best.r, 1.15 * best.r);
-  if (!f || Math.abs(f.d / (2 * best.r) - 1) > 0.15) return null;
+  // 검은 무늬가 가장자리에 걸리면 고른 원이 작고 치우칠 수 있다 — 바깥쪽을 넉넉히 보고 맞춘 뒤 새 중심에서 다시 맞춘다
+  let f = { u: best.x, v: best.y, d: 2 * best.r, resid: 0 };
+  for (let k = 0; k < 4; k++) {
+    const r = f.d / 2;
+    const wide = fitRestBall(img, f.u, f.v, 0.8 * r, 1.45 * r);
+    const g = wide && wide.resid < 0.02 * wide.d ? wide : k ? null : fitRestBall(img, f.u, f.v, 0.85 * r, 1.15 * r);
+    if (!g) {
+      if (!k) return null;
+      break;
+    }
+    const moved = Math.hypot(g.u - f.u, g.v - f.v) + Math.abs(g.d - f.d);
+    f = { u: g.u, v: g.v, d: g.d, resid: g.resid };
+    if (moved < 0.01 * f.d) break;
+  }
+  if (Math.abs(f.d / (2 * best.r) - 1) > 0.4) return null;
   return { u: f.u + ox, v: f.v + oy, d: f.d };
 }
 

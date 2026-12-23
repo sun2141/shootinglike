@@ -62,7 +62,7 @@ async function one(file: string) {
       }
     return box;
   };
-  const fit = fitTappedBall(crop, [tr.ball[0] + 0.12 * tr.ball[2], tr.ball[1] - 0.1 * tr.ball[2]], gh);
+  const fit = fitTappedBall(crop, [tr.ball[0] + 0.12 * tr.ball[2], tr.ball[1] - 0.1 * tr.ball[2]], gh, [W, H]);
   const ballAuto = !!fit;
   // 자동으로 못 맞추면 사람이 크기를 맞춘다 (정답 크기)
   const ball = ballAuto ? { u: fit!.u, v: fit!.v, d: fit!.d } : { u: tr.ball[0], v: tr.ball[1], d: tr.ball[2] };

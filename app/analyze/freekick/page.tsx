@@ -275,7 +275,7 @@ export default function FreekickPage() {
       const gh = goalHeightPx(goalPts, goalModes, c.height * 0.15) || c.height * 0.15;
       const ctx = c.getContext("2d", { willReadFrequently: true });
       if (!ctx) return;
-      const fit = fitTappedBall((x, y, n) => ctx.getImageData(x, y, n, n).data, ball, gh);
+      const fit = fitTappedBall((x, y, n) => ctx.getImageData(x, y, n, n).data, ball, gh, [c.width, c.height]);
       if (fit) {
         setPts((p) => [...p.slice(0, 4), [fit.u, fit.v]]);
         setBallD(fit.d);
