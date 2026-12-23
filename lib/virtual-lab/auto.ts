@@ -151,7 +151,7 @@ export function findings(runs: Run[], current?: string | null): Findings {
         status: fixed ? "fixed" : mode === "degrade" || s.n >= CONFIRM_KICKS ? "confirmed" : "checking",
         now: s,
         before,
-        bias: errs.length >= 3 && (up >= 0.8 * errs.length || up <= 0.2 * errs.length) ? median(errs) : null,
+        bias: isWeak && errs.length >= 3 && (up >= 0.8 * errs.length || up <= 0.2 * errs.length) ? median(errs) : null,
         what: at.what,
         file: at.file,
         runId: nowRuns.filter((r) => r.summary!.steps.some((x) => x.cond === s.cond && x.step === s.step)).at(-1)!.id,
