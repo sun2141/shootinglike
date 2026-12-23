@@ -352,13 +352,19 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
     return g;
   };
   let finder: KickFinder | null = null;
+  // 어두운 영상(저녁)의 공은 회색으로 찍힌다: 멈춘 공의 밝은 쪽이 낮보다 얼마나 어두운지 (1 = 낮)
+  let bright = 1;
   const kickScan = await src.scan(
     inp.tapTime,
     src.duration,
     'fast',
     (f) => {
-      if (!finder) finder = new KickFinder(box(f, half), half, reach);
-      else {
+      if (!finder) {
+        const ref = box(f, half);
+        const hi = [...ref].sort((a, b) => a - b)[Math.floor(0.9 * ref.length)];
+        if (hi < 170) bright = Math.max(0.3, hi / 250);
+        finder = new KickFinder(ref, half, reach);
+      } else {
         finder.push(f.t, box(f, half + reach));
         // 공 자리가 1.5초 넘게 계속 비어 있으면 더 볼 필요 없다
         if (finder.goneFor() > 1.5) return false;
@@ -418,6 +424,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
       scale: s,
       // 폰 바로 앞 공은 차이자마자 화면에서 작아지고 느려진다 — 깊이를 알려 줘 추적 조건을 맞춘다
       restDepthM: calib.cam.depth(P0),
+      bright,
     });
     let shift: [number, number] = [0, 0];
     let maxMotion = 0;

@@ -359,6 +359,8 @@ export interface TrackerSetup {
   scale: number;
   /** 밝기 문턱 (기본 120) */
   minGray?: number;
+  /** 공 밝기 (1 = 낮). 어두우면 밝기 문턱을 그만큼 낮춘다 */
+  bright?: number;
   /**
    * 카메라 → 멈춘 공 깊이 (m). 폰 바로 앞에 놓인 공은 차이자마자 화면에서 빠르게 작아지고 느려진다 —
    * 그만큼 크기·속도 조건을 풀어 준다. 비우면 예전처럼 '공 크기가 크게 변하지 않는다'고 본다.
@@ -366,7 +368,7 @@ export interface TrackerSetup {
   restDepthM?: number;
 }
 
-export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number, x1: number, y1: number, minGray: number): Blob[] {
+export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number, x1: number, y1: number, minGray: number, bright = 1): Blob[] {
   const w = c.width;
   x0 = Math.max(0, Math.floor(x0));
   y0 = Math.max(0, Math.floor(y0));
@@ -375,6 +377,7 @@ export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number,
   const bw = x1 - x0;
   const bh = y1 - y0;
   if (bw < 3 || bh < 3) return [];
+  const minDiff = Math.max(10, 25 * bright);
   const m = new Uint8Array(bw * bh);
   const a = c.data;
   const p = prev.data;
@@ -387,9 +390,9 @@ export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number,
       const mn = r < g ? (r < b ? r : b) : g < b ? g : b;
       if ((r + g + b) / 3 <= minGray || mx - mn >= 90) continue;
       const dp = Math.max(Math.abs(r - p[k]), Math.abs(g - p[k + 1]), Math.abs(b - p[k + 2]));
-      if (dp <= 25) continue;
+      if (dp <= minDiff) continue;
       const dn = Math.max(Math.abs(r - n[k]), Math.abs(g - n[k + 1]), Math.abs(b - n[k + 2]));
-      if (dn <= 25) continue;
+      if (dn <= minDiff) continue;
       m[y * bw + x] = 1;
     }
   }
@@ -439,7 +442,7 @@ export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number,
  * 여기서는 밝기와 상관없이 앞뒤 장면과 달라진 점을 모두 모아, 여러 방향으로 가장 바깥까지의 거리로 중심을 푼다.
  * 발·그림자가 붙어 둥글지 않으면 null (밝은 점 중심을 그대로 쓴다).
  */
-export function ballCenter(c: Crop, prev: Crop, next: Crop, b: Blob): [number, number] | null {
+export function ballCenter(c: Crop, prev: Crop, next: Crop, b: Blob, bright = 1): [number, number] | null {
   const bx = b.x - c.ox;
   const by = b.y - c.oy;
   const half = Math.ceil(0.85 * b.dia) + 2;
@@ -452,7 +455,8 @@ export function ballCenter(c: Crop, prev: Crop, next: Crop, b: Blob): [number, n
   if (bw < 3 || bh < 3) return null;
   const m = new Uint8Array(bw * bh);
   const a = c.data;
-  const far = (q: Crop['data'], k: number) => Math.max(Math.abs(a[k] - q[k]), Math.abs(a[k + 1] - q[k + 1]), Math.abs(a[k + 2] - q[k + 2])) > 20;
+  const minDiff = Math.max(8, 20 * bright);
+  const far = (q: Crop['data'], k: number) => Math.max(Math.abs(a[k] - q[k]), Math.abs(a[k + 1] - q[k + 1]), Math.abs(a[k + 2] - q[k + 2])) > minDiff;
   for (let y = 0; y < bh; y++)
     for (let x = 0; x < bw; x++) {
       const k = ((y + y0) * c.width + x + x0) * 4;
@@ -576,6 +580,7 @@ export class BallTracker {
   private readonly bp: number;
   private readonly s: number;
   private readonly minGray: number;
+  private readonly bright: number;
   private readonly dir: [number, number];
   private readonly cosCone: number;
   /** 멈춘 공 → 골대 가운데 화면 거리 (px) */
@@ -584,7 +589,8 @@ export class BallTracker {
   constructor(private readonly setup: TrackerSetup) {
     this.bp = Math.max(4, setup.rest.d);
     this.s = setup.scale;
-    this.minGray = setup.minGray ?? 120;
+    this.bright = setup.bright ?? 1;
+    this.minGray = setup.minGray ?? 120 * this.bright;
     const gx = setup.goalCenter[0] - setup.rest.u;
     const gy = setup.goalCenter[1] - setup.rest.v;
     const gn = Math.hypot(gx, gy) || 1;
@@ -645,7 +651,7 @@ export class BallTracker {
     }
     // 공 속도 상한: 초속 35 m 가 화면에서 공 지름의 약 160배/초
     const R = 3 * bp + 160 * bp * (el + 0.1);
-    const blobs = blobsIn(c, this.buf[0], this.buf[6], rest.u - R - c.ox, rest.v - R - c.oy, rest.u + R - c.ox, rest.v + R - c.oy, this.minGray)
+    const blobs = blobsIn(c, this.buf[0], this.buf[6], rest.u - R - c.ox, rest.v - R - c.oy, rest.u + R - c.ox, rest.v + R - c.oy, this.minGray, this.bright)
       .filter((b) => this.sizeOk(b))
       // 킥 직후의 공은 멈췄을 때 크기와 비슷하다 — 손가락·옷 주름 같은 작은 조각은 뺀다
       //  (폰 바로 앞 공은 멀어지며 빠르게 작아지므로 그만큼 아래 문턱을 낮춘다)
@@ -661,7 +667,7 @@ export class BallTracker {
         // 골대 쪽 방향
         return (dx * this.dir[0] + dy * this.dir[1]) / d > this.cosCone;
       });
-    for (const b of blobs) b.center = ballCenter(c, this.buf[0], this.buf[6], b) ?? undefined;
+    for (const b of blobs) b.center = ballCenter(c, this.buf[0], this.buf[6], b, this.bright) ?? undefined;
     this.hist.push({ t: c.t, blobs });
     const chain = this.findChain();
     if (chain) {
@@ -788,7 +794,7 @@ export class BallTracker {
     // 멀어진 공은 작아진다 — 최근에 잡힌 크기 기준으로도 본다 (폰 바로 앞 공은 골대 근처에서 멈췄을 때의 1/10 아래가 된다)
     const recent = this.pts.slice(-3).map((p) => p.dia).sort((x, y) => x - y)[Math.min(1, this.pts.length - 1)] ?? this.bp;
     const minDia = this.near ? Math.max(2, Math.min(0.12 * this.bp, 0.35 * recent)) : Math.max(2, 0.12 * this.bp);
-    const blobs = blobsIn(c, this.buf[0], this.buf[6], px - rr - c.ox, py - rr - c.oy, px + rr - c.ox, py + rr - c.oy, this.minGray).filter(
+    const blobs = blobsIn(c, this.buf[0], this.buf[6], px - rr - c.ox, py - rr - c.oy, px + rr - c.ox, py + rr - c.oy, this.minGray, this.bright).filter(
       (b) => this.sizeOk(b) && b.dia >= minDia,
     );
     // 폰 바로 앞 공: 속이 찬 덩어리(가는 철망·나뭇가지 조각이 아님)이고 최근 공 크기와 비슷한 후보만 쓴다.
@@ -816,7 +822,7 @@ export class BallTracker {
       return;
     }
     this.miss = 0;
-    this.pts.push({ t: c.t, u: pick.x, v: pick.y, dia: pick.dia, center: ballCenter(c, this.buf[0], this.buf[6], pick) ?? undefined });
+    this.pts.push({ t: c.t, u: pick.x, v: pick.y, dia: pick.dia, center: ballCenter(c, this.buf[0], this.buf[6], pick, this.bright) ?? undefined });
   }
 
   /** 추적 끝: 자유 비행 구간만, 킥 직후 발과 겹친 점은 뺀 결과 */

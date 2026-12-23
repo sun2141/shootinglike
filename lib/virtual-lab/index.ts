@@ -22,7 +22,16 @@ export const DEGRADE = conditions.degrade as Condition[];
 export const SOURCES = conditions.sources as Source[];
 export const condsOf = (mode: Mode) => (mode === "virtual" ? VIRTUAL : DEGRADE);
 
-export type Config = { mode: Mode; goal: "adult" | "youth"; conds: string[]; sources: string[] };
+export type Config = {
+  mode: Mode;
+  goal: "adult" | "youth";
+  conds: string[];
+  sources: string[];
+  /** 이 단계만 ("angle-60" 모양). 없으면 고른 조건의 모든 단계 */
+  steps?: string[];
+  /** 가상 킥 묶음 번호. 0 = 킥 1~3, 1 = 킥 4~6 … (같은 조건을 다른 킥으로 더 잴 때) */
+  round?: number;
+};
 export type RunStatus = "pending" | "working" | "done" | "failed";
 export type Run = {
   id: string;
@@ -37,6 +46,10 @@ export type Run = {
   error?: string | null;
   /** 측정에 쓴 코드 판 (git) */
   version?: string | null;
+  /** 측정 코드(lib/rearview)만의 지문. 이 값이 같으면 같은 앱 측정이다 */
+  code?: string | null;
+  /** 자동 진행이 만든 실험 */
+  auto?: boolean;
   summary?: Summary | null;
 };
 
@@ -64,10 +77,21 @@ export type Item = {
   imageId?: string | null;
 };
 
-export type StepStat = { cond: string; step: string; label: string; n: number; measured: number; med: number | null };
+export type StepStat = {
+  cond: string;
+  step: string;
+  label: string;
+  n: number;
+  measured: number;
+  med: number | null;
+  /** 킥마다의 속도 오차 (부호 있음, 실패는 빠짐) — 여러 실험을 합칠 때 쓴다 */
+  errs?: number[];
+  /** 틀린 킥이 가장 먼저 막힌 단계별 개수 */
+  stages?: Record<string, number>;
+};
 export type Summary = { total: number; measured: number; within: number; med: number | null; steps: StepStat[] };
 
-const median = (a: number[]) => {
+export const median = (a: number[]) => {
   if (!a.length) return null;
   const s = [...a].sort((x, y) => x - y);
   const m = s.length >> 1;
@@ -94,7 +118,23 @@ export function stepTitle(mode: Mode, cond: string, step: string): string {
 
 function stat(mode: Mode, cond: string, step: string, items: Item[]): StepStat {
   const es = items.map(errOf).filter((e): e is number => e !== null);
-  return { cond, step, label: stepLabel(mode, cond, step), n: items.length, measured: es.length, med: median(es.map(Math.abs)) };
+  const stages: Record<string, number> = {};
+  for (const i of items) {
+    const e = errOf(i);
+    if (e !== null && Math.abs(e) <= OK_ERR) continue;
+    const first = stagesOf(i).find((x) => x.ok === false)?.name ?? "속도 계산";
+    stages[first] = (stages[first] ?? 0) + 1;
+  }
+  return {
+    cond,
+    step,
+    label: stepLabel(mode, cond, step),
+    n: items.length,
+    measured: es.length,
+    med: median(es.map(Math.abs)),
+    errs: es.map((e) => Math.round(e * 1000) / 1000),
+    stages,
+  };
 }
 
 export function summarize(cfg: Config, items: Item[]): Summary {
@@ -138,10 +178,16 @@ export function cleanConfig(b: unknown): Config | null {
   return { mode, goal: s.goal === "youth" ? "youth" : "adult", conds, sources };
 }
 
-export function stepCount(cfg: Pick<Config, "mode" | "conds">): number {
+/** 설정이 실제로 만드는 단계 (scripts/virtual-lab/lab.py plan 과 같은 순서) */
+export function stepsOf(cfg: Pick<Config, "mode" | "conds" | "steps">): { cond: string; step: string }[] {
   return condsOf(cfg.mode)
     .filter((c) => cfg.conds.includes(c.id))
-    .reduce((n, c) => n + c.steps.length, 0);
+    .flatMap((c) => c.steps.map((s) => ({ cond: c.id, step: s.id })))
+    .filter((x) => !cfg.steps || cfg.steps.includes(`${x.cond}-${x.step}`));
+}
+
+export function stepCount(cfg: Pick<Config, "mode" | "conds" | "steps">): number {
+  return stepsOf(cfg).length;
 }
 export function totalOf(cfg: Config): number {
   return stepCount(cfg) * (cfg.mode === "virtual" ? KICKS : cfg.sources.length);

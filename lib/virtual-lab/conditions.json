@@ -6,6 +6,8 @@
       { "id": "10", "label": "10°", "weak": "공 바로 뒤 10°" }, { "id": "30", "label": "30°", "base": true }, { "id": "45", "label": "45°" }, { "id": "60", "label": "60°" }] },
     { "id": "dist", "name": "폰에서 공까지 거리", "on": true, "steps": [
       { "id": "3", "label": "3m" }, { "id": "6", "label": "6m", "base": true }, { "id": "9", "label": "9m" }] },
+    { "id": "lens", "name": "폰 화각", "steps": [
+      { "id": "0.66", "label": "넓게" }, { "id": "0.74", "label": "보통", "base": true }, { "id": "0.84", "label": "좁게" }] },
     { "id": "shake", "name": "손떨림", "on": true, "steps": [
       { "id": "none", "label": "없음", "base": true }, { "id": "weak", "label": "약함" }, { "id": "strong", "label": "강함" }] },
     { "id": "fps", "name": "초당 장면 수", "on": true, "steps": [

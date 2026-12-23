@@ -662,7 +662,26 @@ const lowest = (ps: Pt[]) => ps.reduce((a, b) => (b[1] > a[1] ? b : a));
 /**
  * 한 장면의 RGBA 픽셀에서 골대를 찾는다. 처리 좌표 그대로 돌려준다.
  */
+/**
+ * 한 장면에서 골대 찾기. 못 찾았는데 화면이 어두우면(저녁) 밝게 늘려 한 번 더 본다 — 그렇게 찾은 것은 한 번 묻는다(sure = false).
+ */
 export function detectGoal(rgba: Uint8ClampedArray, W: number, H: number): DetectedGoal | null {
+  const found = detectAt(rgba, W, H);
+  if (found) return found;
+  const hist = new Uint32Array(256);
+  let n = 0;
+  for (let j = 0; j < rgba.length; j += 4 * 7, n++) hist[Math.max(rgba[j], rgba[j + 1], rgba[j + 2])]++;
+  let top = 255;
+  for (let c = 0; top > 0 && c + hist[top] < 0.005 * n; top--) c += hist[top];
+  if (top >= 175 || top < 40) return null;
+  const k = 235 / top;
+  const lit = new Uint8ClampedArray(rgba.length);
+  for (let j = 0; j < rgba.length; j++) lit[j] = j % 4 === 3 ? rgba[j] : rgba[j] * k;
+  const g = detectAt(lit, W, H);
+  return g && { ...g, sure: false };
+}
+
+function detectAt(rgba: Uint8ClampedArray, W: number, H: number): DetectedGoal | null {
   const { white, grass } = hsvMasks(rgba, W, H);
   const c: Ctx = { W, H, wm: white, g0: grass, th: Math.max(3, Math.round(W / 640)) };
   let gm: Mask | null = null;

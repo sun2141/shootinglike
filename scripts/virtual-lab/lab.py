@@ -29,18 +29,21 @@ import library as lib  # noqa: E402
 CONDS = json.loads((REPO / "lib/virtual-lab/conditions.json").read_text(encoding="utf-8"))
 BUDGET = int(os.environ.get("VLAB_BUDGET_SEC", "240"))
 WORKERS = int(os.environ.get("VLAB_WORKERS", "2"))
-RENDER_V = "r1"              # 그리는 방식이 바뀌면 올린다 → 영상을 새로 만든다
+RENDER_V = "r2"              # 그리는 방식이 바뀌면 올린다 → 영상을 새로 만든다
 IMG_W = 720
 
 
 def plan(cfg):
-    """설정 → 영상 목록. 변형은 원본도 함께 재서 '원래 얼마나 맞는지' 를 같이 보인다."""
+    """설정 → 영상 목록 (lib/virtual-lab/index.ts stepsOf 와 같은 순서). steps 가 있으면 그 단계만, round 는 킥 묶음. 변형은 원본도 함께 재서 '원래 얼마나 맞는지' 를 같이 보인다."""
     out = []
+    only = cfg.get("steps")
+    n = CONDS["kicksPerStep"]
+    first = (cfg.get("round") or 0) * n + 1
     if cfg["mode"] == "virtual":
         for c in CONDS["virtual"]:
             if c["id"] in cfg["conds"]:
                 out += [{"cond": c["id"], "step": s["id"], "kick": k, "goal": cfg["goal"]}
-                        for s in c["steps"] for k in range(1, CONDS["kicksPerStep"] + 1)]
+                        for s in c["steps"] if not only or f"{c['id']}-{s['id']}" in only for k in range(first, first + n)]
     else:
         src = [s for s in CONDS["sources"] if s["id"] in cfg["sources"]]
         out += [{"cond": "orig", "step": "orig", "kick": s["id"], "file": s["file"]} for s in src]
@@ -61,6 +64,13 @@ def tool(name):
         if (Path(d) / name).exists():
             return str(Path(d) / name)
     return None
+
+
+def code_id():
+    """측정 코드(lib/rearview)만의 지문. 화면만 바뀐 배포로는 달라지지 않는다. 커밋하지 않은 수정이 있으면 + 를 붙인다."""
+    git = lambda *a: subprocess.run(["git", "-C", str(REPO), *a], capture_output=True, text=True).stdout.strip()
+    h = git("rev-parse", "HEAD:lib/rearview")[:7]
+    return f"{h}+" if h and git("status", "--porcelain", "lib/rearview") else h or None
 
 
 def version():
@@ -217,7 +227,8 @@ def finish(run, lab, api):
             imgs.append(im)
             i["imageId"] = im["id"]
     push_images(api, imgs)
-    api.call("POST", "/api/admin/lab", {"op": "finish", "id": run["id"], "items": items, "version": run.get("version")}, timeout=120)
+    return api.call("POST", "/api/admin/lab", {"op": "finish", "id": run["id"], "items": items, "version": run.get("version"), "code": run.get("code")},
+                    timeout=120).get("runs") or []
 
 
 def cycle(folder, base, due):
@@ -241,32 +252,41 @@ def cycle(folder, base, due):
         return
     api = Api(base, tok)
     lab.mkdir(exist_ok=True)
+    code = code_id()
+
+    def take(opened):
+        """서버가 준 실험을 이 Mac 의 할 일로 적는다."""
+        for r in opened:
+            if r["id"] not in local:
+                local[r["id"]] = {"id": r["id"], "config": r["config"], "version": version(), "code": code, "results": {}}
+                write(runs / f"{r['id']}.json", local[r["id"]])
+                api.call("POST", "/api/admin/lab", {"op": "start", "id": r["id"], "code": code})
+
     with lib.Lock(lab / ".lock"):
         if due:
             try:
-                opened = api.call("GET", "/api/admin/lab?open=1")["runs"]
+                take(api.call("POST", "/api/admin/lab", {"op": "next", "code": code})["runs"])
             except urllib.error.URLError as e:
                 print(f"가상 영상 실험 목록을 받지 못했습니다 ({e})")
-                opened = []
-            for r in opened:
-                if r["id"] not in local:
-                    local[r["id"]] = {"id": r["id"], "config": r["config"], "version": version(), "results": {}}
-                    write(runs / f"{r['id']}.json", local[r["id"]])
-                    api.call("POST", "/api/admin/lab", {"op": "start", "id": r["id"]})
         deadline = time.time() + BUDGET
-        for rid, run in sorted(local.items()):
-            if run.get("sent") or time.time() > deadline:
-                continue
+        while time.time() < deadline:
+            run = next((r for _, r in sorted(local.items()) if not r.get("sent")), None)
+            if run is None:
+                break
+            if run.get("code") != code and run["results"]:
+                run.update(results={}, code=code, version=version())      # 재는 사이 측정 코드가 바뀌었다 — 섞지 않고 처음부터
             try:
+                more = []
                 if tool("npx") is None:
-                    api.call("POST", "/api/admin/lab", {"op": "fail", "id": rid, "error": "Mac 에서 node(npx) 를 찾지 못했습니다."})
+                    api.call("POST", "/api/admin/lab", {"op": "fail", "id": run["id"], "error": "Mac 에서 node(npx) 를 찾지 못했습니다."})
                 elif not work(run, folder, lab, deadline):
                     break
                 else:
-                    finish(run, lab, api)
+                    more = finish(run, lab, api)
                     mark_contact()
                 run["sent"] = True
-                write(runs / f"{rid}.json", run)
+                write(runs / f"{run['id']}.json", run)
+                take(more)                       # 자동 진행: 끝나면 서버가 고른 다음 실험을 바로 잇는다
             except urllib.error.URLError as e:
                 print(f"가상 영상 실험 결과를 올리지 못했습니다 — 다음 실행에 다시 ({e})")
                 break

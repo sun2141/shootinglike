@@ -18,6 +18,16 @@ W, H = 1920, 1080
 TAP, T_KICK = 0.3, 1.25
 SH = 4                                   # cv2 소수 좌표 비트
 KICKS = [(70, (-0.55, 0.45)), (90, (0.62, 0.72)), (110, (-0.2, 0.62))]   # km/h, 골대 안 목표 (가로 -1~1, 높이 0~1)
+
+
+def kick_of(k):
+    """킥 번호 → (속도, 골대 안 목표, 공 자리 x). 처음 3개는 정해 두고, 그 뒤(약한 조건을 더 잴 때)는 번호를 씨앗으로 고르게 흩는다."""
+    if k < len(KICKS):
+        return (*KICKS[k], [0.0, -2.0, 2.5][k])
+    r = np.random.default_rng(7000 + k)
+    return float(r.uniform(55, 115)), (float(r.uniform(-0.7, 0.7)), float(r.uniform(0.3, 0.8))), float(r.uniform(-3, 3))
+
+
 CURVE = {"none": 0.0, "mid": 0.11, "strong": 0.24}
 
 
@@ -34,8 +44,8 @@ def spec_of(item):
     c, st, k = item["cond"], item["step"], int(item["kick"]) - 1
     # str.__hash__ 는 실행마다 달라서 쓰지 않는다
     seed = sum(ord(x) * (i + 1) for i, x in enumerate(c)) * 10 + k
-    s = {"angle": 30.0, "dist": 6.0, "shake": "none", "fps": 60, "speed": float(KICKS[k][0]), "curve": "none",
-         "res": 1080, "light": "day", "goal": "full"}
+    s = {"angle": 30.0, "dist": 6.0, "shake": "none", "fps": 60, "speed": round(kick_of(k)[0], 1), "curve": "none",
+         "res": 1080, "light": "day", "goal": "full", "lens": F_RATIO}
     s[c] = type(s[c])(st)
     s.update(kick=k, seed=seed, goalKind=item.get("goal", "adult"), side=1 if seed % 2 else -1)
     return s
@@ -49,8 +59,8 @@ class Scene:
         self.gw, self.gh = GOALS[gk]
         self.d = BALLS[gk][0]
         dist = 20.0 if gk == "adult" else 15.0
-        self.p0 = np.array([[0.0, -2.0, 2.5][s["kick"]], -dist, self.d / 2])
-        tx, tz = KICKS[s["kick"]][1]
+        _, (tx, tz), px0 = kick_of(s["kick"])
+        self.p0 = np.array([px0, -dist, self.d / 2])
         self.spin = np.array([0, 0, CURVE[s["curve"]] * (1 if tx < 0 else -1)])
         self.v0 = aim(self.p0, s["speed"] / 3.6, (tx * self.gw / 2 * 0.85, tz * self.gh), self.spin, gk)
         self.path, self.dt, self.cross = fly(self.p0, self.v0, self.spin, gk)
@@ -64,13 +74,13 @@ class Scene:
         b, gl, gr = yaws(self.p0), yaws((-self.gw / 2 - 0.1, 0)), yaws((self.gw / 2 + 0.1, 0))
         yaw = (min(b, gl) + max(b, gr)) / 2
         if s["goal"] == "cut":                # 공과 먼 쪽 기둥이 화면 밖으로 나가게
-            half = math.atan(0.5 / F_RATIO)
+            half = math.atan(0.5 / s["lens"])
             mid = (gl + gr) / 2
             yaw = (mid + 0.15 * (gr - gl)) - half if b < mid else (mid - 0.15 * (gr - gl)) + half
         pb = math.atan2(self.p0[2] - C[2], s["dist"])
         pitch = max(math.radians(-14), min(math.radians(-3), pb + math.radians(13.5)))
         self.C, self.yaw, self.pitch = C, yaw, pitch
-        self.f = F_RATIO * W
+        self.f = s["lens"] * W
         self.shake = Shake(s["shake"], s["seed"])
         self.base = Cam(C, look(yaw, pitch), self.f, W, H)
         self.make_textures(rng)
