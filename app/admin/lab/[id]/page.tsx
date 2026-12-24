@@ -87,7 +87,7 @@ export default function LabResult() {
         </section>
       )}
 
-      {run.summary && (
+      {run.summary && run.status !== "failed" && (
         <>
           <Stats s={run.summary} />
           <p className="text-[13px] text-gray-400">

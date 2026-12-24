@@ -5,11 +5,11 @@
  * 순서: ① 모든 조건을 한 번씩 훑는다 → ② 약한 단계만 다른 킥으로 9번까지 더 재서 확인한다 → 끝.
  * 측정 코드(lib/rearview)가 바뀌면 처음부터 다시 재서 고치기 전과 견준다.
  */
-import { DEGRADE, KICKS, SOURCES, VIRTUAL, condsOf, levelOf, median, stepTitle, stepsOf, type Config, type Level, type Mode, type Run, type StepStat } from "./index";
+import { isBroken, DEGRADE, KICKS, SOURCES, VIRTUAL, condsOf, levelOf, median, stepTitle, stepsOf, type Config, type Level, type Mode, type Run, type StepStat } from "./index";
 
 export const AUTO_KEY = "vlab-auto";
 /** code = Mac 이 마지막으로 알려 준 측정 코드 */
-export type Auto = { on: boolean; since: string | null; code?: string | null };
+export type Auto = { on: boolean; since: string | null; code?: string | null; /** 그때 Mac 의 커밋 */ version?: string | null };
 export const AUTO_OFF: Auto = { on: false, since: null, code: null };
 
 /** 이만큼 재야 '확인됨' */
@@ -31,17 +31,20 @@ const isOpen = (r: Run) => r.status === "pending" || r.status === "working";
 const same = (a: Config, b: Config) =>
   a.mode === b.mode && (a.mode === "degrade" || a.goal === b.goal) && b.conds.every((c) => a.conds.includes(c)) && b.sources.every((s) => a.sources.includes(s)) && !a.steps && !a.round;
 
+/** 실제로 잰 실험. 하나도 못 잰 것은 결과로 세지 않고 다시 잰다 */
+const isMeasured = (r: Run) => r.status === "done" && !!r.summary && !isBroken(r.summary);
+
 export type Plan = { config: Config; phase: "sweep" | "confirm" };
 export type AutoState = { next: Plan | null; done: number; total: number; stopped: string | null };
 
-/** 이 코드로 다음에 할 실험. 할 게 없으면 next = null */
-export function nextAuto(runs: Run[], code: string | null, since: string | null): AutoState {
+/** 이 코드로 다음에 할 실험. 할 게 없으면 next = null. version = 지금 Mac 의 커밋 (모르면 null) */
+export function nextAuto(runs: Run[], code: string | null, since: string | null, version: string | null | undefined = null): AutoState {
   const mine = runs.filter((r) => code !== null && codeOf(r) === code);
-  const done = mine.filter((r) => r.status === "done" && r.summary);
+  const done = mine.filter(isMeasured);
   const left = SWEEP.filter((s) => !done.some((r) => same(r.config, s)));
   const base = { done: SWEEP.length - left.length, total: SWEEP.length, stopped: null };
-  // Mac 문제(node 없음 등)로 실패했으면 같은 실험을 끝없이 만들지 않는다. 껐다 켜면 다시 해 본다
-  const failed = runs.find((r) => r.auto && r.status === "failed" && since !== null && r.createdAt >= since);
+  // Mac 문제(node 없음 등)로 실패했으면 같은 실험을 끝없이 만들지 않는다. 껐다 켜거나 Mac 의 코드가 바뀌면 다시 해 본다
+  const failed = runs.find((r) => r.auto && r.status === "failed" && since !== null && r.createdAt >= since && !(version && r.version && r.version !== version));
   if (failed) return { ...base, next: null, stopped: failed.error ?? "Mac에서 실패했습니다." };
   if (left.length) return { ...base, next: { config: left[0], phase: "sweep" } };
 
@@ -116,7 +119,7 @@ const score = (s: StepStat) => (s.med ?? 0.3) + (1 - s.measured / Math.max(1, s.
 
 /** 끝난 실험 전부 → 지금 코드에서 고칠 것 · 고쳐진 것 */
 export function findings(runs: Run[], current?: string | null): Findings {
-  const done = runs.filter((r) => r.status === "done" && r.summary).sort((a, b) => ((a.doneAt ?? a.createdAt) < (b.doneAt ?? b.createdAt) ? 1 : -1));
+  const done = runs.filter(isMeasured).sort((a, b) => ((a.doneAt ?? a.createdAt) < (b.doneAt ?? b.createdAt) ? 1 : -1));
   const code = current && done.some((r) => codeOf(r) === current) ? current : done.length ? codeOf(done[0]) : null;
   const prev = done.map(codeOf).find((c) => c !== code) ?? null;
   const list: Finding[] = [];

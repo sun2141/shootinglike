@@ -17,7 +17,7 @@ const STATUS: Record<RunStatus, [string, string]> = {
 };
 
 function AutoCard({ runs, auto, busy, onToggle }: { runs: Run[]; auto: Auto; busy: boolean; onToggle: () => void }) {
-  const st = nextAuto(runs, auto.code ?? null, auto.since);
+  const st = nextAuto(runs, auto.code ?? null, auto.since, auto.version);
   const now = openRuns(runs).at(-1);
   const phase = now?.config.steps ? "약한 조건을 다른 킥으로 더 재는 중" : now?.status === "pending" ? "Mac이 가져가기를 기다리는 중" : "Mac이 재는 중";
   let line: string;
@@ -27,7 +27,7 @@ function AutoCard({ runs, auto, busy, onToggle }: { runs: Run[]; auto: Auto; bus
     sub = `${planText(now.config)} (${kicksText(now.config)})`;
   } else if (!auto.on) line = "켜 두면 조건을 알아서 골라 끝까지 이어서 재요.";
   else if (st.stopped) {
-    line = "Mac에서 문제가 생겨 멈췄어요. 고친 뒤 껐다 켜 주세요.";
+    line = "Mac에서 문제가 생겨 멈췄어요. Mac에서 새 코드를 받으면 다시 시작하고, 껐다 켜도 다시 해 봐요.";
     sub = st.stopped;
   } else if (auto.code && !st.next) line = "지금 측정 코드로 잴 것은 다 쟀어요. 코드가 바뀌면 같은 영상으로 다시 재요.";
   else line = "Mac이 켜져 있고 SD카드가 꽂혀 있으면 30분 안에 시작해요.";

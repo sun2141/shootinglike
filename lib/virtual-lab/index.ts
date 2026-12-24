@@ -151,6 +151,19 @@ export function summarize(cfg: Config, items: Item[]): Summary {
   return { total: own.length, measured: es.length, within: es.filter((e) => Math.abs(e) <= OK_ERR).length, med: median(es.map(Math.abs)), steps };
 }
 
+/**
+ * 하나도 못 잰 실험 = 측정 프로그램이 Mac 에서 안 돈 것. 실제로 재면 쉬운 조건 몇 개는 늘 측정되므로,
+ * 이것을 조건별 '측정 실패' 로 세면 모든 조건이 고칠 것으로 올라온다.
+ */
+export const isBroken = (s: Summary) => s.steps.length > 0 && s.steps.every((x) => x.measured === 0);
+
+/** 하나도 못 쟀을 때 가장 많은 이유 */
+export function brokenWhy(items: Item[]): string | null {
+  const by = new Map<string, number>();
+  for (const i of items) if (i.error) by.set(i.error, (by.get(i.error) ?? 0) + 1);
+  return [...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 export type Level = "good" | "mid" | "bad";
 export function levelOf(s: StepStat): Level {
   if (s.med === null || s.measured < s.n / 2 || s.med > BAD_ERR) return "bad";
