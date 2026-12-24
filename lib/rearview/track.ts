@@ -162,8 +162,19 @@ export function outerRim(
   const ox = Math.round(f.u) - R;
   const oy = Math.round(f.v) - R;
   const n = 2 * R;
-  const rgba = region(ox, oy, n);
+  let rgba: ArrayLike<number> = region(ox, oy, n);
   const c0: [number, number] = [f.u - ox, f.v - oy];
+  // 어두운 영상은 공과 잔디의 차이가 작고 잡음은 크다. 그대로 보면 그늘진 테두리가 바탕에 묻혀 안쪽으로 7~11% 작게 잡힌다 —
+  // 잡음을 고르게 펴고, 밝기에 맞춰 잡음 크기도 줄여 본다
+  const inside: number[] = [];
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const i = (y * n + x) * 4;
+      if (Math.hypot(x - c0[0], y - c0[1]) < 0.9 * r0) inside.push(0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]);
+    }
+  const bright = brightness(inside);
+  if (bright < 1) rgba = blurRgba(rgba, n);
+  const noise = RIM_NOISE * bright;
   // 바탕색: 공 둘레 고리의 중앙값과 퍼짐(공분산). 잔디는 밝기가 들쭉날쭉하므로 그 방향의 차이는 작게, 색이 다른 것은 크게 본다
   const ring: number[][] = [];
   for (let y = 0; y < n; y++)
@@ -176,7 +187,7 @@ export function outerRim(
   // 고리에 걸린 다리·표시물이 퍼짐을 키우지 않게 바탕에 가까운 70% 만 쓴다
   const off = (p: ArrayLike<number>, i = 0) => [p[i] - bg[0], p[i + 1] - bg[1], p[i + 2] - bg[2]];
   const core = ring.map((p) => off(p)).sort((p, q) => Math.hypot(...p) - Math.hypot(...q)).slice(0, Math.ceil(0.7 * ring.length));
-  const S = [0, 1, 2].map((a) => [0, 1, 2].map((b) => core.reduce((s, p) => s + p[a] * p[b], 0) / core.length + (a === b ? RIM_NOISE ** 2 : 0)));
+  const S = [0, 1, 2].map((a) => [0, 1, 2].map((b) => core.reduce((s, p) => s + p[a] * p[b], 0) / core.length + (a === b ? noise ** 2 : 0)));
   const D = det3(S);
   const inv = [0, 1, 2].map((a) =>
     [0, 1, 2].map((b) => (S[(b + 1) % 3][(a + 1) % 3] * S[(b + 2) % 3][(a + 2) % 3] - S[(b + 1) % 3][(a + 2) % 3] * S[(b + 2) % 3][(a + 1) % 3]) / D),
@@ -255,7 +266,26 @@ export function outerRim(
     c = q;
   }
   const [u, v] = along(c.cx, c.cy, q0);
-  return { u: u + ox, v: v + oy, d: 2 * c.r * Math.sqrt(q0) };
+  return { u: u + ox, v: v + oy, d: 2 * c.r * Math.sqrt(q0), score: best.s / N };
+}
+
+/** 공 둘레 명도들 → 낮의 공보다 얼마나 어두운지 (1 = 낮). 저녁·어두운 영상의 공은 회색으로 찍힌다 */
+export function brightness(gray: ArrayLike<number>): number {
+  const hi = Array.from(gray).sort((a, b) => a - b)[Math.floor(0.9 * gray.length)];
+  return hi < 170 ? Math.max(0.3, hi / 250) : 1;
+}
+
+/** 5×5 로 고르게 편 n×n RGBA (잡음 줄이기) */
+function blurRgba(a: ArrayLike<number>, n: number): Float32Array {
+  const k = [1 / 16, 4 / 16, 6 / 16, 4 / 16, 1 / 16];
+  const at = (i: number) => Math.max(0, Math.min(n - 1, i));
+  const t = new Float32Array(n * n * 4);
+  const o = new Float32Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) for (let c = 0; c < 3; c++) for (let i = -2; i <= 2; i++) t[(y * n + x) * 4 + c] += k[i + 2] * a[(y * n + at(x + i)) * 4 + c];
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) for (let c = 0; c < 3; c++) for (let i = -2; i <= 2; i++) o[(y * n + x) * 4 + c] += k[i + 2] * t[(at(y + i) * n + x) * 4 + c];
+  return o;
 }
 
 /**
@@ -269,18 +299,36 @@ export function fitTappedBall(
   goalPx: number,
   frame: [number, number],
 ): { u: number; v: number; d: number } | null {
-  const fit = (R: number, lo: number, hi: number) => {
-    const x = Math.round(tap[0]) - R;
-    const y = Math.round(tap[1]) - R;
+  const fit = (p: [number, number], R: number, lo: number, hi: number) => {
+    const x = Math.round(p[0]) - R;
+    const y = Math.round(p[1]) - R;
     const f = fitRestBall(toGray(region(x, y, 2 * R), 2 * R, 2 * R), R, R, lo, hi);
     return f && { u: f.u + x, v: f.v + y, d: f.d };
   };
-  const a = fit(Math.round(Math.max(40, 0.35 * goalPx)), Math.max(3, 0.03 * goalPx), 0.3 * goalPx);
-  const small = a && a.d > 0.08 * goalPx && a.d < 0.7 * goalPx ? a : null;
+  const small = (p: [number, number]) => {
+    const a = fit(p, Math.round(Math.max(40, 0.35 * goalPx)), Math.max(3, 0.03 * goalPx), 0.3 * goalPx);
+    return a && a.d > 0.08 * goalPx && a.d < 0.7 * goalPx ? a : null;
+  };
+  const near = small(tap);
   const big = bigBall(region, tap, goalPx);
-  const f = big && (!small || big.d > 1.2 * small.d) ? big : small;
-  return f && (outerRim(region, f, frame) ?? f);
+  const first = big && (!near || big.d > 1.2 * near.d) ? big : near;
+  let best = first && outerRim(region, first, frame);
+  // 공 옆에 다리·그림자가 있으면 탭한 자리가 몇 px 만 달라도 그것까지 묶은 큰 원이 잡힌다.
+  // 테두리가 온전히 이어지지 않으면 탭한 곳 둘레 여러 자리에서 다시 맞춰 보고, 가장 온전한 원을 고른다
+  for (const [dx, dy] of TAP_AROUND) {
+    if (best && best.score >= RIM_SURE) break;
+    const f = small([tap[0] + dx * goalPx, tap[1] + dy * goalPx]);
+    const o = f && outerRim(region, f, frame);
+    if (o && (!best || o.score > best.score)) best = o;
+  }
+  const f = best ?? first;
+  return f && { u: f.u, v: f.v, d: f.d };
 }
+
+/** 테두리의 이만큼이 한 원 위에 이어지면 공을 제대로 잡은 것으로 본다 (맞는 원 0.63 이상, 다리·그림자를 묶은 원 0.55 이하) */
+const RIM_SURE = 0.6;
+/** 처음 탭한 곳에서 안 되면 공을 맞춰 볼 시작 자리 (탭한 곳에서, 골대 높이의 배수) */
+const TAP_AROUND: [number, number][] = [[0.07, 0], [-0.07, 0], [0, 0.07], [0, -0.07], [0.12, 0.12], [-0.12, 0.12], [0.12, -0.12], [-0.12, -0.12]];
 
 /**
  * 골대 높이의 0.45~1.3배로 보이는 큰 공 (폰 바로 앞). 무늬가 크게 보여 테두리 하나하나로는 헷갈리므로,
@@ -499,6 +547,8 @@ export interface TrackerSetup {
    * 그만큼 크기·속도 조건을 풀어 준다. 비우면 예전처럼 '공 크기가 크게 변하지 않는다'고 본다.
    */
   restDepthM?: number;
+  /** 앞서 공인 줄 알고 따라갔다가 놓친 것(차는 사람의 흰 양말 등)의 자취 — 날아가기 시작하는 공을 찾을 때 뺀다 */
+  avoid?: TrackPoint[];
 }
 
 export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number, x1: number, y1: number, minGray: number, bright = 1): Blob[] {
@@ -797,6 +847,7 @@ export class BallTracker {
         const dy = b.y - rest.v;
         const d = Math.hypot(dx, dy);
         if (d > R || d < 1.0 * bp) return false;
+        if (this.setup.avoid?.some((p) => Math.abs(p.t - c.t) < 0.5 * this.dtFrame && Math.hypot(p.u - b.x, p.v - b.y) < 0.5 * bp)) return false;
         // 골대 쪽 방향
         return (dx * this.dir[0] + dy * this.dir[1]) / d > this.cosCone;
       });

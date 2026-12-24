@@ -252,6 +252,18 @@ export function fitFlight(cam: Cam, P0: Vec3, obsAll: Obs[], opts: { tolPx?: num
     fit = pack(cam, P0, set, best);
     fit.dropped = dropped;
   }
+  // 발이 막 떠난 첫 장면은 공이 발과 겹치고 길게 번져 위치가 수십 px 틀릴 수 있다. 첫 점은 첫 속도를 혼자 정하다시피 해서
+  // 어긋남이 자기에게 나타나지 않고 나머지 점들로 퍼진다 — 빼고 맞춘 궤적에서 크게 벗어난 자리에 있으면 뺀다
+  for (let k = 0; k < 2 && fit.used.length > 12; k++) {
+    const set = fit.used.slice(1);
+    const a = fitOnce(cam, P0, set, fit.params);
+    const b = fitOnce(cam, P0, set, null);
+    const next = pack(cam, P0, set, b.cost < a.cost ? b : a);
+    const off = residualsPx(cam, next, fit.used.slice(0, 1))[0];
+    if (off <= Math.max(4 * tol, 6 * median(residualsPx(cam, next, set)))) break;
+    next.dropped = fit.dropped + 1;
+    fit = next;
+  }
   fit.nUsed = n;
   fit.tSpan = obs[n - 1].t - obs[0].t;
   return fit;

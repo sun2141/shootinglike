@@ -3,7 +3,7 @@
  *
  *   1. 보정: 사용자가 찍은 골대 네 모서리 + 멈춘 공 (+ 선택: 사람 키) → 카메라
  *   2. 킥 순간: 멈춘 공 자리가 바뀌기 시작하는 시각 (저해상도로 빠르게)
- *   3. 추적: 킥 전후 3초만 원본 해상도 관심 영역으로 공을 따라감 (흔들림은 평행이동 보정)
+ *   3. 추적: 킥 전후 3초만 원본 해상도 관심 영역으로 공을 따라감 (조금 흔들리면 평행이동, 손에 들고 찍었으면 회전까지 되돌림 — stabilize.ts)
  *   4. 궤적: 중력+항력+회전 3D 궤적 맞춤 → 속도·발사각·골라인 높이
  *   5. 범위: 초점거리 1σ 범위 양 끝 카메라로 다시 맞춰 속도 범위
  *
@@ -12,7 +12,8 @@
 import { calibrate, goalInfoOk, isPartialGoal, type CalibResult, type GoalLines, type HeightObs } from './calibrate';
 import { goalObject, type GoalKind, type Vec3 } from './camera';
 import { fitFlight, refitSpeed, type FitResult, type Obs } from './physics';
-import { BallTracker, KickFinder, LOW_RES_FLOOR, outerRim, type GrayImage, type TrackPoint } from './track';
+import { SteadySource } from './stabilize';
+import { BallTracker, brightness, KickFinder, LOW_RES_FLOOR, outerRim, type GrayImage, type TrackPoint } from './track';
 
 export interface FrameAccess {
   /** 영상 시각(초) */
@@ -189,29 +190,46 @@ export function estimateShiftSub(ref: GrayImage, cur: GrayImage, guess: [number,
  * 사용자가 직접 '차기 직전'을 고른 것과 같은 효과.
  */
 export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Promise<RearviewResult> {
-  // 1) 장면을 한 장씩 탐색해(재생보다 느리지만 어느 폰에서나 같은 그림) 찬 순간을 대충 찾는다
-  const coarse = await findKickCoarse(src, inp);
-  if (!coarse || coarse.tStart - inp.tapTime < ANCHOR_GAP) return analyzeOnce(src, inp);
+  // 1) 장면을 한 장씩 탐색해(재생보다 느리지만 어느 폰에서나 같은 그림) 찬 순간을 대충 찾는다.
+  //    그사이 화면이 흔들렸으면 거기서 멈추고, 흔들림을 없앤 그림으로 처음부터 다시 본다
+  let coarse = await findKickCoarse(src, inp, HANDHELD_PX * (Math.max(src.width, src.height) / 1920));
+  let steady: SteadySource | null = null;
+  const f = coarse.shaky ? calibrated(src, inp)?.cam.f : undefined;
+  if (f) {
+    steady = await SteadySource.create(src, inp.tapTime, f, farLimit(inp));
+    if (steady) coarse = await findKickCoarse(steady, inp);
+  }
+  const { tStart: tCoarse, samples } = coarse;
+  if (tCoarse === null || tCoarse - inp.tapTime < ANCHOR_GAP) return analyzeOnce(steady ?? src, inp, steady);
   // 2) 차기 직전 장면으로 골대·공 점을 옮겨 계산
   const anchorAt = async (tA: number): Promise<RearviewResult> => {
-    const near = coarse.samples.filter((q) => q.t <= tA + 1e-3).pop() ?? coarse.samples[0];
-    const gs = near.shift;
-    const mv = (p: [number, number]): [number, number] => [p[0] + gs[0], p[1] + gs[1]];
+    const near = samples.filter((q) => q.t <= tA + 1e-3).pop() ?? samples[0];
+    // 대충 찾을 때는 1/15초마다만 봤다 — 옮길 장면의 흔들림을 정확히 잰다
+    if (steady) await steady.scan(tA, tA, 'full', () => false);
+    // 흔들림을 없앤 영상이면 점마다 그 장면에서 실제로 보이는 자리로, 아니면 화면이 밀린 만큼
+    const mv = (p: [number, number]): [number, number] => (steady ? steady.toFrame(p, tA) : [p[0] + near.shift[0], p[1] + near.shift[1]]);
+    const goal = inp.goal.map((p) => (p ? mv(p) : null));
     const lines = inp.goalLines
       ? (Object.fromEntries(Object.entries(inp.goalLines).map(([k, v]) => [k, v?.map(mv)])) as GoalLines)
       : undefined;
     // 공: 밀린 자리에서 테두리를 다시 찾아 중심을 맞춘다. 크기는 고른 장면에서 맞춘(또는 사람이 고친) 값을 그대로 —
     // 차기 직전에는 발이 테두리를 가려 다르게 잡힐 수 있다. 이상하면 옮긴 값 그대로
-    let ball = { u: inp.ball.u + near.drift[0], v: inp.ball.v + near.drift[1], d: inp.ball.d };
+    const at = [inp.ball.u + near.drift[0], inp.ball.v + near.drift[1]] as [number, number];
+    const [u, v] = steady ? mv(at) : at;
+    let ball = { u, v, d: inp.ball.d };
     await src.scan(tA, tA, 'full', (f) => {
       const b = outerRim((x, y, n) => f.region(x, y, n, n), ball, [src.width, src.height]);
       if (b && Math.hypot(b.u - ball.u, b.v - ball.v) < 0.25 * ball.d && Math.abs(b.d / ball.d - 1) < 0.1) ball = { u: b.u, v: b.v, d: ball.d };
       return false;
     });
-    const r = await analyzeOnce(src, { ...inp, tapTime: tA, goal: inp.goal.map((p) => (p ? mv(p) : null)), goalLines: lines, ball });
-    return { ...r, anchor: { t: tA, shift: gs } };
+    const moved = { ...inp, tapTime: tA, goal, goalLines: lines, ball };
+    const own = steady && f ? await SteadySource.create(src, tA, f, farLimit(moved)) : null;
+    const r = await analyzeOnce(own ?? src, moved, own);
+    const c: [number, number] = [src.width / 2, src.height / 2];
+    const m = mv(c);
+    return { ...r, anchor: { t: tA, shift: [m[0] - c[0], m[1] - c[1]] } };
   };
-  let tA = Math.max(inp.tapTime, coarse.tStart - ANCHOR_BEFORE);
+  let tA = Math.max(inp.tapTime, tCoarse - ANCHOR_BEFORE);
   let second = await anchorAt(tA);
   // 대충 찾은 순간은 차는 사람 발이 공을 가린 때부터일 수 있다 — 정밀하게 찾은 순간이 한참 뒤면 한 번 더 당긴다
   const fine = second.debug?.tStart;
@@ -222,9 +240,25 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
   }
   if (second.grade !== 'failed') return second;
   // 3) 안 되면 사용자가 고른 장면 그대로
-  const first = await analyzeOnce(src, inp);
+  const first = await analyzeOnce(steady ?? src, inp, steady);
   if (first.grade !== 'failed') return first;
   return second.track.length > first.track.length ? second : first;
+}
+
+/** 궤적을 맞추는 데 필요한 가장 적은 점 수 */
+const MIN_TRACK = 10;
+/** 화면이 이보다 많이 움직이면 손에 든 것으로 보고 흔들림을 없앤다 (px, 긴 변 1920 기준) */
+const HANDHELD_PX = 3;
+/** 무늬를 맞추지 못한 장면이 이 비율을 넘으면 흔들림을 없애지 못한 것으로 본다 */
+const LOST_MAX = 0.2;
+
+const calibrated = (src: FrameSource, inp: RearviewInput) => calibrate({ ...inp, width: src.width, height: src.height });
+
+/** 흔들림을 잴 때 쓸 화면의 아래 끝 (px): 골대 아래로 골대 높이의 30%. 그보다 아래 땅은 폰에 가까워 따로 밀린다 */
+function farLimit(inp: RearviewInput): number {
+  const ys = [...inp.goal, ...Object.values(inp.goalLines ?? {}).flat()].flatMap((p) => (p ? [p[1]] : []));
+  const lo = Math.max(...ys);
+  return lo + 0.3 * (lo - Math.min(...ys));
 }
 
 /** 다시 맞춘 장면 → 정밀하게 찾은 찬 순간이 이보다 멀면 한 번 더 당긴다 (초) */
@@ -234,12 +268,16 @@ const ANCHOR_REFINE = 0.3;
 const COARSE_STEP = 1 / 15;
 
 interface CoarseKick {
-  tStart: number;
+  /** 찬 순간 (못 찾았으면 null) */
+  tStart: number | null;
+  /** 화면이 많이 움직여 도중에 멈췄다 */
+  shaky: boolean;
   /** 장면마다: 고른 장면 → 그 장면의 화면 밀림(처리 px), 멈춘 공이 밀린 양 */
   samples: { t: number; shift: [number, number]; drift: [number, number] }[];
 }
 
-async function findKickCoarse(src: FrameSource, inp: RearviewInput): Promise<CoarseKick | null> {
+/** shakyPx: 화면이 이보다 많이 움직이면 거기서 멈춘다 */
+async function findKickCoarse(src: FrameSource, inp: RearviewInput, shakyPx = Infinity): Promise<CoarseKick> {
   const half = Math.max(3, Math.round(inp.ball.d * 0.45));
   const reach = Math.max(6, Math.round(inp.ball.d));
   const ts = THUMB_W / src.width;
@@ -250,6 +288,7 @@ async function findKickCoarse(src: FrameSource, inp: RearviewInput): Promise<Coa
   const end = src.duration - 0.02;
   for (let t = inp.tapTime; t <= end; t += COARSE_STEP) {
     let stop = false;
+    let shaky = false;
     await src.scan(t, t, 'full', (f) => {
       const th = f.thumb();
       if (!refThumb) refThumb = th;
@@ -260,13 +299,14 @@ async function findKickCoarse(src: FrameSource, inp: RearviewInput): Promise<Coa
         // 차는 사람이 공 옆에 서서 잠깐 가려도 찬 것으로 보지 않게 — 1.5초 넘게 계속 비어야 멈춘다
         if (finder.goneFor() > 1.5) stop = true;
       }
+      shaky = Math.hypot(shift[0], shift[1]) / ts > shakyPx;
       samples.push({ t: f.t, shift: [shift[0] / ts, shift[1] / ts], drift: (finder as KickFinder).drift });
     });
-    inp.onProgress?.('차는 순간 찾는 중', Math.min(1, (t - inp.tapTime) / Math.max(0.5, end - inp.tapTime)));
+    inp.onProgress?.(src instanceof SteadySource ? '손떨림 없애며 차는 순간 찾는 중' : '차는 순간 찾는 중', Math.min(1, (t - inp.tapTime) / Math.max(0.5, end - inp.tapTime)));
+    if (shaky) return { tStart: null, shaky, samples };
     if (stop) break;
   }
-  const tStart = (finder as KickFinder | null)?.result() ?? null;
-  return tStart === null ? null : { tStart, samples };
+  return { tStart: (finder as KickFinder | null)?.result() ?? null, shaky: false, samples };
 }
 
 function ballBox(f: FrameAccess, ball: { u: number; v: number }, r: number): Float32Array {
@@ -282,7 +322,8 @@ const ANCHOR_GAP = 0.45;
 /** 찬 순간 몇 초 앞 장면을 쓸지 */
 const ANCHOR_BEFORE = 0.2;
 
-async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<RearviewResult> {
+/** steady: src 가 흔들림을 없앤 영상이면 그것 */
+async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadySource | null = null): Promise<RearviewResult> {
   const timings: Record<string, number> = {};
   const W = src.width;
   const H = src.height;
@@ -312,17 +353,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
     return fail('골대 기둥 하나는 땅에 닿는 곳부터 꼭대기까지 보여야 하고, 크로스바도 조금은 보여야 합니다.');
   }
   const partial = isPartialGoal(inp.goal);
-  const calib = calibrate({
-    width: W,
-    height: H,
-    goal: inp.goal,
-    goalLines: inp.goalLines,
-    goalKind: inp.goalKind,
-    ball: inp.ball,
-    ballM: inp.ballM,
-    heights: inp.heights,
-    focalPrior: inp.focalPrior,
-  });
+  const calib = calibrated(src, inp);
   timings.calib = now() - t;
   if (!calib) return fail('골대로 카메라를 맞추지 못했습니다. 모서리를 다시 찍어 주세요.');
   const d = calib.diag;
@@ -359,8 +390,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
     (f) => {
       if (!finder) {
         const ref = box(f, half);
-        const hi = [...ref].sort((a, b) => a - b)[Math.floor(0.9 * ref.length)];
-        if (hi < 170) bright = Math.max(0.3, hi / 250);
+        bright = brightness(ref);
         finder = new KickFinder(ref, half, reach);
       } else {
         finder.push(f.t, box(f, half + reach));
@@ -412,7 +442,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
     const q = pts[pts.length - 1];
     return ((q.u - inp.ball.u) * dx + (q.v - inp.ball.v) * dy) / (L * L) > 0.85;
   };
-  const runTrack = async (quality: 'full' | 'slow' | 'exact') => {
+  const runTrack = async (quality: 'full' | 'slow' | 'exact', avoid: TrackPoint[] = []) => {
     // 킥 순간 추정은 몇 프레임 늦을 수 있어 조금 앞에서부터 찾는다
     const tracker = new BallTracker({
       rest: inp.ball,
@@ -423,6 +453,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
       // 폰 바로 앞 공은 차이자마자 화면에서 작아지고 느려진다 — 깊이를 알려 줘 추적 조건을 맞춘다
       restDepthM: calib.cam.depth(P0),
       bright,
+      avoid,
     });
     let shift: [number, number] = [0, 0];
     let maxMotion = 0;
@@ -452,12 +483,24 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
     const again = await runTrack('exact');
     if (again.tracker.result().length > run.tracker.result().length) run = again;
   }
-  const { tracker, maxMotion } = run;
+  // 그래도 금세 놓쳤으면 공이 아니라 공 옆을 지나는 흰 양말·신발을 따라간 것이다 (공 바로 뒤에서 찍으면 다리가 공 앞을 지난다).
+  // 그 자취를 빼고 다시 찾는다
+  const avoid: TrackPoint[] = [];
+  for (let k = 0; k < 3 && run.tracker.reason === '공을 놓침' && run.tracker.result().length < MIN_TRACK; k++) {
+    avoid.push(...run.tracker.pts);
+    const again = await runTrack('full', avoid);
+    if (!again.tracker.pts.length) break;
+    run = again;
+  }
+  const { tracker } = run;
+  // 흔들림을 없앤 영상이면 화면은 가만히 있다 — 원래 얼마나 움직였는지는 따로 알려 준다
+  const motion = steady?.motion(tStart - 0.25, tStart + 3.2);
+  const maxMotion = motion ? motion.px : run.maxMotion;
   timings.droppedPct = Math.round(run.stats.dropped * 100);
   timings.track = now() - t;
   const track = tracker.result();
   const debug = { tStart, raw: tracker.pts, stop: tracker.reason };
-  if (track.length < 10) {
+  if (track.length < MIN_TRACK) {
     return fail(`공을 충분히 따라가지 못했습니다 (${track.length}점${tracker.reason ? `, ${tracker.reason}` : ''}). 삼각대로 고정하고 공이 가려지지 않게 찍어 주세요.`, {
       calib,
       track,
@@ -486,7 +529,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput): Promise<Rearvi
   if (fit.rmsPx > 5 * sNoise) reasons.push(`궤적이 매끄럽지 않습니다 (오차 ${fit.rmsPx.toFixed(1)}px)`);
   if (fit.nUsed < 12 || fit.tSpan < 0.3) reasons.push(`날아가는 구간이 짧습니다 (${fit.nUsed}점, ${fit.tSpan.toFixed(2)}초)`);
   if (!(speed > 20 && speed < 160)) reasons.push(`속도 ${speed.toFixed(0)} km/h 는 비현실적입니다`);
-  if (maxMotion > 40 * s) reasons.push('카메라가 많이 움직였습니다 — 삼각대나 고정된 곳에서 찍으면 정확해집니다');
+  if (motion ? motion.lost > LOST_MAX : maxMotion > 40 * s) reasons.push('카메라가 많이 움직였습니다 — 삼각대나 고정된 곳에서 찍으면 정확해집니다');
   // 골대 일부만으로는 카메라 위치가 공 크기 하나에 기대어 범위가 넓어진다. 너무 넓으면 숫자를 내지 않는다
   if (partial && range[1] / range[0] > 1.6) reasons.push('골대 일부만 보여서 거리를 정할 수 없습니다 — 골대가 더 많이 보이게 찍어 주세요');
   const hard = reasons.length > 0;
