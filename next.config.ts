@@ -4,6 +4,8 @@ import withSerwistInit from "@serwist/next";
 const withSerwist = withSerwistInit({
   swSrc: "app/sw.ts",
   swDest: "public/sw.js",
+  // '내 폰 확인' 샘플 영상은 그 화면에서만 받는다 (앱 설치 때 모두에게 미리 받게 하지 않음)
+  globPublicPatterns: ["*", "!(phone-check)/**"],
   disable: process.env.NODE_ENV === "development",
 });
 

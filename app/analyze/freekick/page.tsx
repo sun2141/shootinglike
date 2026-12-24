@@ -11,6 +11,7 @@
  * 기둥 하나가 땅부터 꼭대기까지 보이고 크로스바가 조금 보이면 계산한다 (범위가 넓어진다).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, EyeOff, ImageIcon, Info, Loader2, Pencil, RotateCcw, Scissors, Share2, Trophy, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { GoalMap } from "@/components/GoalMap";
 import { ShotTips } from "@/components/ShootingGuide";
@@ -26,6 +27,7 @@ import { fitTappedBall } from "@/lib/rearview/track";
 import { detectGoalOnCanvas } from "@/lib/rearview/goal-detect";
 import { drawResult, resultCrop, shareImage } from "@/lib/rearview/result-image";
 import { captureLabel, readCaptureInfo, type CaptureInfo } from "@/lib/capture-info";
+import { chooseLens, lensKey, loadProfiles, type LensChoice } from "@/lib/lens/profile";
 import { useVideoErrorRetry, useVideoWakeup, videoUrlFor } from "@/lib/ios-video";
 import { BEST_KEY, saveFreekickRecord, syncMyRecords } from "@/lib/my-records";
 
@@ -34,6 +36,14 @@ const BALLS = [
   { id: "4", label: "4호 (초등 고학년)", m: 0.205 },
   { id: "3", label: "3호 (초등 저학년)", m: 0.185 },
 ] as const;
+/** 결과 '참고' — 폰 화각을 무엇으로 정했나 */
+const LENS_NOTE: Record<LensChoice["basis"], string> = {
+  measured: "내 폰에서 잰 화각으로 계산했어요.",
+  near: "내 폰에서 잰 화각을 썼지만, 잴 때와 해상도나 fps 설정이 달라서 범위를 넓게 잡았어요. 같은 설정으로 다시 재면 더 정확해져요.",
+  meta: "영상에 적힌 렌즈 배율로 화각을 어림했어요. 1배로 찍으면 더 정확해요.",
+  default: "‘추정’은 폰 카메라의 화각을 몰라 보통 폰 값으로 계산했다는 뜻이에요. 폰에 따라 10%쯤 다를 수 있어요. A4 종이를 한 번 찍어 재 두면 줄어들어요.",
+};
+const LENS_ASK = "이 영상에는 폰 기종이 없어서 보통 폰 화각으로 계산했어요. 내 폰으로 찍었다면 아래를 눌러 주세요. 재 둔 화각으로 다시 계산해요.";
 const GOAL_LABEL: Record<GoalKind, string> = {
   adult: "성인 골대 (가로 7.32 m)",
   youth: "유소년 골대 (가로 5 m)",
@@ -137,9 +147,11 @@ export default function FreekickPage() {
   const [diag, setDiag] = useState("");
   const [diagCopied, setDiagCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** 어떤 폰·렌즈로 찍었나 (파일 머리만 읽음). 아직은 기록·표시만 — 측정값에는 쓰지 않는다 */
+  /** 어떤 폰·렌즈로 찍었나 (파일 머리만 읽음). 재 둔 화각(/phone-check)을 이 영상에 써도 되는지 정한다 */
   const [capture, setCapture] = useState<CaptureInfo | null>(null);
   const captureFor = useRef<File | null>(null);
+  /** 이번 계산에 쓴 화각의 근거 */
+  const [lens, setLens] = useState<LensChoice | null>(null);
 
   // 아이폰: 길게 누르면 뜨는 선택·복사 메뉴, 사진 속 물체 들어올리기(장애물이 선택됨)를 막는다.
   // React 의 터치 이벤트는 passive 라 preventDefault 가 안 먹으므로 직접 단다.
@@ -675,7 +687,8 @@ export default function FreekickPage() {
 
   const ballM = BALLS.find((b) => b.id === ballId)?.m ?? 0.22;
 
-  const run = async () => {
+  /** mine: 사용자가 "이 폰으로 찍었어요" 라고 했다 → 재 둔 화각을 쓴다 */
+  const run = async (mine = false) => {
     const v = videoRef.current;
     const ballPt = pts[4];
     if (!v || pts.length < 5 || !ballPt || !ballD) return;
@@ -692,6 +705,9 @@ export default function FreekickPage() {
     setError(null);
     try {
       const src = new VideoFrameSource(v);
+      const found = chooseLens(lensKey(capture, v.videoWidth, v.videoHeight), loadProfiles());
+      const used: LensChoice = mine && found.ask ? { basis: "measured", prior: found.ask } : found;
+      setLens(used);
       const r = await analyzeRearview(src, {
         tapTime,
         goal: gi.goal,
@@ -700,6 +716,7 @@ export default function FreekickPage() {
         ball: { u: ballPt[0], v: ballPt[1], d: ballD * ballScale },
         ballM,
         heights: [],
+        focalPrior: used.prior,
         onProgress: (stage, p) => setProgress({ stage, p }),
       });
       if (process.env.NODE_ENV !== "production") {
@@ -742,6 +759,7 @@ export default function FreekickPage() {
           anchor: r.anchor,
           timings: r.timings,
           f: r.calib && Math.round(r.calib.cam.f),
+          lens: used,
           debug: r.debug && { tStart: r.debug.tStart, stop: r.debug.stop, raw: r.debug.raw.slice(0, 60).map((q) => [+q.t.toFixed(4), Math.round(q.u), Math.round(q.v)]) },
           n: r.track.length,
         });
@@ -875,9 +893,19 @@ export default function FreekickPage() {
                     ))}
                   </ul>
                 )}
-                <p className="break-keep text-xs leading-relaxed text-gray-400">
-                  &lsquo;추정&rsquo;은 폰 카메라의 화각을 정확히 몰라 범위로 보여 드린다는 뜻이에요. 그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공 궤적 — 영상 속
-                  골대·공과 잘 겹칠수록 믿을 만해요.
+                <p className="break-keep text-xs leading-relaxed text-gray-400">{lens?.ask ? LENS_ASK : LENS_NOTE[lens?.basis ?? "default"]}</p>
+                {lens?.ask && (
+                  <button type="button" onClick={() => void run(true)} className={`${btnSecondary} mt-2 w-full`}>
+                    내 폰으로 찍었어요 · 다시 계산
+                  </button>
+                )}
+                {lens?.basis !== "measured" && !lens?.ask && (
+                  <Link href="/phone-check" className={`${btnSecondary} mt-2 w-full`}>
+                    내 폰 화각 재기
+                  </Link>
+                )}
+                <p className="mt-2 break-keep text-xs leading-relaxed text-gray-400">
+                  그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공 궤적 — 영상 속 골대·공과 잘 겹칠수록 믿을 만해요.
                 </p>
                 {captureLabel(capture) && <p className="mt-1 text-xs text-gray-500">촬영: {captureLabel(capture)}</p>}
                 {diag && (
@@ -1294,7 +1322,7 @@ export default function FreekickPage() {
           <button type="button" onClick={() => goStage("ball")} className={btnSecondary}>
             뒤로
           </button>
-          <button type="button" onClick={run} disabled={!canRun} className={btnPrimary}>
+          <button type="button" onClick={() => void run()} disabled={!canRun} className={btnPrimary}>
             측정하기
           </button>
         </DockRow>
@@ -1336,7 +1364,9 @@ export default function FreekickPage() {
       extra={
         phase === "mark"
           ? otherVideo("flex h-11 items-center rounded-full px-2 text-xs text-gray-500 underline", "다른 영상")
-          : undefined
+          : phase === "pick"
+            ? <Link href="/phone-check" className="flex h-11 items-center rounded-full px-2 text-xs text-gray-400 underline">내 폰 확인</Link>
+            : undefined
       }
       top={
         <>
