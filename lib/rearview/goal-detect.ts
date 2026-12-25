@@ -427,22 +427,15 @@ function goalFull(c: Ctx, relaxed: boolean, edge: Float64Array, grass: () => Mas
   };
   const TL = inter(cl);
   const TR = inter(cr);
-  let BL: Pt = [pv(cl, lb), lb];
-  let BR: Pt = [pv(cr, rb), rb];
+  // 아래가 가려진 기둥은 보이는 끝까지만 — 짧은 토막의 기울기로 땅까지 이으면 몇 픽셀 오차가 열 배로 커진다
+  const BL: Pt = [pv(cl, lb), lb];
+  const BR: Pt = [pv(cr, rb), rb];
   const hl = BL[1] - TL[1];
   const hr = BR[1] - TR[1];
   const bottomOk: [boolean, boolean] = [hl > 0.85 * hr, hr > 0.85 * hl];
   if (relaxed) {
     const m = 0.02 * W;
     if (Math.min(TL[0], BL[0]) < m || Math.max(TR[0], BR[0]) > W - m || Math.min(TL[1], TR[1]) < 0.03 * H) return null;
-    if (!bottomOk[0]) {
-      const y = TL[1] + hr;
-      BL = [pv(cl, y), y];
-    }
-    if (!bottomOk[1]) {
-      const y = TR[1] + hl;
-      BR = [pv(cr, y), y];
-    }
   }
   return { corners: [BL, BR, TR, TL], bottomOk };
 }
@@ -691,7 +684,7 @@ function detectAt(rgba: Uint8ClampedArray, W: number, H: number): DetectedGoal |
   const strict = goalFull(c, false, edge, grassLazy);
   const full = strict ?? goalFull(c, true, edge, grassLazy);
   if (full) {
-    // 가려진 기둥의 아래끝은 추정값 → '보이는 끝'(그 기둥 선 위의 점)으로 넘긴다
+    // 아래가 가려진 기둥은 '보이는 끝'(그 기둥 선 위의 점)으로 넘긴다
     const modes: GoalMode[] = [full.bottomOk[0] ? 'corner' : 'edge', full.bottomOk[1] ? 'corner' : 'edge', 'corner', 'corner'];
     const both = full.bottomOk[0] && full.bottomOk[1];
     // 너무 작게 잡힌 골대는 뒤 울타리·벤치 지붕 같은 다른 물체일 때가 많다 — 그땐 한 번 묻는다

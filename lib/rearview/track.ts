@@ -23,8 +23,8 @@ export interface TrackPoint {
   u: number;
   v: number;
   dia: number;
-  /** 공 윤곽으로 다시 잡은 중심 (ballCenter). 추적 판단에는 u·v 를 쓰고, 궤적 계산에 넘길 때만 이 값을 쓴다 */
-  center?: [number, number];
+  /** 공 윤곽으로 다시 잡은 중심과 반지름 (ballCenter). 추적 판단에는 u·v 를 쓰고, 궤적 계산에 넘길 때만 이 값을 쓴다 */
+  center?: [number, number, number];
 }
 
 // ------------------------------------------------------------ 멈춘 공 원 맞춤
@@ -273,6 +273,21 @@ export function outerRim(
 export function brightness(gray: ArrayLike<number>): number {
   const hi = Array.from(gray).sort((a, b) => a - b)[Math.floor(0.9 * gray.length)];
   return hi < 170 ? Math.max(0.3, hi / 250) : 1;
+}
+
+/**
+ * 날아가는 공으로 볼 수 있는 가장 진한 색 (RGB 최대−최소). 흰 공이면 차는 사람의 팔·다리 살색이 빠지고, 색이 있는 공이면 넉넉히 본다.
+ * rgba: 멈춘 공 안쪽 조각, minGray: 공으로 보는 밝기 (무늬의 어두운 곳은 빼고 잰다)
+ */
+export function maxChroma(rgba: ArrayLike<number>, minGray: number): number {
+  const c: number[] = [];
+  for (let i = 0; i < rgba.length; i += 4) {
+    const [r, g, b] = [rgba[i], rgba[i + 1], rgba[i + 2]];
+    if ((r + g + b) / 3 > minGray) c.push(Math.max(r, g, b) - Math.min(r, g, b));
+  }
+  if (c.length < 10) return 90;
+  // 날아갈 때는 번져서 바탕색이 섞인다 — 여유를 둔다
+  return Math.max(50, Math.min(90, c.sort((a, b) => a - b)[Math.floor(0.9 * c.length)] + 30));
 }
 
 /** 5×5 로 고르게 편 n×n RGBA (잡음 줄이기) */
@@ -524,7 +539,7 @@ interface Blob {
   y: number;
   dia: number;
   area: number;
-  center?: [number, number];
+  center?: [number, number, number];
 }
 
 export interface TrackerSetup {
@@ -542,6 +557,8 @@ export interface TrackerSetup {
   minGray?: number;
   /** 공 밝기 (1 = 낮). 어두우면 밝기 문턱을 그만큼 낮춘다 */
   bright?: number;
+  /** 이보다 색이 진하면(RGB 최대−최소) 공으로 보지 않는다 — 멈춘 공에서 잰 값 (maxChroma). 기본 90 */
+  chroma?: number;
   /**
    * 카메라 → 멈춘 공 깊이 (m). 폰 바로 앞에 놓인 공은 차이자마자 화면에서 빠르게 작아지고 느려진다 —
    * 그만큼 크기·속도 조건을 풀어 준다. 비우면 예전처럼 '공 크기가 크게 변하지 않는다'고 본다.
@@ -549,9 +566,17 @@ export interface TrackerSetup {
   restDepthM?: number;
   /** 앞서 공인 줄 알고 따라갔다가 놓친 것(차는 사람의 흰 양말 등)의 자취 — 날아가기 시작하는 공을 찾을 때 뺀다 */
   avoid?: TrackPoint[];
+  /**
+   * 앞서 잡은 점들로 t 초에 공이 보일 자리와 지름 (px)을 3D 궤적으로 내다본다. 넘겨주면 공이 차는 사람의 팔·다리 뒤로
+   * 들어가도 다시 나올 때까지 (HIDDEN_MAX) 그 자리에서 기다리고, 온전히 보이는 둥근 공만 점으로 받는다.
+   */
+  foresee?: (pts: TrackPoint[], t: number) => { u: number; v: number; d: number } | null;
 }
 
-export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number, x1: number, y1: number, minGray: number, bright = 1): Blob[] {
+/** 가려진 공을 기다리는 시간 (초) */
+const HIDDEN_MAX = 0.4;
+
+export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number, x1: number, y1: number, minGray: number, bright = 1, chroma = 90): Blob[] {
   const w = c.width;
   x0 = Math.max(0, Math.floor(x0));
   y0 = Math.max(0, Math.floor(y0));
@@ -571,7 +596,7 @@ export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number,
       const r = a[k], g = a[k + 1], b = a[k + 2];
       const mx = r > g ? (r > b ? r : b) : g > b ? g : b;
       const mn = r < g ? (r < b ? r : b) : g < b ? g : b;
-      if ((r + g + b) / 3 <= minGray || mx - mn >= 90) continue;
+      if ((r + g + b) / 3 <= minGray || mx - mn >= chroma) continue;
       const dp = Math.max(Math.abs(r - p[k]), Math.abs(g - p[k + 1]), Math.abs(b - p[k + 2]));
       if (dp <= minDiff) continue;
       const dn = Math.max(Math.abs(r - n[k]), Math.abs(g - n[k + 1]), Math.abs(b - n[k + 2]));
@@ -625,7 +650,7 @@ export function blobsIn(c: Crop, prev: Crop, next: Crop, x0: number, y0: number,
  * 여기서는 밝기와 상관없이 앞뒤 장면과 달라진 점을 모두 모아, 여러 방향으로 가장 바깥까지의 거리로 중심을 푼다.
  * 발·그림자가 붙어 둥글지 않으면 null (밝은 점 중심을 그대로 쓴다).
  */
-export function ballCenter(c: Crop, prev: Crop, next: Crop, b: Blob, bright = 1): [number, number] | null {
+export function ballCenter(c: Crop, prev: Crop, next: Crop, b: Blob, bright = 1): [number, number, number] | null {
   const bx = b.x - c.ox;
   const by = b.y - c.oy;
   const half = Math.ceil(0.85 * b.dia) + 2;
@@ -686,7 +711,7 @@ export function ballCenter(c: Crop, prev: Crop, next: Crop, b: Blob, bright = 1)
   const x = cx + x0 + c.ox;
   const y = cy + y0 + c.oy;
   if (r < 0.35 * b.dia || r > 0.8 * b.dia + 1 || dev > 0.25 * r + 1 || Math.hypot(x - b.x, y - b.y) > 0.35 * b.dia + 1) return null;
-  return [x, y];
+  return [x, y, r];
 }
 
 /**
@@ -834,7 +859,7 @@ export class BallTracker {
     }
     // 공 속도 상한: 초속 35 m 가 화면에서 공 지름의 약 160배/초
     const R = 3 * bp + 160 * bp * (el + 0.1);
-    const blobs = blobsIn(c, this.buf[0], this.buf[6], rest.u - R - c.ox, rest.v - R - c.oy, rest.u + R - c.ox, rest.v + R - c.oy, this.minGray, this.bright)
+    const blobs = blobsIn(c, this.buf[0], this.buf[6], rest.u - R - c.ox, rest.v - R - c.oy, rest.u + R - c.ox, rest.v + R - c.oy, this.minGray, this.bright, this.setup.chroma)
       .filter((b) => this.sizeOk(b))
       // 킥 직후의 공은 멈췄을 때 크기와 비슷하다 — 손가락·옷 주름 같은 작은 조각은 뺀다
       //  (폰 바로 앞 공은 멀어지며 빠르게 작아지므로 그만큼 아래 문턱을 낮춘다)
@@ -940,7 +965,7 @@ export class BallTracker {
             }
             // 아직 이어지고 있는(마지막 점이 최근인) 사슬만, 8점 이상
             const lastT = H[H.length - 1].t;
-            if (chain.length >= 8 && lastT - chain[chain.length - 1].t < 0.05 && steadySpeed(chain, this.near)) {
+            if (chain.length >= (this.setup.foresee ? 6 : 8) && lastT - chain[chain.length - 1].t < 0.05 && steadySpeed(chain, this.near)) {
               const far = Math.hypot(chain[chain.length - 1].u - rest.u, chain[chain.length - 1].v - rest.v);
               // 공 지름 4배 넘게 떠나야 — 공이 아주 크게 보이면(폰 바로 앞) 골대까지 거리의 40% 로 대신
               if (far < Math.min(4 * bp, 0.4 * this.goalDist)) continue;
@@ -966,6 +991,7 @@ export class BallTracker {
       return;
     }
     const n = this.pts.length;
+    if (this.setup.foresee) return this.waitStep(c);
     const [px, py] = polyPredict(n - this.acqAt < 6 ? this.pts.slice(-3) : this.pts, c.t);
     const a = this.pts[n - 2];
     const vpx = Math.hypot(last.u - a.u, last.v - a.v) / Math.max(1e-3, last.t - a.t);
@@ -978,7 +1004,7 @@ export class BallTracker {
     // 멀어진 공은 작아진다 — 최근에 잡힌 크기 기준으로도 본다 (폰 바로 앞 공은 골대 근처에서 멈췄을 때의 1/10 아래가 된다)
     const recent = this.pts.slice(-3).map((p) => p.dia).sort((x, y) => x - y)[Math.min(1, this.pts.length - 1)] ?? this.bp;
     const minDia = this.near ? Math.max(2, Math.min(0.12 * this.bp, 0.35 * recent)) : Math.max(2, 0.12 * this.bp);
-    const blobs = blobsIn(c, this.buf[0], this.buf[6], px - rr - c.ox, py - rr - c.oy, px + rr - c.ox, py + rr - c.oy, this.minGray, this.bright).filter(
+    const blobs = blobsIn(c, this.buf[0], this.buf[6], px - rr - c.ox, py - rr - c.oy, px + rr - c.ox, py + rr - c.oy, this.minGray, this.bright, this.setup.chroma).filter(
       (b) => this.sizeOk(b) && b.dia >= minDia,
     );
     // 폰 바로 앞 공: 속이 찬 덩어리(가는 철망·나뭇가지 조각이 아님)이고 최근 공 크기와 비슷한 후보만 쓴다.
@@ -1009,8 +1035,37 @@ export class BallTracker {
     this.pts.push({ t: c.t, u: pick.x, v: pick.y, dia: pick.dia, center: ballCenter(c, this.buf[0], this.buf[6], pick, this.bright) ?? undefined });
   }
 
+  /** 공이 가려질 수 있는 장면: 3D 궤적으로 내다본 자리에 온전히 보이는 둥근 공만 받는다 */
+  private waitStep(c: Crop) {
+    const last = this.pts[this.pts.length - 1];
+    const at = this.setup.foresee!(this.pts, c.t);
+    const gap = c.t - last.t;
+    if (!at || gap > HIDDEN_MAX) {
+      this.mode = 'done';
+      this.reason = '공을 놓침';
+      return;
+    }
+    // 오래 못 볼수록 내다본 자리가 흐려진다
+    const rr = Math.max(8 * this.s, 0.35 * at.d) + 150 * this.s * gap;
+    const [x0, y0] = [at.u - rr - at.d - c.ox, at.v - rr - at.d - c.oy];
+    let pick: TrackPoint | null = null;
+    let pd = rr;
+    for (const b of blobsIn(c, this.buf[0], this.buf[6], x0, y0, x0 + 2 * (rr + at.d), y0 + 2 * (rr + at.d), this.minGray, this.bright, this.setup.chroma)) {
+      const m = ballCenter(c, this.buf[0], this.buf[6], b, this.bright);
+      if (!m || m[2] < (gap > 0.1 ? 0.35 : 0.4) * at.d || m[2] > 0.62 * at.d) continue;
+      const d = Math.hypot(m[0] - at.u, m[1] - at.v);
+      if (d < pd) {
+        pd = d;
+        pick = { t: c.t, u: b.x, v: b.y, dia: b.dia, center: m };
+      }
+    }
+    if (pick) this.pts.push(pick);
+  }
+
   /** 추적 끝: 자유 비행 구간만, 킥 직후 발과 겹친 점은 뺀 결과 */
   result(): TrackPoint[] {
+    // 가려진 공을 기다린 추적은 점마다 이미 3D 궤적과 견줘 골랐다 (중간이 비어 있어 이웃 점과 견줄 수 없다)
+    if (this.setup.foresee) return this.pts.filter((p) => p.center).map(centerOf);
     const { rest } = this.setup;
     const bp = this.bp;
     let pts = this.pts;
@@ -1021,14 +1076,33 @@ export class BallTracker {
     }
     // 폰 바로 앞 공은 화면 속도가 급격히 줄어 짧은 2차 곡선으로는 매끄러운 점도 튀는 점처럼 보인다.
     // 그땐 여기서 빼지 않는다 (공다운 덩어리만 골랐고, 궤적 맞춤이 3D 로 다시 튀는 점을 걸러낸다)
-    if (!this.near) pts = despike(pts, 8 * this.s);
+    if (!this.near) pts = despike(wholeBall(pts), 8 * this.s);
     pts = flightPart(pts, 15, this.s);
     // 멈춘 자리에서 공 지름 2.5배 넘게 떨어진 뒤부터 (발과 겹친 구간 제외)
     //  (공이 아주 크게 보이면 골대까지 거리의 20% 로 대신 — 안 그러면 쓸 만한 점까지 잘린다)
     const off = Math.min(2.5 * bp, 0.2 * this.goalDist);
     while (pts.length > 12 && Math.hypot(pts[0].u - rest.u, pts[0].v - rest.v) < off) pts = pts.slice(1);
-    return pts.slice(0, 150).map((p) => (p.center ? { ...p, u: p.center[0], v: p.center[1] } : p));
+    return pts.slice(0, 150).map(centerOf);
   }
+}
+
+/** 공 윤곽 중심이 있으면 그것을 자리로 */
+export const centerOf = (p: TrackPoint): TrackPoint => (p.center ? { ...p, u: p.center[0], v: p.center[1] } : p);
+
+/**
+ * 공이 온전히 보이는 점만. 차는 사람의 몸이나 크로스바에 일부 가리면 보이는 쪽으로 중심이 밀리고(3~10px),
+ * 그런 점이 몇 개만 섞여도 속도가 바뀌거나 비행이 끊긴 것처럼 보인다.
+ * 윤곽(ballCenter)이 둥글게 잡힌 점이 대부분일 때만 거른다 — 작거나 번진 영상에선 원래 윤곽이 잘 안 잡힌다.
+ */
+export function wholeBall(pts: TrackPoint[]): TrackPoint[] {
+  const round = pts.filter((p) => p.center);
+  if (round.length < 15 || round.length < 0.5 * pts.length) return pts;
+  return round.filter((p, i) => {
+    // 이웃한 점들의 반지름과 견준다 (멀어지며 천천히 작아진다)
+    const near = round.slice(Math.max(0, i - 5), i + 6).map((q) => q.center![2]).sort((a, b) => a - b);
+    const mid = near[Math.floor(near.length / 2)];
+    return Math.abs(p.center![2] - mid) < Math.max(1, 0.2 * mid);
+  });
 }
 
 /**

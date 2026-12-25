@@ -225,6 +225,9 @@ function fitPoseAtF(inp: CalibInput, res: (c: Cam) => number[], f: number, init:
   if (!isPartialGoal(inp.goal)) {
     const p = poseFromGoal(inp.goal as [number, number][], inp.goalKind, f, W, H);
     if (p) starts.push(p);
+    // 멀리 작게 보이는 골대는 왼쪽·오른쪽에서 본 두 자세가 모서리 네 개로는 거의 구별되지 않고, 위 해가 틀린 쪽(땅 아래 카메라)
+    // 이기도 하다 — 여러 방향에서도 시작해 공 크기·카메라 높이까지 가장 잘 맞는 쪽을 고른다
+    if (multi) starts.push(...lookAtStarts(inp, f));
   } else if (multi || !init) {
     starts.push(...lookAtStarts(inp, f));
   }
@@ -263,13 +266,13 @@ export function calibrate(inp: CalibInput): CalibResult | null {
   const partial = isPartialGoal(inp.goal);
   const res = residualFactory(inp);
 
-  // 1) 초점거리 훑기 (0.45L ~ 1.6L). 골대 일부만 보이면 몇 칸마다 여러 시작 자세를 새로 놓는다
+  // 1) 초점거리 훑기 (0.45L ~ 1.6L). 몇 칸마다 여러 시작 자세를 새로 놓는다
   const grid: number[] = [];
   for (let k = 0; k <= 26; k++) grid.push(L * 0.45 * Math.pow(1.6 / 0.45, k / 26));
   const prof: { f: number; cost: number; x: number[] }[] = [];
   let prev: number[] | null = null;
   grid.forEach((f, k) => {
-    const b = fitPoseAtF(inp, res, f, prev, partial && k % 4 === 0);
+    const b = fitPoseAtF(inp, res, f, prev, k % (partial ? 4 : 9) === 0);
     if (!b) return;
     prof.push({ f, cost: b.cost, x: b.x });
     prev = b.x;

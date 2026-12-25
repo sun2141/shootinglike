@@ -8,6 +8,11 @@ import { leastSquares } from './lm';
 const G = 9.81;
 const DT = 0.005;
 
+/** 항력 계수 (1/m): 축구공(0.43 kg, 지름 22 cm)의 Cd 0.2~0.3 이면 0.011~0.016 — 평균, 퍼짐 */
+const DRAG_K = [0.012, 0.003];
+/** 회전이 만드는 힘 / 속도 (1/s): 많이 감아 찬 공이 0.2~0.3 */
+const SPIN_K = 0.2;
+
 export interface Obs {
   t: number;
   u: number;
@@ -96,6 +101,9 @@ function fitOnce(cam: Cam, P0: Vec3, obs: Obs[], warm: number[] | null): { x: nu
       const q = cam.proj(at(sim, o.t - t0));
       r.push(q[0] - o.u, q[1] - o.v);
     }
+    // 점이 적거나 공 바로 뒤에서 찍으면 항력·회전·속도가 서로를 메워 엉뚱한 해도 화면에서는 잘 맞는다.
+    // 축구공에서 나올 수 있는 값에서 멀수록 점 하나가 1px 틀린 것만큼 손해를 준다 (점이 넉넉하면 거의 영향이 없다)
+    r.push((p[4] - DRAG_K[0]) / DRAG_K[1], p[5] / SPIN_K, p[6] / SPIN_K, p[7] / SPIN_K);
     return r;
   };
   const d0 = Math.hypot(P0[0], P0[1]) + 1e-9;
@@ -129,7 +137,8 @@ function pack(cam: Cam, P0: Vec3, obs: Obs[], r: { x: number[]; fun: number[] })
   const v: Vec3 = [p[0], p[1], p[2]];
   const sp = Math.hypot(...v);
   let ss = 0;
-  for (const e of r.fun) ss += e * e;
+  // 뒤의 4개는 항력·회전이 보통 값에서 벗어난 정도라 화면 오차에서 뺀다
+  for (let i = 0; i < 2 * obs.length; i++) ss += r.fun[i] ** 2;
   const rms = Math.sqrt(ss / Math.max(1, obs.length));
   const sim = simulate(P0, v, p[4], [p[5], p[6], p[7]], 3.0);
   let cross: FitResult['goalCross'] = null;
@@ -160,6 +169,13 @@ function pack(cam: Cam, P0: Vec3, obs: Obs[], r: { x: number[]; fun: number[] })
     params: p,
     used: obs,
   };
+}
+
+/** 맞춘 궤적에서 t (영상 시각)의 공 자리 */
+export function positionAt(fit: FitResult, t: number): Vec3 {
+  const p = fit.params;
+  const dt = Math.max(0, t - p[3]);
+  return at(simulate(fit.P0, fit.v0, p[4], [p[5], p[6], p[7]], dt + 0.02), dt);
 }
 
 /** 맞춘 궤적과 각 관측점 사이 거리(px) */

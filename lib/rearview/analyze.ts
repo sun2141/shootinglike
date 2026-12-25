@@ -11,9 +11,10 @@
  */
 import { calibrate, goalInfoOk, isPartialGoal, type CalibResult, type GoalLines, type HeightObs } from './calibrate';
 import { goalObject, type GoalKind, type Vec3 } from './camera';
-import { fitFlight, refitSpeed, type FitResult, type Obs } from './physics';
+import type { Cam } from './camera';
+import { fitFlight, positionAt, refitSpeed, type FitResult } from './physics';
 import { SteadySource } from './stabilize';
-import { BallTracker, brightness, KickFinder, LOW_RES_FLOOR, outerRim, type GrayImage, type TrackPoint } from './track';
+import { BallTracker, brightness, centerOf, KickFinder, LOW_RES_FLOOR, maxChroma, outerRim, type GrayImage, type TrackPoint } from './track';
 
 export interface FrameAccess {
   /** 영상 시각(초) */
@@ -247,6 +248,26 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
 
 /** 궤적을 맞추는 데 필요한 가장 적은 점 수 */
 const MIN_TRACK = 10;
+/** 공 윤곽의 크기가 궤적의 거리에서 보일 크기와 맞는 점만 (크기를 못 잰 점은 그대로 둔다) */
+function rightSize(cam: Cam, fit: FitResult, track: TrackPoint[], ballM: number): TrackPoint[] {
+  const ratio = track.map((p) => (p.center ? (2 * p.center[2] * cam.depth(positionAt(fit, p.t))) / (cam.f * ballM) : null));
+  const known = ratio.filter((v): v is number => v !== null).sort((a, b) => a - b);
+  if (known.length < 15) return track;
+  // 번짐·압축으로 전체가 조금 크거나 작게 잡히는 것은 빼고 본다
+  const mid = known[Math.floor(known.length / 2)];
+  // 작게 보이는 공은 윤곽이 화소 한 칸만 달라도 비율이 크게 바뀐다
+  return track.filter((p, i) => ratio[i] === null || Math.abs(ratio[i]! / mid - 1) < Math.max(SIZE_TOL, 1 / p.center![2]));
+}
+/** 윤곽 크기가 이 비율 넘게 다르면 온전한 공이 아니다 */
+const SIZE_TOL = 0.12;
+/** 궤적 오차가 이보다 크면(1920 기준 px) 공이 아닌 것이 섞였다. 제대로 따라간 영상은 어두워도 1.5 아래다 */
+const ROUGH = 3;
+/** 골라인을 지날 때보다 이만큼 넘게 먼저 끊겼으면 가려서 놓친 것으로 보고 다시 따라가 본다 (초) */
+const CUT_MIN = 0.3;
+/** 비행이 너무 짧게 잡혀 속도를 믿을 수 없는지 */
+const tooShort = (fit: FitResult) => fit.nUsed < 12 || fit.tSpan < 0.3;
+/** 궤적으로 거꾸로 셈한 찬 순간이 공 자리가 바뀌기 시작한 때보다 이보다 이르면 공이 아니다 (초) */
+const EARLY_MAX = 0.1;
 /** 화면이 이보다 많이 움직이면 손에 든 것으로 보고 흔들림을 없앤다 (px, 긴 변 1920 기준) */
 const HANDHELD_PX = 3;
 /** 무늬를 맞추지 못한 장면이 이 비율을 넘으면 흔들림을 없애지 못한 것으로 본다 */
@@ -442,7 +463,28 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
     const q = pts[pts.length - 1];
     return ((q.u - inp.ball.u) * dx + (q.v - inp.ball.v) * dy) / (L * L) > 0.85;
   };
-  const runTrack = async (quality: 'full' | 'slow' | 'exact', avoid: TrackPoint[] = []) => {
+  // 공 색: 멈춘 공 안쪽 (테두리의 잔디는 빼고)
+  let chroma = 90;
+  await src.scan(inp.tapTime, inp.tapTime, 'full', (f) => {
+    const n = Math.max(3, Math.round(0.6 * inp.ball.d));
+    chroma = maxChroma(f.region(Math.round(inp.ball.u - n / 2), Math.round(inp.ball.v - n / 2), n, n), 120 * bright);
+  });
+  // 지금까지 잡은 점들로 공이 보일 자리와 크기 (가려진 공을 기다릴 때)
+  let seen: { n: number; fit: FitResult } | null = null;
+  const foresee = (pts: TrackPoint[], t: number) => {
+    if (seen?.n !== pts.length) {
+      // 점이 몇 개 없을 땐 일부 가린 점 하나에도 크게 흔들린다 — 윤곽 중심과 밝은 점 중심 가운데 더 매끄러운 쪽을 쓴다
+      const round = pts.filter((p) => p.center).map(centerOf);
+      const fits = [round, ...(pts.length < 20 ? [pts] : [])].filter((o) => o.length >= 5).map((o) => fitFlight(calib.cam, P0, o, { tolPx: 3 * s }));
+      if (!fits.length) return null;
+      seen = { n: pts.length, fit: fits.reduce((a, b) => (b.rmsPx < a.rmsPx ? b : a)) };
+    }
+    const P = positionAt(seen.fit, t);
+    if (!(calib.cam.depth(P) > 0.5)) return null;
+    const [u, v] = calib.cam.proj(P);
+    return { u, v, d: (calib.cam.f * inp.ballM) / calib.cam.depth(P) };
+  };
+  const runTrack = async (quality: 'full' | 'slow' | 'exact', avoid: TrackPoint[] = [], hidden = false) => {
     // 킥 순간 추정은 몇 프레임 늦을 수 있어 조금 앞에서부터 찾는다
     const tracker = new BallTracker({
       rest: inp.ball,
@@ -453,7 +495,9 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
       // 폰 바로 앞 공은 차이자마자 화면에서 작아지고 느려진다 — 깊이를 알려 줘 추적 조건을 맞춘다
       restDepthM: calib.cam.depth(P0),
       bright,
+      chroma,
       avoid,
+      foresee: hidden ? foresee : undefined,
     });
     let shift: [number, number] = [0, 0];
     let maxMotion = 0;
@@ -483,24 +527,65 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
     const again = await runTrack('exact');
     if (again.tracker.result().length > run.tracker.result().length) run = again;
   }
-  // 그래도 금세 놓쳤으면 공이 아니라 공 옆을 지나는 흰 양말·신발을 따라간 것이다 (공 바로 뒤에서 찍으면 다리가 공 앞을 지난다).
-  // 그 자취를 빼고 다시 찾는다
-  const avoid: TrackPoint[] = [];
-  for (let k = 0; k < 3 && run.tracker.reason === '공을 놓침' && run.tracker.result().length < MIN_TRACK; k++) {
-    avoid.push(...run.tracker.pts);
-    const again = await runTrack('full', avoid);
-    if (!again.tracker.pts.length) break;
-    run = again;
+  timings.track = now() - t;
+
+  // 4) 궤적
+  t = now();
+  inp.onProgress?.('궤적 계산 중', 0);
+  // 공 중심 오차는 해상도를 낮춰도 1~2px 아래로 줄지 않는다 — 저해상도에선 허용치를 바닥값에서 멈춘다
+  const sNoise = Math.max(s, LOW_RES_FLOOR);
+  const flight = (tr: BallTracker) => {
+    let track = tr.result();
+    const solve = () => (track.length < MIN_TRACK ? null : fitFlight(calib.cam, P0, track.map((p) => ({ t: p.t, u: p.u, v: p.v })), { tolPx: 3 * sNoise }));
+    let fit = solve();
+    // 골라인을 지난 뒤는 골망에 닿아 느려진다. 빠른 공은 그 뒤 몇 점만 섞여도 앞쪽 속도까지 틀어진다.
+    // 잡힌 공 크기가 그 거리에서 보일 크기와 다른 점은 차는 사람 팔·크로스바와 붙었거나 일부 가린 것이라 중심도 밀려 있다
+    for (let k = 0; k < 2 && fit; k++) {
+      const end = fit.goalCross?.t ?? Infinity;
+      const good = rightSize(calib.cam, fit, track, inp.ballM).filter((p) => p.t <= end);
+      if (good.length === track.length || good.length < MIN_TRACK) break;
+      track = good;
+      fit = solve();
+    }
+    const why: string[] = [];
+    if (fit) {
+      if (fit.rmsPx > ROUGH * sNoise) why.push(`궤적이 매끄럽지 않습니다 (오차 ${fit.rmsPx.toFixed(1)}px). 공이 차는 사람에게 가렸다면 옆으로 조금 더 비켜서 찍어 주세요`);
+      if (!(fit.speedKmh > 20 && fit.speedKmh < 160)) why.push(`속도 ${fit.speedKmh.toFixed(0)} km/h 는 비현실적입니다`);
+      if (fit.tKick < tStart - EARLY_MAX) why.push('공이 아닌 것을 따라간 것 같습니다 (공이 떠나기 전부터 날아가고 있음)');
+    }
+    return { track, fit, why };
+  };
+  let fl = flight(run.tracker);
+  const firstTry = { run, fl };
+  const wrong = () => fl.why.length > 0 || !fl.fit || (run.tracker.reason === '공을 놓침' && tooShort(fl.fit));
+  // 골라인에 한참 못 미쳐 끊겼으면 차는 사람에게 가린 것일 수 있다 — 다시 나올 때까지 기다리며 따라가 보고, 더 길고 매끄러우면 그쪽을 쓴다
+  const cut = fl.fit?.goalCross ? fl.fit.goalCross.t - fl.track[fl.track.length - 1].t > CUT_MIN : false;
+  if (wrong() || cut) {
+    const again = await runTrack('full', [], true);
+    const f2 = flight(again.tracker);
+    const better = f2.fit && !f2.why.length && !tooShort(f2.fit) && (wrong() || (f2.fit.tSpan > fl.fit!.tSpan && f2.fit.rmsPx <= Math.max(sNoise, fl.fit!.rmsPx)));
+    if (better) {
+      run = again;
+      fl = f2;
+    }
   }
+  // 그래도 공의 비행으로 볼 수 없으면, 공이 아니라 공 옆을 지나는 차는 사람의 양말·신발·손을 따라간 것이다
+  // (공 뒤에서 찍으면 다리가 공 앞을 지난다). 그 자취를 빼고 다시 찾는다
+  const avoid: TrackPoint[] = [];
+  for (let k = 0; k < 3 && wrong() && run.tracker.pts.length; k++) {
+    avoid.push(...run.tracker.pts);
+    run = await runTrack('full', avoid);
+    fl = flight(run.tracker);
+  }
+  if (wrong()) ({ run, fl } = firstTry);
   const { tracker } = run;
   // 흔들림을 없앤 영상이면 화면은 가만히 있다 — 원래 얼마나 움직였는지는 따로 알려 준다
   const motion = steady?.motion(tStart - 0.25, tStart + 3.2);
   const maxMotion = motion ? motion.px : run.maxMotion;
   timings.droppedPct = Math.round(run.stats.dropped * 100);
-  timings.track = now() - t;
-  const track = tracker.result();
+  const { track, fit } = fl;
   const debug = { tStart, raw: tracker.pts, stop: tracker.reason };
-  if (track.length < MIN_TRACK) {
+  if (!fit) {
     return fail(`공을 충분히 따라가지 못했습니다 (${track.length}점${tracker.reason ? `, ${tracker.reason}` : ''}). 삼각대로 고정하고 공이 가려지지 않게 찍어 주세요.`, {
       calib,
       track,
@@ -509,14 +594,6 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
       debug,
     });
   }
-
-  // 4) 궤적
-  t = now();
-  inp.onProgress?.('궤적 계산 중', 0);
-  const obs: Obs[] = track.map((p) => ({ t: p.t, u: p.u, v: p.v }));
-  // 공 중심 오차는 해상도를 낮춰도 1~2px 아래로 줄지 않는다 — 저해상도에선 허용치를 바닥값에서 멈춘다
-  const sNoise = Math.max(s, LOW_RES_FLOOR);
-  const fit = fitFlight(calib.cam, P0, obs, { tolPx: 3 * sNoise });
   // 5) 범위 — 초점거리 끝의 카메라에서는 공 위치도 다시 잡는다
   const lo = refitSpeed(calib.camLo, calib.camLo.ground(inp.ball.u, inp.ball.v, inp.ballM / 2), fit.used, fit.params);
   const hi = refitSpeed(calib.camHi, calib.camHi.ground(inp.ball.u, inp.ball.v, inp.ballM / 2), fit.used, fit.params);
@@ -526,9 +603,8 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
   const range: [number, number] = [Math.min(speed * 0.97, lo, hi), Math.max(speed * 1.03, lo, hi)];
 
   // 판정
-  if (fit.rmsPx > 5 * sNoise) reasons.push(`궤적이 매끄럽지 않습니다 (오차 ${fit.rmsPx.toFixed(1)}px)`);
-  if (fit.nUsed < 12 || fit.tSpan < 0.3) reasons.push(`날아가는 구간이 짧습니다 (${fit.nUsed}점, ${fit.tSpan.toFixed(2)}초)`);
-  if (!(speed > 20 && speed < 160)) reasons.push(`속도 ${speed.toFixed(0)} km/h 는 비현실적입니다`);
+  reasons.push(...fl.why);
+  if (tooShort(fit)) reasons.push(`날아가는 구간이 짧습니다 (${fit.nUsed}점, ${fit.tSpan.toFixed(2)}초)`);
   if (motion ? motion.lost > LOST_MAX : maxMotion > 40 * s) reasons.push('카메라가 많이 움직였습니다 — 삼각대나 고정된 곳에서 찍으면 정확해집니다');
   // 골대 일부만으로는 카메라 위치가 공 크기 하나에 기대어 범위가 넓어진다. 너무 넓으면 숫자를 내지 않는다
   if (partial && range[1] / range[0] > 1.6) reasons.push('골대 일부만 보여서 거리를 정할 수 없습니다 — 골대가 더 많이 보이게 찍어 주세요');
