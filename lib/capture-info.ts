@@ -30,6 +30,8 @@ export interface CaptureInfo {
   /** 폰 카메라 원본으로 보이나 (다시 인코딩·편집되지 않음) */
   original: boolean;
   reencoded: boolean;
+  /** 찍은 시각 (ms). 아이폰은 시작, 삼성은 끝날 때 적기도 한다. 메신저로 받은 영상에는 대개 없다 */
+  shotAt: number | null;
   container: { brand: string | null; codec: string | null; width: number | null; height: number | null; rotation: number; fps: number | null };
   /** 진단용: 읽은 태그 전부 (트랙 안 것은 '트랙:' 접두) */
   tags: Record<string, string | number>;
@@ -208,6 +210,7 @@ export async function readCaptureInfo(file: Blob, device?: BrowserDevice): Promi
   const tracks: Track[] = [];
   let brand: string | null = null;
   const udta: string[] = [];
+  let created: number | null = null;
 
   // 맨 위 상자들: moov 는 앞(iPhone·보정된 mp4)이나 뒤(삼성·mdat 먼저)에 있다
   let off = 0;
@@ -231,7 +234,11 @@ export async function readCaptureInfo(file: Blob, device?: BrowserDevice): Promi
     for (const b of children(dv, moov.hdr, dv.byteLength)) {
       if (b.type === 'trak') tracks.push(parseTrak(dv, b, tags));
       else if (b.type === 'meta') parseMeta(dv, b, tags);
-      else if (b.type === 'udta') {
+      else if (b.type === 'mvhd') {
+        // 1904년부터 센 초 (UTC)
+        const s = dv.getUint8(b.body) === 1 ? dv.getUint32(b.body + 4) * 2 ** 32 + dv.getUint32(b.body + 8) : dv.getUint32(b.body + 4);
+        created = (s - 2082844800) * 1000;
+      } else if (b.type === 'udta') {
         for (const u of children(dv, b.body, b.end)) {
           udta.push(u.type);
           if (u.type === 'meta') parseMeta(dv, u, tags);
@@ -276,6 +283,10 @@ export async function readCaptureInfo(file: Blob, device?: BrowserDevice): Promi
     androidVer.split('.')[0] === dev.androidVersion &&
     (!/^SM-/.test(dev.model) || samsungBox);
 
+  // 아이폰: '2026-12-27T10:11:12+0900' (사파리는 콜론 없는 시간대를 못 읽는다)
+  const appleAt = Date.parse(String(get('com.apple.quicktime.creationdate') ?? '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
+  const shotAt = Number.isFinite(appleAt) ? appleAt : created !== null && created > Date.UTC(2015, 0) ? created : null;
+
   const appleOriginal = !reencoded && !!fileModel && /^iPhone|^iPad/.test(fileModel);
   let model: string | null = fileModel;
   let modelSource: CaptureInfo['modelSource'] = fileModel ? 'file' : null;
@@ -295,6 +306,7 @@ export async function readCaptureInfo(file: Blob, device?: BrowserDevice): Promi
     browserDevice: dev.model,
     original: appleOriginal || androidOriginalHere,
     reencoded,
+    shotAt,
     container: { brand, codec: v.codec ?? null, width: v.w ?? null, height: v.h ?? null, rotation: v.rot ?? 0, fps },
     tags,
   };

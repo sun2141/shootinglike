@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 /**
  * 레퍼런스 자동 작업 현황 — 숫자와 상태만 (파일 이름·영상 제목·기기 이름·폴더 경로·이미지는 없음).
  * 토큰 없이 읽을 수 있어서 매일 오전 요약(Claude 예약 작업)이 이 주소 하나로 현황을 본다.
- * 자세한 내용·수정은 /admin (토큰 필요). 판단 기준은 app/admin/StatusNow.tsx 의 buildStatus 와 맞춘다.
+ * 자세한 내용·수정은 /admin (토큰 필요). 판단 기준은 lib/admin-status.ts 와 맞춘다.
  */
 type Worker = { at?: string; seconds?: number; cv?: string; cv_expected?: string | null };
 type Heartbeat = { at?: string; usb?: boolean; paused?: boolean };

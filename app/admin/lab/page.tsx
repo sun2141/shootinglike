@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChevronRight, Loader2, Plus } from "lucide-react";
 import { LabError, LabHead, LabPage, LEVEL_TEXT, pct, useLabApi } from "@/components/admin/lab";
 import { condNames, runTitle, type Run, type RunStatus } from "@/lib/virtual-lab";
-import { AUTO_OFF, evidence, findings, kicksText, nextAuto, openRuns, planText, type Auto } from "@/lib/virtual-lab/auto";
+import { AUTO_OFF, autoLine, evidence, findings, planText, type Auto } from "@/lib/virtual-lab/auto";
 
 /** 가상 영상 실험실 첫 화면: 자동 진행 · 앱에서 고칠 것 · 실험 기록. 영상 만들기·측정은 Mac (scripts/virtual-lab) */
 
@@ -17,20 +17,7 @@ const STATUS: Record<RunStatus, [string, string]> = {
 };
 
 function AutoCard({ runs, auto, busy, onToggle }: { runs: Run[]; auto: Auto; busy: boolean; onToggle: () => void }) {
-  const st = nextAuto(runs, auto.code ?? null, auto.since, auto.version);
-  const now = openRuns(runs).at(-1);
-  const phase = now?.config.steps ? "약한 조건을 다른 킥으로 더 재는 중" : now?.status === "pending" ? "Mac이 가져가기를 기다리는 중" : "Mac이 재는 중";
-  let line: string;
-  let sub: string | null = null;
-  if (now) {
-    line = phase;
-    sub = `${planText(now.config)} (${kicksText(now.config)})`;
-  } else if (!auto.on) line = "켜 두면 조건을 알아서 골라 끝까지 이어서 재요.";
-  else if (st.stopped) {
-    line = "Mac에서 문제가 생겨 멈췄어요. Mac에서 새 코드를 받으면 다시 시작하고, 껐다 켜도 다시 해 봐요.";
-    sub = st.stopped;
-  } else if (auto.code && !st.next) line = "지금 측정 코드로 잴 것은 다 쟀어요. 코드가 바뀌면 같은 영상으로 다시 재요.";
-  else line = "Mac이 켜져 있고 SD카드가 꽂혀 있으면 30분 안에 시작해요.";
+  const st = autoLine(runs, auto);
   return (
     <section className={`glass-card flex flex-col gap-3 p-4 ${auto.on ? "border-[#39FF14]/40" : ""}`}>
       <button type="button" role="switch" aria-checked={auto.on} disabled={busy} onClick={onToggle} className="flex min-h-12 items-center justify-between gap-3 text-left disabled:opacity-60">
@@ -40,8 +27,8 @@ function AutoCard({ runs, auto, busy, onToggle }: { runs: Run[]; auto: Auto; bus
         </span>
       </button>
       <div>
-        <p className="text-sm">{line}</p>
-        {sub && <p className="mt-0.5 text-[13px] text-gray-400">{sub}</p>}
+        <p className="text-sm">{st.line}</p>
+        {st.sub && <p className="mt-0.5 text-[13px] text-gray-400">{st.sub}</p>}
       </div>
       {auto.on && auto.code && (
         <div>
@@ -52,7 +39,7 @@ function AutoCard({ runs, auto, busy, onToggle }: { runs: Run[]; auto: Auto; bus
           </div>
           <p className="mt-1.5 text-[13px] text-gray-400">
             모든 조건 훑기 {st.done}/{st.total}
-            {st.done === st.total && (st.next ? ", 약한 조건 확인 중" : ", 확인까지 끝")}
+            {st.done === st.total && (st.confirming ? ", 약한 조건 확인 중" : ", 확인까지 끝")}
           </p>
         </div>
       )}
@@ -98,7 +85,7 @@ export default function LabHome() {
   const fixed = f ? f.list.length - fix.length : 0;
   return (
     <LabPage>
-      <LabHead href="/admin" back="대시보드" title="가상 영상 실험실" desc="정답을 아는 영상으로 앱의 측정이 어디서 틀리는지 찾아요." />
+      <LabHead href="/admin" back="관리자 홈" title="가상 영상 실험실" desc="정답을 아는 영상으로 앱의 측정이 어디서 틀리는지 찾아요." />
       {error && <LabError>{error}</LabError>}
       {!runs && !error && <Loader2 className="mx-auto my-8 animate-spin text-gray-400" aria-label="불러오는 중" />}
       {runs && <AutoCard runs={runs} auto={auto} busy={busy} onToggle={() => void toggle()} />}

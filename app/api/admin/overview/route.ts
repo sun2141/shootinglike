@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { verifyAdminReferenceRequest } from "@/lib/admin-auth";
 import { getPrisma } from "@/lib/prisma";
 import { accuracyStats } from "@/lib/refauto";
+import { readRun, RUN_KEY, type Run } from "@/lib/virtual-lab";
+import { AUTO_KEY, AUTO_OFF, autoLine, codeHistory, evidence, findings, workOrder, type Auto } from "@/lib/virtual-lab/auto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,7 +43,8 @@ export async function GET(req: Request) {
       prisma.refautoVideo.count(),
       prisma.refautoKick.groupBy({ by: ["status"], _count: { _all: true } }),
       prisma.refautoEdit.count({ where: { status: { in: ["pending", "working"] } } }),
-      prisma.refautoState.findMany(),
+      // vlab-items(영상별 결과)는 크다 — 화면에 쓰는 줄만 읽는다
+      prisma.refautoState.findMany({ where: { OR: [{ key: { in: ["worker", "heartbeat", "collector", "manual_refs", AUTO_KEY] } }, { key: { startsWith: RUN_KEY } }] } }),
       prisma.analysis.findFirst({ orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
       prisma.referenceVideo.findFirst({ orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
       prisma.$queryRaw<{ bytes: bigint }[]>`SELECT pg_database_size(current_database()) AS bytes`,
@@ -58,6 +61,11 @@ export async function GET(req: Request) {
     const state = Object.fromEntries(states.map((s) => [s.key, s.value])) as Record<string, unknown>;
     const manualRefs = Array.isArray(state.manual_refs) ? state.manual_refs.length : 0;
 
+    const runs = states.filter((s) => s.key.startsWith(RUN_KEY)).map((s) => readRun(s.value as unknown as Run)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const auto = (state[AUTO_KEY] as Auto | undefined) ?? AUTO_OFF;
+    const found = findings(runs, auto.code);
+    const todo = found.list.filter((f) => f.status !== "fixed");
+
     return NextResponse.json({
       generatedAt: new Date().toISOString(),
       db: {
@@ -69,6 +77,18 @@ export async function GET(req: Request) {
       refauto: { videos: videos, kicks, editsPending, manualRefs, worker: state.worker ?? null, heartbeat: state.heartbeat ?? null },
       collector: state.collector ?? null,
       accuracy: accuracyStats(measured),
+      lab: {
+        on: auto.on,
+        auto: autoLine(runs, auto),
+        code: auto.code ?? null,
+        history: codeHistory(runs),
+        good: found.good,
+        total: found.total,
+        todo: todo.length,
+        fixed: found.list.length - todo.length,
+        top: todo.slice(0, 3).map((f) => ({ key: f.key, title: f.title, evidence: evidence(f), med: f.now.med, level: f.level })),
+        order: todo.length ? workOrder(found) : null,
+      },
     });
   } catch (error) {
     console.error("admin overview failed:", error);

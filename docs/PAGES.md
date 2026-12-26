@@ -1,7 +1,7 @@
 # 페이지 주소
 
 배포 주소: https://shooting-like.vercel.app — 모든 화면은 휴대폰(가로 390px 기준)에서 쓰도록 맞춰 둠.
-관리자 대시보드(`app/admin/AdminDashboard.tsx`)의 바로가기와 같이 고친다.
+관리자 대시보드(`app/admin/more/AdminMore.tsx`)의 바로가기와 같이 고친다.
 
 ## 사용자
 | 주소 | 화면 | 비고 |
@@ -16,7 +16,9 @@
 ## 관리자 (홈 '관리자' 버튼은 토큰이 저장된 기기에서만 보임 · 저장·삭제는 `ADMIN_REFERENCE_TOKEN` 필요)
 | 주소 | 화면 | 비고 |
 |---|---|---|
-| `/admin` | 관리자 대시보드 | 지금 상태(해 주실 일 · 수집→분석→확인→정답 흐름) · 자동화 상태 · DB 현황 · 관리/사용자 화면 바로가기 · 아직 없는 기능 |
+| `/admin` | 관리자 홈 | 측정 정확도(실제 킥 vs 스피드건 · 가상 영상 vs 정답 · 고칠 조건) → 내가 할 일(폰/Mac 표시, 바로 실행) → 자동으로 하는 일. 판단은 `lib/admin-status.ts` |
+| `/admin/field` | 스피드건 현장 기록 | 현장마다 스피드건 숫자 넣기, 앱과 비교. `/[현장]` 숫자 넣기 · 영상과 견주기(찍은 시각으로 짝짓기, 다른 AI 교차 검증). 폰에 먼저 저장하고 서버와 합친다 (`lib/field.ts`, `lib/field-client.ts`) |
+| `/admin/more` | 도구와 설정 | 나머지 관리 화면 바로가기 · DB 비용과 현황 · 자동화 자세히 (예전 대시보드) |
 | `/admin/refauto` | 자동 분석 결과 | Mac 워커(`scripts/refauto`) 결과 확인·확정·제외·수정. `?tab=review` 처럼 탭 지정 가능 |
 | `/admin/handheld` | 손촬영 테스트 | 손으로 들고 찍을 구도·방법 할 일 목록. 올라온 영상을 흔들림·각도·거리·높이·fps·화각·골대로 자동 분류 (`lib/handheld-tests.ts`) |
 | `/admin/handheld/print` | 손촬영 테스트 A4 인쇄 | 항목별 그림 + 손으로 쓰는 칸 |
@@ -33,4 +35,4 @@
 
 ## API (참고)
 `/api/analyze` · `/api/leaderboard` · `/api/reference-calibration` · `/api/dataset/upload`(기본 꺼짐) ·
-`/api/admin/overview`(대시보드 현황) · `/api/admin/handheld`(손촬영 테스트) · `/api/admin/lab`(가상 영상 실험) · `/api/status/refauto`(공개, 숫자·상태만 — 매일 요약용) · `/api/status/handheld`(공개, 손촬영 항목별 개수만) · `/api/admin/references[/id]` · `/api/admin/records` · `/api/admin/refauto` (`/sync` `/images` `/image/[id]` `/edits` `/register`)
+`/api/admin/overview`(대시보드 현황) · `/api/admin/handheld`(손촬영 테스트) · `/api/admin/lab`(가상 영상 실험) · `/api/admin/field`(스피드건 현장 기록 받기·합치기) · `/api/status/refauto`(공개, 숫자·상태만 — 매일 요약용) · `/api/status/handheld`(공개, 손촬영 항목별 개수만) · `/api/admin/references[/id]` · `/api/admin/records` · `/api/admin/refauto` (`/sync` `/images` `/image/[id]` `/edits` `/register`)

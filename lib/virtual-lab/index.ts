@@ -159,6 +159,10 @@ export function summarize(cfg: Config, items: Item[]): Summary {
  */
 export const isBroken = (s: Summary) => s.steps.length > 0 && s.steps.every((x) => x.measured === 0);
 
+/** 예전에 '완료' 로 저장된, 하나도 못 잰 실험은 실패로 읽는다 */
+export const readRun = (r: Run): Run =>
+  r.status === "done" && r.summary && isBroken(r.summary) ? { ...r, status: "failed", error: "영상을 하나도 재지 못했습니다. Mac 의 측정 프로그램이 멈췄어요. 조건별 정확도와는 관계없어요." } : r;
+
 /** 하나도 못 쟀을 때 가장 많은 이유 */
 export function brokenWhy(items: Item[]): string | null {
   const by = new Map<string, number>();

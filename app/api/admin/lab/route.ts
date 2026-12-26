@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { verifyAdminReferenceRequest } from "@/lib/admin-auth";
 import { getPrisma } from "@/lib/prisma";
 import { IMAGE_ID, badRequest, json, str } from "@/lib/refauto";
-import { brokenWhy, isBroken, ITEMS_KEY, RUN_KEY, cleanConfig, summarize, totalOf, type Config, type Item, type Run } from "@/lib/virtual-lab";
+import { brokenWhy, isBroken, ITEMS_KEY, RUN_KEY, cleanConfig, readRun, summarize, totalOf, type Config, type Item, type Run } from "@/lib/virtual-lab";
 import { AUTO_KEY, AUTO_OFF, nextAuto, openRuns, type Auto } from "@/lib/virtual-lab/auto";
 
 export const runtime = "nodejs";
@@ -12,17 +12,13 @@ export const dynamic = "force-dynamic";
 const RUN_ID = /^[a-z0-9]{6,24}$/;
 const MAX_OPEN = 5;
 
-/** 예전에 '완료' 로 저장된, 하나도 못 잰 실험은 실패로 읽는다 */
-const read = (r: Run): Run =>
-  r.status === "done" && r.summary && isBroken(r.summary) ? { ...r, status: "failed", error: "영상을 하나도 재지 못했습니다. Mac 의 측정 프로그램이 멈췄어요. 조건별 정확도와는 관계없어요." } : r;
-
 async function runs(): Promise<Run[]> {
   const rows = await getPrisma().refautoState.findMany({ where: { key: { startsWith: RUN_KEY } }, select: { value: true } });
-  return rows.map((r) => read(r.value as unknown as Run)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  return rows.map((r) => readRun(r.value as unknown as Run)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
 async function getRun(id: string): Promise<Run | null> {
   const r = await getPrisma().refautoState.findUnique({ where: { key: RUN_KEY + id } });
-  return r ? read(r.value as unknown as Run) : null;
+  return r ? readRun(r.value as unknown as Run) : null;
 }
 async function getAuto(): Promise<Auto> {
   const r = await getPrisma().refautoState.findUnique({ where: { key: AUTO_KEY } });

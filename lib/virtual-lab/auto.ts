@@ -5,7 +5,7 @@
  * 순서: ① 모든 조건을 한 번씩 훑는다 → ② 약한 단계만 다른 킥으로 9번까지 더 재서 확인한다 → 끝.
  * 측정 코드(lib/rearview)가 바뀌면 처음부터 다시 재서 고치기 전과 견준다.
  */
-import { isBroken, DEGRADE, KICKS, SOURCES, VIRTUAL, condsOf, levelOf, median, stepTitle, stepsOf, type Config, type Level, type Mode, type Run, type StepStat } from "./index";
+import { isBroken, DEGRADE, KICKS, OK_ERR, SOURCES, VIRTUAL, condsOf, levelOf, median, stepTitle, stepsOf, type Config, type Level, type Mode, type Run, type StepStat } from "./index";
 
 export const AUTO_KEY = "vlab-auto";
 /** code = Mac 이 마지막으로 알려 준 측정 코드 */
@@ -198,3 +198,46 @@ export function planText(cfg: Config): string {
 
 export const openRuns = (runs: Run[]) => runs.filter(isOpen);
 export const kicksText = (cfg: Config) => (cfg.mode === "virtual" ? `킥 ${(cfg.round ?? 0) * KICKS + 1}~${((cfg.round ?? 0) + 1) * KICKS}번` : `원본 ${cfg.sources.length}개`);
+
+/** 자동 진행이 지금 무엇을 하는지 한 줄 (실험실 화면과 관리자 첫 화면이 같이 쓴다) */
+export function autoLine(runs: Run[], auto: Auto): { line: string; sub: string | null; tone: "on" | "off" | "stopped" | "done"; done: number; total: number; confirming: boolean } {
+  const st = nextAuto(runs, auto.code ?? null, auto.since, auto.version);
+  const now = openRuns(runs).at(-1);
+  const base = { done: st.done, total: st.total, confirming: !!st.next, sub: null };
+  if (now) {
+    const line = now.config.steps ? "약한 조건을 다른 킥으로 더 재는 중" : now.status === "pending" ? "Mac이 가져가기를 기다리는 중" : "Mac이 재는 중";
+    return { ...base, tone: "on", line, sub: `${planText(now.config)} (${kicksText(now.config)})` };
+  }
+  if (!auto.on) return { ...base, tone: "off", line: "켜 두면 조건을 알아서 골라 끝까지 이어서 재요." };
+  if (st.stopped) return { ...base, tone: "stopped", line: "Mac에서 문제가 생겨 멈췄어요. Mac에서 새 코드를 받으면 다시 시작하고, 껐다 켜도 다시 해 봐요.", sub: st.stopped };
+  if (auto.code && !st.next) return { ...base, tone: "done", line: "지금 측정 코드로 잴 것은 다 쟀어요. 코드가 바뀌면 같은 영상으로 다시 재요." };
+  return { ...base, tone: "on", line: "30분 안에 이어서 재요 (Mac과 SD카드 필요)." };
+}
+
+/** 측정 코드 판 하나의 성적 (모든 판이 똑같이 잰 조건만 모아서) */
+export type CodeScore = { code: string; at: string; med: number; within: number; measured: number; n: number };
+/**
+ * 측정 코드가 바뀔 때마다 나아졌는지. 판마다 잰 조건이 달라 그대로 견주면 틀리므로,
+ * 첫 훑기(킥 1~3번)에서 고른 판들이 모두 잰 조건만 센다. 지금 판이 아직 절반도 못 쟀으면 뺀다.
+ */
+export function codeHistory(runs: Run[], max = 5): { list: CodeScore[]; conditions: number } {
+  const by = new Map<string, { at: string; steps: Map<string, StepStat> }>();
+  const first = runs.filter((x) => isMeasured(x) && !x.config.round && codeOf(x)).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+  for (const r of first) {
+    const code = codeOf(r)!;
+    const o = by.get(code) ?? { at: r.doneAt ?? r.createdAt, steps: new Map<string, StepStat>() };
+    if ((r.doneAt ?? r.createdAt) > o.at) o.at = r.doneAt ?? r.createdAt;
+    for (const s of r.summary!.steps) if (s.cond !== "orig" && s.errs) o.steps.set(`${r.config.mode}-${r.config.mode === "virtual" ? r.config.goal : ""}-${s.cond}-${s.step}`, s);
+    by.set(code, o);
+  }
+  const most = Math.max(0, ...[...by.values()].map((o) => o.steps.size));
+  const codes = [...by].filter(([, o]) => o.steps.size >= 0.5 * most && o.steps.size > 0).sort((a, b) => (a[1].at < b[1].at ? -1 : 1)).slice(-max);
+  const shared = codes.length ? [...codes[0][1].steps.keys()].filter((k) => codes.every(([, o]) => o.steps.has(k))) : [];
+  const list = codes.flatMap(([code, o]): CodeScore[] => {
+    const ss = shared.map((k) => o.steps.get(k)!);
+    const errs = ss.flatMap((s) => s.errs ?? []).map(Math.abs);
+    const med = median(errs);
+    return med === null ? [] : [{ code, at: o.at, med, within: errs.filter((e) => e <= OK_ERR).length, measured: errs.length, n: ss.reduce((a, s) => a + s.n, 0) }];
+  });
+  return { list, conditions: shared.length };
+}

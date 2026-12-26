@@ -16,7 +16,7 @@ import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, EyeOff, ImageIc
 import { GoalMap } from "@/components/GoalMap";
 import { ShotTips } from "@/components/ShootingGuide";
 import { RearGuideDiagram } from "@/components/RearGuideDiagram";
-import { FpsBadge } from "@/components/FpsBadge";
+import { AdviceLine } from "@/components/AdviceLine";
 import { ThumbScreen, DockRow, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 import { FitBox } from "@/components/thumb/FitBox";
 import { analyzeRearview, type RearviewResult } from "@/lib/rearview/analyze";
@@ -29,6 +29,10 @@ import { drawResult, resultCrop, shareImage } from "@/lib/rearview/result-image"
 import { captureLabel, readCaptureInfo, type CaptureInfo } from "@/lib/capture-info";
 import { chooseLens, lensKey, loadProfiles, type LensChoice } from "@/lib/lens/profile";
 import { useVideoErrorRetry, useVideoWakeup, videoUrlFor } from "@/lib/ios-video";
+import { adviceOf, type Look } from "@/lib/precheck";
+import { lookAtUrl } from "@/lib/precheck/browser";
+import { MPH, type Kick, type Session, type Shot } from "@/lib/field";
+import { dropVideo, heldVideo, patchKick, readField, saveMeasured } from "@/lib/field-client";
 import { BEST_KEY, saveFreekickRecord, syncMyRecords } from "@/lib/my-records";
 
 const BALLS = [
@@ -153,6 +157,12 @@ export default function FreekickPage() {
   /** 어떤 폰·렌즈로 찍었나 (파일 머리만 읽음). 재 둔 화각(/phone-check)을 이 영상에 써도 되는지 정한다 */
   const [capture, setCapture] = useState<CaptureInfo | null>(null);
   const captureFor = useRef<File | null>(null);
+  /** 고르자마자 하는 검사: undefined 보는 중 · null 못 봄 */
+  const [look, setLook] = useState<Look | null | undefined>(undefined);
+  /** 현장 기록(/admin/field)에서 온 킥이면 결과를 그 킥에 적고 스피드건과 견준다 */
+  const [field, setField] = useState<{ s: Session; k: Kick } | null>(null);
+  /** 골대 없이 한 번 더 잰 값 (교차 검증) */
+  const [alt, setAlt] = useState<number | "running" | "none" | null>(null);
   /** 이번 계산에 쓴 화각의 근거 */
   const [lens, setLens] = useState<LensChoice | null>(null);
 
@@ -205,10 +215,17 @@ export default function FreekickPage() {
     };
   }, [url]);
 
-  const onFile = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    e.target.value = "";
-    if (!f) return;
+  // 영상이 바뀌면 다른 <video> 로 몇 장면을 미리 본다. 그동안에도 장면을 고르고 넘어갈 수 있다
+  useEffect(() => {
+    if (!url) return;
+    const stop = new AbortController();
+    void lookAtUrl(url, stop.signal).then((l) => {
+      if (!stop.signal.aborted) setLook(l);
+    });
+    return () => stop.abort();
+  }, [url]);
+
+  const openFile = useCallback((f: File) => {
     if (f.size > MAX_FILE) {
       setError("300MB 이하의 짧은 영상을 골라 주세요 (킥 앞뒤 몇 초면 충분합니다).");
       return;
@@ -216,6 +233,8 @@ export default function FreekickPage() {
     setError(null);
     setResult(null);
     setCapture(null);
+    setLook(undefined);
+    setAlt(null);
     captureFor.current = f;
     readCaptureInfo(f)
       .then((c) => {
@@ -239,6 +258,31 @@ export default function FreekickPage() {
     });
     setPhase("mark");
   }, []);
+  const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (f) openFile(f);
+  };
+
+  /** 현장 기록의 킥 열기: 골대·공 크기는 현장 설정대로, 골라 둔 영상이 있으면 바로 연다 */
+  const openKick = useCallback(
+    (sid: string | null, kid: string | null) => {
+      const s = readField().find((x) => x.id === sid);
+      const k = s?.kicks.find((x) => x.id === kid);
+      if (!s || !k) return;
+      setField({ s, k });
+      setGoalKind(s.goalKind);
+      setBallId(s.ball);
+      const f = heldVideo(k.id);
+      if (f) openFile(f);
+    },
+    [openFile],
+  );
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    // 첫 그리기가 끝난 뒤에 연다 (이펙트 안에서 바로 상태를 바꾸지 않게)
+    if (q.get("field")) queueMicrotask(() => openKick(q.get("field"), q.get("kick")));
+  }, [openKick]);
 
   // 현재 장면을 처리 해상도 캔버스로 (공 원 맞춤용)
   const grabFrame = useCallback(() => {
@@ -766,7 +810,36 @@ export default function FreekickPage() {
         if (sn) tapCanvas.current = sn;
       }
       // 내 최고 기록 (대략 계산한 값은 넓은 범위의 가운데일 뿐이라 기록으로 치지 않는다)
-      if (r.grade !== "failed" && r.grade !== "rough" && r.speedKmh) {
+      if (field) {
+        const sh = r.anchor?.shift ?? [0, 0];
+        const t0 = r.tKick ?? r.track[0]?.t ?? 0;
+        const px = (x: number) => Math.round(x * 10) / 10;
+        const shot: Shot | null = r.track.length
+          ? {
+              w: src.width,
+              h: src.height,
+              fps: capture?.container.fps ?? null,
+              focal: used.prior ?? { ratio: 0.74, sigma: 0.08 },
+              ballM,
+              ball: [px(ballPt[0]), px(ballPt[1]), px(ballD * ballScale)],
+              goalKind,
+              goal: pts.slice(0, 4).map((q, i) => (q && modes[i] === "corner" ? [px(q[0]), px(q[1])] : null)),
+              // 손에 든 폰은 앱이 점마다 흔들림을 되돌렸다. 고른 장면에서 본 자리로 맞춘다
+              track: r.track.slice(0, 120).map((q) => [Math.round((q.t - t0) * 1e4) / 1e4, px(q.u - sh[0]), px(q.v - sh[1])]),
+            }
+          : null;
+        const ok = r.grade !== "failed" && r.speedKmh;
+        saveMeasured(
+          field.s.id,
+          field.k.id,
+          { kmh: ok ? px(r.speedKmh!) : null, lo: ok && r.speedRange ? px(r.speedRange[0]) : null, hi: ok && r.speedRange ? px(r.speedRange[1]) : null, grade: r.grade, distM: r.distanceM, elevDeg: r.elevDeg, noGoal: !!r.noGoal, why: ok ? null : (r.reasons[0] ?? null), at: new Date().toISOString() },
+          shot,
+        );
+        if (ok) dropVideo(field.k.id);
+      }
+      setAlt(null);
+      if (field) setBest(null); // 현장 기록은 다른 사람의 킥일 수 있어 내 최고 기록에 넣지 않는다
+      else if (r.grade !== "failed" && r.grade !== "rough" && r.speedKmh) {
         let prev: number | null = null;
         try {
           prev = Number(JSON.parse(localStorage.getItem(BEST_KEY) ?? "null")?.kmh) || null;
@@ -814,6 +887,34 @@ export default function FreekickPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "분석 중 오류가 났습니다.");
       setPhase("mark");
+    }
+  };
+
+  /** 교차 검증: 같은 영상을 골대 좌표 없이(공 크기와 떨어지는 모양만으로) 다시 잰다 */
+  const runAlt = async () => {
+    const v = videoRef.current;
+    const ballPt = pts[4];
+    const known = pts.slice(0, 4).filter((q): q is Pt => !!q);
+    if (!v || !field || !ballPt || !ballD || !known.length) return;
+    setAlt("running");
+    try {
+      const mid = (k: 0 | 1) => known.reduce((a, q) => a + q[k], 0) / known.length;
+      const r = await analyzeRearview(new VideoFrameSource(v), {
+        tapTime,
+        goal: [null, null, null, null],
+        aim: [mid(0), mid(1)],
+        goalKind,
+        ball: { u: ballPt[0], v: ballPt[1], d: ballD * ballScale },
+        ballM,
+        heights: [],
+        focalPrior: lens?.prior,
+        onProgress: (stage, p) => setProgress({ stage, p }),
+      });
+      const kmh = r.grade !== "failed" && r.speedKmh ? Math.round(r.speedKmh * 10) / 10 : null;
+      setAlt(kmh ?? "none");
+      if (kmh) patchKick(field.s.id, field.k.id, { alt: kmh });
+    } catch {
+      setAlt("none");
     }
   };
 
@@ -1058,7 +1159,7 @@ export default function FreekickPage() {
                 <strong className="text-[var(--color-neon-green)]">공이 바닥에 멈춰 있고 아직 차기 전</strong>인 장면이면 돼요. 차기 직전 장면은 앱이 알아서 맞춰요.
                 <span className="text-gray-400"> 골대가 잘 보일수록 좋아요.</span>
               </p>
-              <FpsBadge fps={capture?.container.fps} className="mt-1.5" />
+              <AdviceLine look={look} advice={look ? adviceOf(look, capture && { fps: capture.container.fps, focal35mm: capture.focal35mm, reencoded: capture.reencoded }) : null} fps={capture?.container.fps} />
             </>
           )}
           {stage === "goal" && noGoal && (
@@ -1151,7 +1252,8 @@ export default function FreekickPage() {
     top = (
       <div key="t-result" className="diag-in">
         <h1 className="text-2xl font-bold">{result?.grade === "failed" ? "측정하지 못했어요" : "프리킥 결과"}</h1>
-        <p className="mt-1 break-keep text-sm text-gray-400">
+        {field && <FieldLine kick={field.k} unit={field.s.unit} app={result?.grade === "failed" ? null : (result?.speedKmh ?? null)} alt={alt} progress={progress.p} />}
+        <p className={field && result?.grade !== "failed" ? "hidden" : "mt-1 break-keep text-sm text-gray-400"}>
           {result?.grade === "failed"
             ? "아래 이유를 보고 점을 고치거나 다시 찍어 주세요"
             : result?.grade === "rough"
@@ -1405,7 +1507,40 @@ export default function FreekickPage() {
         <Loader2 size={18} className="animate-spin" /> 분석 중…
       </button>
     );
-  else if (phase === "result")
+  else if (phase === "result" && field) {
+    const live = readField().find((x) => x.id === field.s.id);
+    const next = live?.kicks.find((k) => k.id !== field.k.id && !k.del && !k.out && !k.app && heldVideo(k.id));
+    const failed = !result || result.grade === "failed";
+    dock = (
+      <>
+        {next ? (
+          <button
+            type="button"
+            disabled={alt === "running"}
+            onClick={() => {
+              window.history.replaceState(null, "", `/analyze/freekick?field=${field.s.id}&kick=${next.id}`);
+              openKick(field.s.id, next.id);
+            }}
+            className={btnTall}
+          >
+            <ChevronRight size={26} /> 다음 킥 재기
+          </button>
+        ) : (
+          <Link href={`/admin/field/${field.s.id}`} className={btnTall}>
+            <CheckCircle2 size={26} /> 비교 보기
+          </Link>
+        )}
+        {!failed && !result?.noGoal && alt === null && (
+          <button type="button" onClick={() => void runAlt()} className={`${btnSecondary} break-keep`}>
+            골대 없이도 재 보기
+          </button>
+        )}
+        <button type="button" disabled={alt === "running"} onClick={reset} className={btnSecondary}>
+          <RotateCcw size={16} /> 점 고치기
+        </button>
+      </>
+    );
+  } else if (phase === "result")
     dock =
       result && result.grade !== "failed" ? (
         <>
@@ -1431,7 +1566,7 @@ export default function FreekickPage() {
   return (
     <ThumbScreen
       className={phase === "mark" ? "no-callout" : undefined}
-      back={{ label: "측정 고르기", href: "/start" }}
+      back={field ? { label: "현장 기록", href: `/admin/field/${field.s.id}` } : { label: "측정 고르기", href: "/start" }}
       extra={
         phase === "mark"
           ? otherVideo("flex h-11 items-center rounded-full px-2 text-xs text-gray-500 underline", "다른 영상")
@@ -1524,6 +1659,27 @@ export default function FreekickPage() {
         )}
       </div>
     </ThumbScreen>
+  );
+}
+
+/** 현장 기록의 킥: 스피드건과 견준 한 줄 */
+function FieldLine({ kick, unit, app, alt, progress }: { kick: Kick; unit: Session["unit"]; app: number | null; alt: number | "running" | "none" | null; progress: number }) {
+  const k = unit === "mph" ? MPH : 1;
+  const e = app && kick.gun ? app / kick.gun - 1 : null;
+  return (
+    <div className="mt-1 break-keep text-sm text-gray-200">
+      <p>
+        스피드건 {kick.gun === null ? "못 읽음" : `${Math.round(kick.gun / k)} ${unit === "mph" ? "mph" : "km/h"}`}
+        {e !== null && (
+          <b className={Math.abs(e) <= 0.07 ? "text-[var(--color-neon-green)]" : "text-[#ffc53d]"}>
+            , 앱이 {Math.abs(e * 100).toFixed(1)}% {e >= 0 ? "빠르게" : "느리게"}
+          </b>
+        )}
+      </p>
+      {alt !== null && (
+        <p className="text-gray-400">{alt === "running" ? `골대 없이 다시 재는 중 ${Math.round(progress * 100)}%` : alt === "none" ? "골대 없이는 못 쟀어요." : `골대 없이 재면 ${Math.round(alt / k)} ${unit === "mph" ? "mph" : "km/h"}`}</p>
+      )}
+    </div>
   );
 }
 
