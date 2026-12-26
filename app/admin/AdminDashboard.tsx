@@ -9,7 +9,7 @@ import { LEVEL_TEXT } from "@/components/admin/lab";
 import { useOverview, type LabOverview } from "@/components/admin/overview";
 import { TokenBox } from "@/components/admin/TokenBox";
 import { adminStatus, type Auto, type Need, type Tone } from "@/lib/admin-status";
-import { overall, statsOf } from "@/lib/field";
+import { overall, sessionsOf, statsOf } from "@/lib/field";
 import { syncField, useField } from "@/lib/field-client";
 import { loadProfiles } from "@/lib/lens/profile";
 
@@ -24,7 +24,7 @@ export default function AdminDashboard({ configured, developmentOpen }: { config
     if (ready && !needToken) void syncField();
   }, [ready, needToken]);
   const st = data ? adminStatus(data) : null;
-  const sessions = field?.filter((s) => !s.del) ?? [];
+  const sessions = field ? sessionsOf(field, false) : [];
   const needs: Need[] = [];
   for (const s of sessions) {
     const w = statsOf(s.kicks).waiting;

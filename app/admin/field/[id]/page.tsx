@@ -9,7 +9,7 @@ import { errColor, ErrorPlot, FieldSummary, signed, SyncNote } from "@/component
 import { LabError, LabHead, LabPage } from "@/components/admin/lab";
 import { readCaptureInfo } from "@/lib/capture-info";
 import { blindPrompt, reviewPrompt } from "@/lib/cross-check";
-import { errOf, liveKicks, matchVideos, MPH, statsOf, type Kick, type Session } from "@/lib/field";
+import { errOf, fieldHome, liveKicks, matchVideos, MPH, statsOf, type Kick, type Session } from "@/lib/field";
 import { addKick, heldVideo, holdVideo, patchKick, saveSession, syncField, useField } from "@/lib/field-client";
 
 /** 현장 하나: '숫자 넣기'(찰 때마다) 와 '영상과 견주기'(끝나고) */
@@ -38,8 +38,9 @@ export default function FieldSession() {
   const tab = picked ?? (s.kicks.some((k) => k.app) ? "compare" : "enter");
   return (
     <LabPage>
-      <LabHead href="/admin/field" back="현장 기록" title={s.title} />
+      <LabHead {...fieldHome(s.practice)} title={s.title} />
       <div className="-mt-3 flex flex-col gap-3">
+        {s.practice && <p className="rounded-xl bg-[#ffc53d]/15 px-3 py-2 text-[13px] text-[#ffc53d]">연습이에요. 실제 기록과 정확도에는 들어가지 않아요.</p>}
         <SyncNote />
         <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
           {(["enter", "compare"] as const).map((t) => (
@@ -81,6 +82,13 @@ function Setup({ s, onClose }: { s: Session; onClose: () => void }) {
         </select>
         {s.aim === "side" && <span className="text-[#ffc53d]">비스듬히 재면 실제보다 낮게 나와요(20도면 약 6%). 전체 정확도에는 넣지 않아요.</span>}
       </label>
+      <label className="flex flex-col gap-1">
+        기록 종류
+        <select className={`${field} text-white`} value={s.practice ? "practice" : "real"} onChange={(e) => set({ practice: e.target.value === "practice" })}>
+          <option value="real">실제 기록</option>
+          <option value="practice">연습 (정확도에 넣지 않음)</option>
+        </select>
+      </label>
       <div className="grid grid-cols-3 gap-2">
         <label className="flex flex-col gap-1">
           단위
@@ -112,11 +120,11 @@ function Setup({ s, onClose }: { s: Session; onClose: () => void }) {
           onClick={() => {
             if (!ask) return setAsk(true);
             set({ del: true });
-            router.push("/admin/field");
+            router.push(fieldHome(s.practice).href);
           }}
           className="min-h-12 flex-1 rounded-xl border border-red-300/40 text-sm font-bold text-red-300"
         >
-          {ask ? "정말 지우기" : "이 현장 지우기"}
+          {ask ? "정말 지우기" : s.practice ? "이 연습 지우기" : "이 현장 지우기"}
         </button>
         <button type="button" onClick={onClose} className="min-h-12 flex-1 rounded-xl bg-white text-sm font-bold text-black">
           닫기

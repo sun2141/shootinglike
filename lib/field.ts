@@ -69,6 +69,8 @@ export type Session = {
   aim: "line" | "side";
   goalKind: GoalKind;
   ball: "5" | "4" | "3";
+  /** 연습: 실제 기록 목록·전체 정확도·할 일에 넣지 않는다 */
+  practice?: boolean;
   kicks: Kick[];
   del?: boolean;
   u: number;
@@ -133,8 +135,11 @@ export function statsOf(kicks: Kick[]): FieldStats {
     pairs,
   };
 }
-/** 전체 정확도: 스피드건을 공 길과 나란히 놓고 잰 기록만 */
-export const overall = (all: Session[]) => statsOf(all.filter((s) => !s.del && s.aim === "line").flatMap((s) => s.kicks));
+/** 지우지 않은 실제 기록 / 연습 기록 */
+export const sessionsOf = (all: Session[], practice: boolean) => all.filter((s) => !s.del && !!s.practice === practice);
+export const fieldHome = (practice?: boolean) => (practice ? { href: "/admin/field/practice", back: "연습 기록" } : { href: "/admin/field", back: "현장 기록" });
+/** 전체 정확도: 실제 기록 가운데 스피드건을 공 길과 나란히 놓고 잰 것만 */
+export const overall = (all: Session[]) => statsOf(sessionsOf(all, false).filter((s) => s.aim === "line").flatMap((s) => s.kicks));
 
 const p1 = (x: number) => `${Math.abs(x * 100).toFixed(1)}%`;
 /** 결론 한 줄. 치우침이 흩어짐보다 작으면 치우쳤다고 말하지 않는다 */
@@ -212,7 +217,7 @@ export function cleanSession(v: unknown): Session | null {
   if (!at || u === null) return null;
   return {
     id: o.id, at, u, title: s(o.title, 60) ?? "", gun: s(o.gun, 60) ?? "", unit: o.unit === "mph" ? "mph" : "kmh", aim: o.aim === "side" ? "side" : "line",
-    goalKind: GOAL_KINDS.includes(o.goalKind) ? o.goalKind : "adult", ball: o.ball === "4" || o.ball === "3" ? o.ball : "5", del: o.del === true,
+    goalKind: GOAL_KINDS.includes(o.goalKind) ? o.goalKind : "adult", ball: o.ball === "4" || o.ball === "3" ? o.ball : "5", del: o.del === true, practice: o.practice === true,
     kicks: o.kicks.flatMap((k) => cleanKick(k) ?? []),
   };
 }

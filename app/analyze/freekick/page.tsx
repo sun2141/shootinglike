@@ -31,7 +31,7 @@ import { chooseLens, lensKey, loadProfiles, type LensChoice } from "@/lib/lens/p
 import { useVideoErrorRetry, useVideoWakeup, videoUrlFor } from "@/lib/ios-video";
 import { adviceOf, type Look } from "@/lib/precheck";
 import { lookAtUrl } from "@/lib/precheck/browser";
-import { MPH, type Kick, type Session, type Shot } from "@/lib/field";
+import { fieldHome, MPH, type Kick, type Session, type Shot } from "@/lib/field";
 import { dropVideo, heldVideo, patchKick, readField, saveMeasured } from "@/lib/field-client";
 import { BEST_KEY, saveFreekickRecord, syncMyRecords } from "@/lib/my-records";
 
@@ -1252,7 +1252,7 @@ export default function FreekickPage() {
     top = (
       <div key="t-result" className="diag-in">
         <h1 className="text-2xl font-bold">{result?.grade === "failed" ? "측정하지 못했어요" : "프리킥 결과"}</h1>
-        {field && <FieldLine kick={field.k} unit={field.s.unit} app={result?.grade === "failed" ? null : (result?.speedKmh ?? null)} alt={alt} progress={progress.p} />}
+        {field && <FieldLine practice={!!field.s.practice} kick={field.k} unit={field.s.unit} app={result?.grade === "failed" ? null : (result?.speedKmh ?? null)} alt={alt} progress={progress.p} />}
         <p className={field && result?.grade !== "failed" ? "hidden" : "mt-1 break-keep text-sm text-gray-400"}>
           {result?.grade === "failed"
             ? "아래 이유를 보고 점을 고치거나 다시 찍어 주세요"
@@ -1566,7 +1566,7 @@ export default function FreekickPage() {
   return (
     <ThumbScreen
       className={phase === "mark" ? "no-callout" : undefined}
-      back={field ? { label: "현장 기록", href: `/admin/field/${field.s.id}` } : { label: "측정 고르기", href: "/start" }}
+      back={field ? { label: fieldHome(field.s.practice).back, href: `/admin/field/${field.s.id}` } : { label: "측정 고르기", href: "/start" }}
       extra={
         phase === "mark"
           ? otherVideo("flex h-11 items-center rounded-full px-2 text-xs text-gray-500 underline", "다른 영상")
@@ -1663,12 +1663,13 @@ export default function FreekickPage() {
 }
 
 /** 현장 기록의 킥: 스피드건과 견준 한 줄 */
-function FieldLine({ kick, unit, app, alt, progress }: { kick: Kick; unit: Session["unit"]; app: number | null; alt: number | "running" | "none" | null; progress: number }) {
+function FieldLine({ practice, kick, unit, app, alt, progress }: { practice: boolean; kick: Kick; unit: Session["unit"]; app: number | null; alt: number | "running" | "none" | null; progress: number }) {
   const k = unit === "mph" ? MPH : 1;
   const e = app && kick.gun ? app / kick.gun - 1 : null;
   return (
     <div className="mt-1 break-keep text-sm text-gray-200">
       <p>
+        {practice && <span className="mr-1.5 rounded bg-[#ffc53d] px-1.5 py-0.5 text-xs font-bold text-black">연습</span>}
         스피드건 {kick.gun === null ? "못 읽음" : `${Math.round(kick.gun / k)} ${unit === "mph" ? "mph" : "km/h"}`}
         {e !== null && (
           <b className={Math.abs(e) <= 0.07 ? "text-[var(--color-neon-green)]" : "text-[#ffc53d]"}>
