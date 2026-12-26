@@ -291,6 +291,8 @@ const SPREAD = 1.5;
 const ROUGH_MIN = 0.1;
 /** 범위 위아래의 비가 이보다 크면 대략이라고도 말하지 않는다 (예: 55~110) */
 const RANGE_MAX = 2;
+/** 다른 토막의 속도 오차가 이 비율 아래여야 온전한 비행 대신 쓴다 */
+const SURER = 0.7;
 /** 대략 계산에 필요한 최소 점 수 */
 const ROUGH_TRACK = 8;
 /** 궤적으로 거꾸로 셈한 찬 순간이 공 자리가 바뀌기 시작한 때보다 이보다 이르면 공이 아니다 (초) */
@@ -671,6 +673,19 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
     if (part) {
       run = part.run;
       fl = { track: part.track, fit: part.fit, why: [], cam: calib.cam, tilt: null };
+    }
+  }
+  // 온전한 비행이라도 속도가 넓게만 정해졌으면 다른 토막과 견준다. 처음 맞춘 궤적이 틀리면 거기에 크기가 안 맞는다고
+  // 멀쩡한 뒤쪽 점을 버려(rightSize) 틀린 채로 굳을 수 있다 — 더 많은 점으로 속도가 뚜렷이 좁게 정해지는 토막이 있으면 그쪽을 쓴다
+  else if (!noGoal) {
+    const own = speedSpread(fl.cam, fl.fit, Math.max(sNoise, fl.fit.rmsPx)) / fl.fit.speedKmh;
+    if (SPREAD * own > ROUGH_MIN) {
+      const p = bestPart();
+      if (p && p.track.length > fl.track.length && p.sd < SURER * own) {
+        part = p;
+        run = p.run;
+        fl = { track: p.track, fit: p.fit, why: [], cam: calib.cam, tilt: null };
+      }
     }
   }
   const { tracker } = run;
