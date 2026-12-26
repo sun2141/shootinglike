@@ -45,6 +45,7 @@ const LENS_NOTE: Record<LensChoice["basis"], string> = {
   measured: "내 폰에서 잰 화각으로 계산했어요.",
   near: "내 폰에서 잰 화각을 썼지만, 잴 때와 해상도나 fps 설정이 달라서 범위를 넓게 잡았어요. 같은 설정으로 다시 재면 더 정확해져요.",
   meta: "영상에 적힌 렌즈 배율로 화각을 어림했어요. 1배로 찍으면 더 정확해요.",
+  crop: "옆이 잘린 영상이라 잘린 만큼 맞춰 계산했어요. 자르지 않은 원본으로 재면 더 정확해요.",
   default: "‘추정’은 폰 카메라의 화각을 몰라 보통 폰 값으로 계산했다는 뜻이에요. 폰에 따라 10%쯤 다를 수 있어요. A4 종이를 한 번 찍어 재 두면 줄어들어요.",
 };
 const LENS_ASK = "이 영상에는 폰 기종이 없어서 보통 폰 화각으로 계산했어요. 내 폰으로 찍었다면 아래를 눌러 주세요. 재 둔 화각으로 다시 계산해요.";
@@ -1039,7 +1040,7 @@ export default function FreekickPage() {
                     내 폰으로 찍었어요 · 다시 계산
                   </button>
                 )}
-                {lens?.basis !== "measured" && !lens?.ask && (
+                {lens?.basis !== "measured" && lens?.basis !== "crop" && !lens?.ask && (
                   <Link href="/phone-check" className={`${btnSecondary} mt-2 w-full`}>
                     내 폰 화각 재기
                   </Link>

@@ -27,8 +27,8 @@ export interface FocalPrior {
   sigma: number;
 }
 export interface LensChoice {
-  /** measured: 이 폰으로 잰 값 · near: 잰 값이지만 해상도·fps 설정이 다름 · meta: 영상에 적힌 렌즈(0.5배·망원) · default: 보통 폰 */
-  basis: 'measured' | 'near' | 'meta' | 'default';
+  /** measured: 이 폰으로 잰 값 · near: 잰 값이지만 해상도·fps 설정이 다름 · meta: 영상에 적힌 렌즈(0.5배·망원) · crop: 옆이 잘린 영상 · default: 보통 폰 */
+  basis: 'measured' | 'near' | 'meta' | 'crop' | 'default';
   prior?: FocalPrior;
   /** 잰 값이 있지만 이 폰으로 찍었는지 영상만으로는 모름 → 사람이 '이 폰으로 찍었어요' 를 누르면 쓴다 */
   ask?: FocalPrior;
@@ -57,6 +57,25 @@ export function priorFromFile(k: LensKey): FocalPrior | null {
   return ratio > 0.3 && ratio < 2.5 ? { ratio, sigma: 0.08 * ratio } : null;
 }
 
+/** 보통 폰(1배 렌즈, 16:9)의 초점거리 / 긴 변. lib/rearview 의 기본값과 같다 */
+const PHONE: FocalPrior = { ratio: 0.74, sigma: 0.08 };
+const WIDE = 16 / 9;
+/** 긴 변/짧은 변이 이보다 작으면 옆을 잘라 낸 영상으로 본다 (정사각형 1, 4:5 는 1.25, 4:3 은 1.33) */
+const CROPPED = 1.7;
+
+/**
+ * 인스타처럼 옆을 잘라 낸 영상: 초점거리(px)는 그대로인데 긴 변만 짧아져서, 긴 변에 대한 비율이 그만큼 커진다.
+ * 안 고치면 거리와 속도가 실제보다 작게 나온다(정사각형이면 약 0.6배). 짧은 변은 다 남았다고 보고, 더 잘렸거나
+ * 처음부터 이 모양으로 찍었을 수 있어 범위를 넓게 둔다. 16:9 보다 긴 영상은 긴 변이 그대로라 고칠 것이 없다.
+ */
+export function cropPrior(k: LensKey): FocalPrior | null {
+  const aspect = k.long / k.short;
+  if (!(aspect < CROPPED)) return null;
+  const full = priorFromFile(k) ?? PHONE;
+  const ratio = (full.ratio * WIDE) / aspect;
+  return { ratio, sigma: ratio * Math.hypot(full.sigma / full.ratio, 0.08) };
+}
+
 export function chooseLens(k: LensKey, profiles: LensProfile[]): LensChoice {
   let near: LensProfile | null = null;
   let ask: LensProfile | null = null;
@@ -71,8 +90,9 @@ export function chooseLens(k: LensKey, profiles: LensProfile[]): LensChoice {
     } else ask ??= p;
   }
   if (near) return { basis: 'near', prior: { ratio: near.ratio, sigma: Math.max(near.sigma, 0.04) } };
+  const crop = cropPrior(k);
   const file = priorFromFile(k);
-  const base: LensChoice = file ? { basis: 'meta', prior: file } : { basis: 'default' };
+  const base: LensChoice = crop ? { basis: 'crop', prior: crop } : file ? { basis: 'meta', prior: file } : { basis: 'default' };
   if (ask) base.ask = { ratio: ask.ratio, sigma: sameMode(ask, k) ? ask.sigma : Math.max(ask.sigma, 0.04) };
   return base;
 }

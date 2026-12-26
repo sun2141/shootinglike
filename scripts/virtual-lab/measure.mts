@@ -8,6 +8,7 @@
  */
 import { readFileSync, writeFileSync } from "fs";
 import { measureClip, type Truth } from "../../lib/virtual-lab/measure-clip";
+import { cropPrior, lensKey } from "../../lib/lens/profile";
 import { NodeSource } from "../rearview-app/node-source";
 
 const known = process.argv.includes("--lens-known");
@@ -16,7 +17,9 @@ const noGoal = process.argv.includes("--no-goal");
 async function one(file: string) {
   const tr = JSON.parse(readFileSync(`${file}.json`, "utf8")) as Truth;
   const lens = tr.spec?.lens;
-  return measureClip(new NodeSource(file), tr, { noGoal, ...(known && lens ? { focalPrior: { ratio: lens, sigma: 0.01 * lens } } : {}) });
+  const src = new NodeSource(file);
+  const focalPrior = known && lens ? { ratio: lens, sigma: 0.01 * lens } : cropPrior(lensKey(null, src.width, src.height));
+  return measureClip(src, tr, { noGoal, ...(focalPrior ? { focalPrior } : {}) });
 }
 
 for (const f of process.argv.slice(2)) {
