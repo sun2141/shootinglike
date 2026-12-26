@@ -39,14 +39,40 @@ def poly(img, pts, col):
     cv2.fillPoly(img, [fx(pts)], col, cv2.LINE_AA, SH)
 
 
+def casual(n, k):
+    """대충 찍은 영상: 흔한 문제 n 개를 섞는다. 킥 번호가 씨앗이라 같은 번호는 늘 같은 영상이다."""
+    r = np.random.default_rng(90000 + 1000 * n + k)
+    pick = lambda *a: a[int(r.integers(len(a)))]
+    faults = {
+        "손떨림": lambda: {"shake": pick("weak", "weak", "strong")},
+        "저녁": lambda: {"light": "evening"},
+        "골대 잘림": lambda: {"goal": "cut"},
+        "낮은 화질": lambda: {"res": pick(720, 720, 480)},
+        "30fps": lambda: {"fps": 30},
+        "치우친 각도": lambda: {"angle": round(float(pick(r.uniform(3, 15), r.uniform(48, 65))), 1)},
+        "거리": lambda: {"dist": round(float(pick(r.uniform(2.2, 3.5), r.uniform(9, 13))), 1)},
+        "폰 높이": lambda: {"height": round(float(pick(r.uniform(0.25, 0.6), r.uniform(1.5, 1.9))), 2)},
+    }
+    names = [str(x) for x in r.choice(list(faults), n, replace=False)]
+    out = {"angle": round(float(r.uniform(18, 45)), 1), "dist": round(float(r.uniform(4, 8)), 1), "curve": pick("none", "mid", "strong"), "mix": names}
+    for x in names:
+        out.update(faults[x]())
+    return out
+
+
 def spec_of(item):
     """조건·단계·킥 번호 → 장면 값. 한 조건 안에서는 단계가 달라도 킥(방향·씨앗)이 같다."""
     c, st, k = item["cond"], item["step"], int(item["kick"]) - 1
     # str.__hash__ 는 실행마다 달라서 쓰지 않는다
     seed = sum(ord(x) * (i + 1) for i, x in enumerate(c)) * 10 + k
     s = {"angle": 30.0, "dist": 6.0, "shake": "none", "fps": 60, "speed": round(kick_of(k)[0], 1), "curve": "none",
-         "res": 1080, "light": "day", "goal": "full", "lens": F_RATIO}
-    s[c] = type(s[c])(st)
+         "res": 1080, "light": "day", "goal": "full", "lens": F_RATIO, "height": 1.2}
+    if c == "casual":
+        k += 100 * int(st)                  # 단계마다 다른 킥 (kick_of 가 번호로 흩는다)
+        s.update(casual(int(st), k), speed=round(kick_of(k)[0], 1))
+        seed += 1000 * int(st)
+    else:
+        s[c] = type(s[c])(st)
     s.update(kick=k, seed=seed, goalKind=item.get("goal", "adult"), side=1 if seed % 2 else -1)
     return s
 
@@ -69,7 +95,7 @@ class Scene:
         a = math.radians(s["angle"]) * s["side"]
         back = np.array([g[0] * math.cos(a) - g[1] * math.sin(a), g[0] * math.sin(a) + g[1] * math.cos(a)])
         self.g2 = g
-        C = np.array([*(self.p0[:2] - back * s["dist"]), 1.2])
+        C = np.array([*(self.p0[:2] - back * s["dist"]), s["height"]])
         yaws = lambda P: math.atan2(P[0] - C[0], P[1] - C[1])
         b, gl, gr = yaws(self.p0), yaws((-self.gw / 2 - 0.1, 0)), yaws((self.gw / 2 + 0.1, 0))
         yaw = (min(b, gl) + max(b, gr)) / 2

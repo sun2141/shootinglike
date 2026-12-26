@@ -124,7 +124,7 @@ export function drawResult(
 export interface ShareInfo {
   speed: number;
   range: [number, number] | null;
-  grade: 'measured' | 'estimated';
+  grade: 'measured' | 'estimated' | 'rough';
   distanceM: number | null;
   heightM: number | null;
   elevDeg: number | null;
@@ -165,15 +165,22 @@ export async function shareImage(scene: CanvasImageSource, res: RearviewResult, 
   ctx.fillStyle = '#39FF14';
   ctx.font = font(900, 240);
   const sp = String(Math.round(info.speed));
-  ctx.fillText(sp, L - 8, 1110);
+  let sx = L;
+  if (info.grade === 'rough') {
+    ctx.font = font(700, 96);
+    ctx.fillText('약', L, 1110);
+    sx += ctx.measureText('약').width + 28;
+    ctx.font = font(900, 240);
+  }
+  ctx.fillText(sp, sx - 8, 1110);
   const sw = ctx.measureText(sp).width;
   ctx.fillStyle = '#fff';
   ctx.font = font(700, 64);
-  ctx.fillText('km/h', L + sw + 16, 1110);
+  ctx.fillText('km/h', sx + sw + 16, 1110);
   ctx.fillStyle = '#9ca3af';
   ctx.font = font(500, 36);
   const parts = [
-    info.grade === 'estimated' && info.range ? `${Math.round(info.range[0])}~${Math.round(info.range[1])} km/h` : null,
+    info.grade !== 'measured' && info.range ? `${Math.round(info.range[0])}~${Math.round(info.range[1])} km/h` : null,
     info.distanceM !== null ? `거리 ${info.distanceM.toFixed(1)} m` : null,
     info.heightM !== null ? `높이 ${info.heightM.toFixed(1)} m` : null,
   ].filter(Boolean);

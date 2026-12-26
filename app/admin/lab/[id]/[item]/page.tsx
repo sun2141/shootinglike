@@ -145,7 +145,7 @@ export default function LabItem() {
         href={`/admin/lab/${run.id}`}
         back="조건별 결과"
         title={stepTitle(run.config.mode, item.cond, item.step)}
-        desc={virtual ? `${same.length}개 중 ${nth}번째 킥${item.truth.bounced ? ", 골대 앞에서 한 번 튐" : ""}` : `${same.length}개 중 ${nth}번째, ${String(item.kick).replace("rf-", "")}.MP4`}
+        desc={virtual ? `${same.length}개 중 ${nth}번째 킥${item.truth.bounced ? ", 골대 앞에서 한 번 튐" : ""}${item.mix?.length ? `. 섞은 문제: ${item.mix.join(", ")}` : ""}` : `${same.length}개 중 ${nth}번째, ${String(item.kick).replace("rf-", "")}.MP4`}
       />
       <Shot item={item} call={call} truthName={virtual ? "정답 궤적" : "원본에서 잡은 궤적"} />
       <Compare item={item} virtual={virtual} />

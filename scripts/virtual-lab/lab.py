@@ -207,6 +207,7 @@ def one(item, folder, lab):
         "goalAuto": {k: res["goalAuto"][k] for k in ("found", "used", "errPx")},
         "ballAuto": res["ballAuto"], "tracking": track_score(truth, res),
         "truthPath": thin(truth["track"]), "appPath": thin(res["track"]), "M": truth.get("M"),
+        "mix": (truth.get("spec") or {}).get("mix"),
     }
 
 

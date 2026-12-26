@@ -327,13 +327,32 @@ export function fitTappedBall(
   const near = small(tap);
   const big = bigBall(region, tap, goalPx);
   const first = big && (!near || big.d > 1.2 * near.d) ? big : near;
-  let best = first && outerRim(region, first, frame);
+  // 시작 원이 어긋났으면 한 번에 다 못 옮겨 간다 → 나아지는 동안 거기서 다시 맞춘다
+  const rim = (q: { u: number; v: number; d: number }) => {
+    let o = outerRim(region, q, frame);
+    for (let k = 0; o && o.score < RIM_SURE && k < 2; k++) {
+      const n = outerRim(region, o, frame);
+      if (!n || n.score < o.score + RIM_BETTER) break;
+      o = n;
+    }
+    return o;
+  };
+  let best = first && rim(first);
+  // 공이 작거나 옆에 흰 줄이 있으면 탭한 자리에서 맞춘 원이 줄까지 묶는다. 탭한 곳 둘레에서 '사방이 바탕보다 밝은 원' 을 찾아 거기서 맞춘다
+  if (!best || best.score < RIM_SURE)
+    for (const q of [...(big ? [big] : []), ...roundSpots(region, tap, goalPx)]) {
+      const o = rim(q);
+      if (!o) continue;
+      // 공 무늬 안의 작은 원도 온전해 보일 수 있다. 큰 원이 작은 원을 품고 비슷하게 온전하면 큰 쪽이 공이다
+      const holds = (a: typeof o, b: typeof o) => a.d > 1.2 * b.d && Math.hypot(a.u - b.u, a.v - b.v) < 0.5 * a.d && a.score >= 0.85 * b.score;
+      if (!best || holds(o, best) || (o.score > best.score + RIM_BETTER && !holds(best, o))) best = o;
+    }
   // 공 옆에 다리·그림자가 있으면 탭한 자리가 몇 px 만 달라도 그것까지 묶은 큰 원이 잡힌다.
   // 테두리가 온전히 이어지지 않으면 탭한 곳 둘레 여러 자리에서 다시 맞춰 보고, 가장 온전한 원을 고른다
   for (const [dx, dy] of TAP_AROUND) {
     if (best && best.score >= RIM_SURE) break;
     const f = small([tap[0] + dx * goalPx, tap[1] + dy * goalPx]);
-    const o = f && outerRim(region, f, frame);
+    const o = f && rim(f);
     if (o && (!best || o.score > best.score)) best = o;
   }
   const f = best ?? first;
@@ -342,8 +361,47 @@ export function fitTappedBall(
 
 /** 테두리의 이만큼이 한 원 위에 이어지면 공을 제대로 잡은 것으로 본다 (맞는 원 0.63 이상, 다리·그림자를 묶은 원 0.55 이하) */
 const RIM_SURE = 0.6;
+/** 이미 맞춘 원을 다른 원으로 바꾸려면 이만큼은 더 온전해야 한다 (비슷한 원 사이에서 흔들리지 않게) */
+const RIM_BETTER = 0.08;
 /** 처음 탭한 곳에서 안 되면 공을 맞춰 볼 시작 자리 (탭한 곳에서, 골대 높이의 배수) */
 const TAP_AROUND: [number, number][] = [[0.07, 0], [-0.07, 0], [0, 0.07], [0, -0.07], [0.12, 0.12], [-0.12, 0.12], [0.12, -0.12], [-0.12, -0.12]];
+
+/** 탭한 곳 둘레(골대 높이의 0.17배)에서 원 안쪽이 바로 바깥보다 거의 모든 방향으로 밝은 자리들. 가장 뚜렷한 것부터 최대 4곳 */
+function roundSpots(region: (x: number, y: number, size: number) => Uint8ClampedArray | Uint8Array, tap: [number, number], goalPx: number) {
+  const reach = Math.max(8, 0.17 * goalPx);
+  const rMax = Math.max(12, 0.24 * goalPx);
+  const R = Math.ceil(reach + 1.3 * rMax) + 2;
+  const ox = Math.round(tap[0]) - R;
+  const oy = Math.round(tap[1]) - R;
+  const img = toGray(region(ox, oy, 2 * R), 2 * R, 2 * R);
+  const dirs: [number, number][] = [];
+  for (let deg = 0; deg < 360; deg += 15) if (deg <= 40 || deg >= 140) dirs.push([Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)]);
+  const d = new Float32Array(dirs.length);
+  const all: { s: number; x: number; y: number; r: number }[] = [];
+  for (let r = Math.max(5, 0.04 * goalPx); r <= rMax; r *= 1.1) {
+    const st = Math.max(1, 0.14 * r);
+    const gap = Math.max(1.5, 0.15 * r);
+    let top = { s: 4, x: 0, y: 0, r: 0 };
+    for (let x = R - reach; x <= R + reach; x += st)
+      for (let y = R - reach; y <= R + reach; y += st) {
+        for (let k = 0; k < dirs.length; k++) {
+          const [a, b] = dirs[k];
+          d[k] = bil(img, x + a * (r - gap), y + b * (r - gap)) - bil(img, x + a * (r + gap), y + b * (r + gap));
+        }
+        d.sort();
+        const s = d[Math.floor(0.2 * d.length)];
+        if (s > top.s) top = { s, x, y, r };
+      }
+    if (top.r) all.push(top);
+  }
+  const out: { u: number; v: number; d: number }[] = [];
+  for (const c of all.sort((a, b) => b.s - a.s)) {
+    if (out.length === 4) break;
+    const q = { u: c.x + ox, v: c.y + oy, d: 2 * c.r };
+    if (!out.some((o) => Math.hypot(o.u - q.u, o.v - q.v) < 0.25 * o.d && Math.abs(o.d / q.d - 1) < 0.25)) out.push(q);
+  }
+  return out;
+}
 
 /**
  * 골대 높이의 0.45~1.3배로 보이는 큰 공 (폰 바로 앞). 무늬가 크게 보여 테두리 하나하나로는 헷갈리므로,
@@ -368,7 +426,11 @@ function bigBall(region: (x: number, y: number, size: number) => Uint8ClampedArr
     if (d.some(Number.isNaN)) return -Infinity;
     return d.sort((p, q) => p - q)[Math.floor(0.2 * d.length)];
   };
-  let best = { s: 15, x: 0, y: 0, r: 0 };
+  // 저녁에는 공과 잔디의 밝기 차이가 작다 → 탭한 곳(공) 밝기에 맞춰 기준을 낮춘다
+  const at0: number[] = [];
+  const h = Math.round(0.12 * goalPx);
+  for (let y = R - h; y <= R + h; y++) for (let x = R - h; x <= R + h; x++) at0.push(img.data[y * 2 * R + x]);
+  let best = { s: brightness(at0) < 1 ? 5 : 15, x: 0, y: 0, r: 0 };
   for (let r = 0.225 * goalPx; r <= 0.65 * goalPx; r *= 1.06) {
     const st = Math.max(1.5, 0.08 * r);
     for (let x = R - 0.6 * r; x <= R + 0.6 * r; x += st)

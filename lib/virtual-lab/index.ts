@@ -75,6 +75,8 @@ export type Item = {
   truthPath?: Px[] | null;
   appPath?: Px[] | null;
   imageId?: string | null;
+  /** '대충 찍기' 에서 섞은 문제들 */
+  mix?: string[] | null;
 };
 
 export type StepStat = {

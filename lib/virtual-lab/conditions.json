@@ -21,7 +21,9 @@
     { "id": "light", "name": "밝기", "steps": [
       { "id": "day", "label": "낮", "base": true }, { "id": "evening", "label": "저녁" }] },
     { "id": "goal", "name": "골대 보임", "steps": [
-      { "id": "full", "label": "전체", "base": true }, { "id": "cut", "label": "한쪽 잘림" }] }
+      { "id": "full", "label": "전체", "base": true }, { "id": "cut", "label": "한쪽 잘림" }] },
+    { "id": "casual", "name": "대충 찍기", "on": true, "steps": [
+      { "id": "2", "label": "문제 2개", "weak": "대충 찍기 (문제 2개 섞임)" }, { "id": "3", "label": "문제 3개", "weak": "대충 찍기 (문제 3개 섞임)" }, { "id": "5", "label": "문제 5개", "weak": "대충 찍기 (문제 5개 섞임)" }] }
   ],
   "sources": [
     { "id": "rf-04", "file": "04.MP4", "kmh": 80.9 },

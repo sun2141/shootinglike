@@ -3,7 +3,7 @@
  * scripts/refauto/physics.py 와 같은 모델 (검증은 그쪽 결과와 비교).
  */
 import type { Cam, Vec3 } from './camera';
-import { leastSquares } from './lm';
+import { leastSquares, solveLinear } from './lm';
 
 const G = 9.81;
 const DT = 0.005;
@@ -294,4 +294,36 @@ export function refitSpeed(cam: Cam, P0: Vec3, used: Obs[], warm: number[]): num
   const b = fitOnce(cam, P0, used, null);
   const r = b.cost < a.cost ? b : a;
   return Math.hypot(r.x[0], r.x[1], r.x[2]) * 3.6;
+}
+
+/**
+ * 화면에서 점 하나가 sigmaPx 만큼 틀릴 수 있을 때 속도가 틀릴 수 있는 크기 (1σ, km/h).
+ * 공이 잠깐만 보였거나 공 바로 뒤에서 찍어 앞뒤 움직임이 잘 안 보이면 커진다.
+ */
+export function speedSpread(cam: Cam, fit: FitResult, sigmaPx: number): number {
+  const p0 = fit.params;
+  const step = [5e-3, 5e-3, 5e-3, 2e-5, 3e-6, 2e-4, 2e-4, 2e-4];
+  const res = (p: number[]): number[] => {
+    const sim = simulate(fit.P0, [p[0], p[1], p[2]], p[4], [p[5], p[6], p[7]], Math.max(0.05, fit.used[fit.used.length - 1].t - p[3] + 0.02));
+    const r = fit.used.flatMap((o) => cam.proj(at(sim, o.t - p[3])).map((q) => q / sigmaPx));
+    return [...r, p[4] / DRAG_K[1], p[5] / SPIN_K, p[6] / SPIN_K, p[7] / SPIN_K];
+  };
+  const r0 = res(p0);
+  const J = step.map((h, j) => res(p0.map((v, i) => (i === j ? v + h : v))).map((v, i) => (v - r0[i]) / h));
+  const A = J.map((a) => J.map((b) => a.reduce((s, v, i) => s + v * b[i], 0)));
+  const n = Math.hypot(p0[0], p0[1], p0[2]) || 1;
+  const g = p0.map((v, i) => (i < 3 ? v / n : 0));
+  const x = solveLinear(A, g);
+  const varV = x ? x.reduce((s, v, i) => s + v * g[i], 0) : Infinity;
+  // 손떨림을 없앤 영상처럼 이웃한 점이 같은 쪽으로 함께 틀리면 점이 많아도 그만큼 덜 믿을 수 있다 (잔차의 이웃 상관)
+  let top = 0;
+  let bot = 0;
+  for (let i = 0; i < 2 * fit.used.length; i++) {
+    const e = r0[i] - fit.used[i >> 1][i % 2 ? 'v' : 'u'] / sigmaPx;
+    bot += e * e;
+    if (i >= 2) top += e * (r0[i - 2] - fit.used[(i - 2) >> 1][i % 2 ? 'v' : 'u'] / sigmaPx);
+  }
+  // 점이 적으면 이웃 상관 자체를 믿을 수 없다
+  const rho = fit.used.length < 20 ? 0 : Math.min(0.9, Math.max(0, top / (bot || 1)));
+  return varV >= 0 ? Math.sqrt((varV * (1 + rho)) / (1 - rho)) * 3.6 : Infinity;
 }

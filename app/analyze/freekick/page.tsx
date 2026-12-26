@@ -727,8 +727,8 @@ export default function FreekickPage() {
         const sn = await snapAt(v, r.anchor.t);
         if (sn) tapCanvas.current = sn;
       }
-      // 내 최고 기록
-      if (r.grade !== "failed" && r.speedKmh) {
+      // 내 최고 기록 (대략 계산한 값은 넓은 범위의 가운데일 뿐이라 기록으로 치지 않는다)
+      if (r.grade !== "failed" && r.grade !== "rough" && r.speedKmh) {
         let prev: number | null = null;
         try {
           prev = Number(JSON.parse(localStorage.getItem(BEST_KEY) ?? "null")?.kmh) || null;
@@ -816,7 +816,7 @@ export default function FreekickPage() {
         best: !!best?.isNew,
       });
       const file = new File([blob], "kickguru-freekick.png", { type: "image/png" });
-      const text = `프리킥 ${Math.round(result.speedKmh)} km/h ⚽ 킥도사로 쟀어요`;
+      const text = `프리킥 ${result.grade === "rough" ? "약 " : ""}${Math.round(result.speedKmh)} km/h ⚽ 킥도사로 쟀어요`;
       if (navigator.canShare?.({ files: [file] })) {
         try {
           await navigator.share({ files: [file], text, title: "킥도사 Kick Guru" });
@@ -929,7 +929,7 @@ export default function FreekickPage() {
             <span className="flex items-center gap-1.5 text-[11px] text-gray-400">
               속도
               <span className={`rounded-full px-1.5 py-px text-[10px] font-bold ${result.grade === "measured" ? "bg-[var(--color-neon-green)] text-black" : "bg-white/15 text-white"}`}>
-                {result.grade === "measured" ? "측정" : "추정"}
+                {result.grade === "measured" ? "측정" : result.grade === "rough" ? "대략" : "추정"}
               </span>
               {best?.isNew && (
                 <span className="flex items-center gap-0.5 rounded-full bg-[var(--color-neon-green)] px-1.5 py-px text-[10px] font-bold text-black">
@@ -938,11 +938,12 @@ export default function FreekickPage() {
               )}
             </span>
             <span className="flex items-baseline gap-1">
-              <span className="text-5xl font-black leading-none text-[var(--color-neon-green)]">{result.speedKmh?.toFixed(0)}</span>
+              {result.grade === "rough" && <span className="text-lg font-bold text-gray-300">약</span>}
+              <span className={`text-5xl font-black leading-none ${result.grade === "rough" ? "text-white" : "text-[var(--color-neon-green)]"}`}>{result.speedKmh?.toFixed(0)}</span>
               <span className="text-sm text-gray-300">km/h</span>
             </span>
             {result.speedRange && (
-              <span className="mt-0.5 text-[11px] text-gray-500">
+              <span className={`mt-0.5 ${result.grade === "rough" ? "text-[13px] font-semibold text-gray-200" : "text-[11px] text-gray-500"}`}>
                 {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h
               </span>
             )}
@@ -1101,9 +1102,11 @@ export default function FreekickPage() {
     top = (
       <div key="t-result" className="diag-in">
         <h1 className="text-2xl font-bold">{result?.grade === "failed" ? "측정하지 못했어요" : "프리킥 결과"}</h1>
-        <p className="mt-1 text-sm text-gray-400">
+        <p className="mt-1 break-keep text-sm text-gray-400">
           {result?.grade === "failed"
             ? "아래 이유를 보고 점을 고치거나 다시 찍어 주세요"
+            : result?.grade === "rough"
+              ? `${result.reasons[0] ?? "대략 계산했어요"} (최고 기록에는 넣지 않아요)`
             : best?.isNew
               ? best.prev
                 ? `내 최고 기록이에요! (전 ${best.prev} km/h)`
