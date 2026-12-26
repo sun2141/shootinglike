@@ -8,6 +8,13 @@ import type { RearviewResult } from './analyze';
 
 type Box = [number, number, number, number];
 
+/** 그릴 궤적. 골대 없이 쟀으면 골라인을 모르니 공을 따라간 데까지만 */
+function flightPath(res: RearviewResult) {
+  const path = res.fit?.path ?? [];
+  const end = res.track[res.track.length - 1]?.t;
+  return res.noGoal && end !== undefined ? path.filter((s) => s.t <= end + 0.02) : path;
+}
+
 /** 결과에서 보여 줄 영역 (처리 좌표). aspect = 가로/세로 */
 export function resultCrop(res: RearviewResult, goalKind: GoalKind, W: number, H: number, aspect: number): Box {
   const xs: number[] = [];
@@ -20,8 +27,8 @@ export function resultCrop(res: RearviewResult, goalKind: GoalKind, W: number, H
   };
   const cam = res.calib?.cam;
   if (cam) {
-    goalObject(goalKind).forEach((P) => add(cam.proj(P) as [number, number]));
-    if (res.grade !== 'failed') res.fit?.path.forEach((s) => {
+    if (!res.noGoal) goalObject(goalKind).forEach((P) => add(cam.proj(P) as [number, number]));
+    if (res.grade !== 'failed') flightPath(res).forEach((s) => {
       if (cam.depth(s.P) > 0.1) add(cam.proj(s.P) as [number, number]);
     });
     if (res.calib?.diag.ballPos) add(cam.proj(res.calib.diag.ballPos) as [number, number]);
@@ -82,19 +89,21 @@ export function drawResult(
   if (cam) {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#ff3df5';
-    ctx.lineWidth = 1.6 * u;
-    ctx.beginPath();
-    goalObject(goalKind).forEach((P, i) => {
-      const p = T(cam.proj(P));
-      if (i) ctx.lineTo(p[0], p[1]);
-      else ctx.moveTo(p[0], p[1]);
-    });
-    ctx.closePath();
-    ctx.stroke();
+    if (!res.noGoal) {
+      ctx.strokeStyle = '#ff3df5';
+      ctx.lineWidth = 1.6 * u;
+      ctx.beginPath();
+      goalObject(goalKind).forEach((P, i) => {
+        const p = T(cam.proj(P));
+        if (i) ctx.lineTo(p[0], p[1]);
+        else ctx.moveTo(p[0], p[1]);
+      });
+      ctx.closePath();
+      ctx.stroke();
+    }
     if (res.fit && res.grade !== 'failed') {
       // 어두운 테두리를 먼저 깔아 풀밭·하늘 어디서나 보이게
-      const path = res.fit.path.filter((s) => cam.depth(s.P) > 0.1).map((s) => T(cam.proj(s.P)));
+      const path = flightPath(res).filter((s) => cam.depth(s.P) > 0.1).map((s) => T(cam.proj(s.P)));
       for (const [w, c] of [
         [4.2 * u, 'rgba(0,0,0,0.55)'],
         [2.4 * u, '#ffa500'],

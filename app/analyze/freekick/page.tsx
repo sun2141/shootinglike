@@ -117,6 +117,9 @@ export default function FreekickPage() {
   const [stage, setStage] = useState<Stage>("scene");
   /** 골대 차례에서 '이 모서리가 안 보여요' 를 눌러 고르는 중 */
   const [hiddenAsk, setHiddenAsk] = useState(false);
+  /** 골대가 안 보인다고 했다 → 골대 대신 '공이 날아간 쪽'(aim) 하나만 받는다 */
+  const [noGoal, setNoGoal] = useState(false);
+  const [aim, setAim] = useState<Pt | null>(null);
   const [ballD, setBallD] = useState<number | null>(null);
   const [ballScale, setBallScale] = useState(1);
   const [goalKind, setGoalKind] = useState<GoalKind>("adult");
@@ -375,6 +378,11 @@ export default function FreekickPage() {
 
   /** 새 점 찍기. 찍을 차례가 아니면 -1 */
   const placePoint = (p: Pt): number => {
+    if (stage === "goal" && noGoal) {
+      setAim(p);
+      goStage("ball");
+      return -1;
+    }
     if (stage === "goal" ? pts.length >= 4 : stage === "ball" ? pts.length !== 4 : true) return -1;
     const idx = pts.length;
     setHiddenAsk(false);
@@ -535,8 +543,22 @@ export default function FreekickPage() {
     setHiddenAsk(false);
     setBallD(null);
   };
+  /** 골대가 안 보인다 → 골대 네 점을 비우고 공이 날아간 쪽만 묻는다 */
+  const goWithoutGoal = () => {
+    setNoGoal(true);
+    setAim(null);
+    setPts([null, null, null, null]);
+    setModes(["none", "none", "none", "none"]);
+    setStepMode("corner");
+    setHiddenAsk(false);
+    setBallD(null);
+    setAutoGoal("manual");
+    setView({ z: 1, tx: 0, ty: 0 });
+  };
   /** 장면을 다시 고르면 찍은 점은 지운다 (장면마다 골대·공 위치가 다를 수 있다) */
   const backToScene = () => {
+    setNoGoal(false);
+    setAim(null);
     setAutoGoal(null);
     setView({ z: 1, tx: 0, ty: 0 });
     showLoupe(null);
@@ -550,6 +572,8 @@ export default function FreekickPage() {
 
   /** 자동으로 찾은 골대가 틀렸다 → 지우고 직접 찍기 */
   const manualGoal = () => {
+    setNoGoal(false);
+    setAim(null);
     setPts([]);
     setModes([]);
     setStepMode("corner");
@@ -573,6 +597,8 @@ export default function FreekickPage() {
       }
       setDetecting(false);
       setHiddenAsk(false);
+      setNoGoal(false);
+      setAim(null);
       setStepMode("corner");
       setBallD(null);
       if (found && goalTapsOk(found.pts, found.modes)) {
@@ -619,6 +645,17 @@ export default function FreekickPage() {
       ctx.font = `${10 * u}px sans-serif`;
       ctx.fillText(String(i + 1), p[0] + 5 * u, p[1] - 5 * u);
     });
+    if (noGoal && aim) {
+      // 공이 날아간 쪽
+      ctx.strokeStyle = "#FFD400";
+      ctx.beginPath();
+      ctx.arc(aim[0], aim[1], 7 * u, 0, Math.PI * 2);
+      ctx.moveTo(aim[0] - 11 * u, aim[1]);
+      ctx.lineTo(aim[0] + 11 * u, aim[1]);
+      ctx.moveTo(aim[0], aim[1] - 11 * u);
+      ctx.lineTo(aim[0], aim[1] + 11 * u);
+      ctx.stroke();
+    }
     const bp = pts[4];
     if (pts.length === 5 && bp && ballD) {
       ctx.strokeStyle = "#04d9ff";
@@ -683,7 +720,7 @@ export default function FreekickPage() {
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- procPerScreenPx 는 화면 크기·확대에 따라 매번 읽는다
-  }, [pts, modes, drag, size, ballD, ballScale, phase, loupe, view]);
+  }, [pts, modes, noGoal, aim, drag, size, ballD, ballScale, phase, loupe, view]);
 
   const ballM = BALLS.find((b) => b.id === ballId)?.m ?? 0.22;
 
@@ -692,7 +729,7 @@ export default function FreekickPage() {
     const v = videoRef.current;
     const ballPt = pts[4];
     if (!v || pts.length < 5 || !ballPt || !ballD) return;
-    const gi = goalInput(pts, modes);
+    const gi = goalInput(pts.slice(0, 4), modes);
     const snap = document.createElement("canvas");
     const fc = frameCanvas.current;
     if (fc) {
@@ -712,6 +749,7 @@ export default function FreekickPage() {
         tapTime,
         goal: gi.goal,
         goalLines: gi.lines,
+        aim: (noGoal && aim) || undefined,
         goalKind,
         ball: { u: ballPt[0], v: ballPt[1], d: ballD * ballScale },
         ballM,
@@ -749,6 +787,7 @@ export default function FreekickPage() {
           tap: +tapTime.toFixed(3),
           goal: pts.slice(0, 4).map((q) => (q ? [Math.round(q[0]), Math.round(q[1])] : null)),
           modes,
+          aim: noGoal ? aim?.map(Math.round) : undefined,
           ball: [Math.round(ballPt[0]), Math.round(ballPt[1]), +(ballD * ballScale).toFixed(1)],
           grade: r.grade,
           speed: r.speedKmh && +r.speedKmh.toFixed(1),
@@ -845,11 +884,11 @@ export default function FreekickPage() {
     setResult(null);
   };
 
-  const goalOk = goalTapsOk(pts.slice(0, 4), modes);
+  const goalOk = noGoal ? !!aim : goalTapsOk(pts.slice(0, 4), modes);
   const canRun = pts.length === 5 && !!ballD && goalOk;
   const goalN = Math.min(pts.length, 4);
   const goalText = goalN < 4 ? (stepMode === "edge" ? EDGE_STEPS[goalN] : CORNER_STEPS[goalN]) : "";
-  const partialGoal = modes.some((m) => m !== "corner");
+  const partialGoal = !noGoal && modes.some((m) => m !== "corner");
 
   const cross = result?.goalCross;
   const crossbar = GOALS[goalKind].h;
@@ -905,7 +944,9 @@ export default function FreekickPage() {
                   </Link>
                 )}
                 <p className="mt-2 break-keep text-xs leading-relaxed text-gray-400">
-                  그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공 궤적 — 영상 속 골대·공과 잘 겹칠수록 믿을 만해요.
+                  {result.noGoal
+                    ? "그림의 주황 선은 계산한 공 궤적 — 영상 속 공(초록 점)과 잘 겹칠수록 믿을 만해요."
+                    : "그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공 궤적 — 영상 속 골대·공과 잘 겹칠수록 믿을 만해요."}
                 </p>
                 {captureLabel(capture) && <p className="mt-1 text-xs text-gray-500">촬영: {captureLabel(capture)}</p>}
                 {diag && (
@@ -949,8 +990,8 @@ export default function FreekickPage() {
             )}
           </div>
           <div className={`${statCls} flex-1`}>
-            <span className="text-[11px] text-gray-400">골라인까지 거리</span>
-            <span className="text-xl font-bold">{result.distanceM?.toFixed(1)} m</span>
+            <span className="text-[11px] text-gray-400">골라인까지 거리{result.noGoal ? " · 골대가 안 보임" : ""}</span>
+            <span className="text-xl font-bold">{result.distanceM !== null ? `${result.distanceM.toFixed(1)} m` : "-"}</span>
           </div>
           <div className={`${statCls} flex-1`}>
             <span className="text-[11px] text-gray-400">골라인 높이{result.elevDeg !== null ? ` · 발사각 ${result.elevDeg.toFixed(0)}°` : ""}</span>
@@ -1020,7 +1061,13 @@ export default function FreekickPage() {
               <FpsBadge fps={capture?.container.fps} className="mt-1.5" />
             </>
           )}
-          {stage === "goal" && (
+          {stage === "goal" && noGoal && (
+            <p className="break-keep">
+              영상에서 <strong className="text-[#FFD400]">공이 날아간 쪽</strong>을 한 번 눌러 주세요. 대충이면 돼요.
+              <span className="mt-0.5 block text-[11px] leading-snug text-gray-500">골대 대신 공 크기와 떨어지는 모양으로 재요. 속도와 발사각만 나와요.</span>
+            </p>
+          )}
+          {stage === "goal" && !noGoal && (
             <div className="flex items-center gap-3 lefty:flex-row-reverse">
               <div className="w-[34%] max-w-[140px] shrink-0">
                 <GoalMap modes={modes} current={goalN} edge={stepMode === "edge"} />
@@ -1074,7 +1121,9 @@ export default function FreekickPage() {
             ))}
           {stage === "check" && (
             <>
-              <p className="break-keep text-gray-300">마지막으로 골대와 공 크기를 확인해 주세요. 잘 모르겠으면 그대로 두세요.</p>
+              <p className="break-keep text-gray-300">
+                {noGoal ? "마지막으로 공 크기를 확인해 주세요. 골대 없이 잴 때는 공 크기가 기준이에요." : "마지막으로 골대와 공 크기를 확인해 주세요. 잘 모르겠으면 그대로 두세요."}
+              </p>
               {partialGoal && (
                 <p className="mt-1.5 break-keep rounded-lg bg-[#FFD400]/10 px-3 py-1.5 text-xs text-yellow-100">
                   골대가 일부만 보여서 결과가 범위로 넓게 나올 수 있어요. 골대 크기를 꼭 맞게 골라 주세요.
@@ -1180,8 +1229,18 @@ export default function FreekickPage() {
     dock = (
       <>
         {goalN < 4 && !hiddenAsk && stepMode === "corner" && (
-          <button type="button" onClick={() => setHiddenAsk(true)} className={btnSecondary}>
-            <EyeOff size={16} /> 이 모서리가 안 보여요
+          <DockRow>
+            <button type="button" onClick={goWithoutGoal} className={`${btnSecondary} break-keep`}>
+              골대 없이
+            </button>
+            <button type="button" onClick={() => setHiddenAsk(true)} className={btnSecondary}>
+              <EyeOff size={16} className="shrink-0" /> 이 모서리만 안 보여요
+            </button>
+          </DockRow>
+        )}
+        {goalN >= 4 && !noGoal && !goalOk && (
+          <button type="button" onClick={goWithoutGoal} className={btnSecondary}>
+            골대 없이 잴게요
           </button>
         )}
         {goalN < 4 && hiddenAsk && (
@@ -1216,7 +1275,16 @@ export default function FreekickPage() {
           </button>
         )}
         <ZoomRow z={view.z} onIn={() => stepZoom(1)} onOut={() => stepZoom(-1)} />
-        {pts.length >= 4 && autoGoal === "ask" ? (
+        {noGoal ? (
+          <DockRow>
+            <button type="button" onClick={manualGoal} className={btnSecondary}>
+              골대가 보여요
+            </button>
+            <button type="button" onClick={() => goStage("ball")} disabled={!aim} className={btnPrimary}>
+              다음
+            </button>
+          </DockRow>
+        ) : pts.length >= 4 && autoGoal === "ask" ? (
           <DockRow>
             <button type="button" onClick={manualGoal} className={btnSecondary}>
               아니요, 직접
@@ -1279,7 +1347,7 @@ export default function FreekickPage() {
             </button>
           ) : (
             <button type="button" onClick={() => goStage("goal")} className={btnSecondary}>
-              <Pencil size={15} /> 골대 고치기
+              <Pencil size={15} /> {noGoal ? "방향 고치기" : "골대 고치기"}
             </button>
           )}
           <button type="button" onClick={() => goStage("check")} disabled={pts.length < 5 || !ballD} className={btnPrimary}>
@@ -1291,8 +1359,8 @@ export default function FreekickPage() {
   else if (phase === "mark" && stage === "check")
     dock = (
       <>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1 text-xs text-gray-400">
+        <div className={noGoal ? "grid gap-2" : "grid grid-cols-2 gap-2"}>
+          <label className={noGoal ? "hidden" : "flex flex-col gap-1 text-xs text-gray-400"}>
             골대 크기
             <select
               value={goalKind}
@@ -1444,7 +1512,12 @@ export default function FreekickPage() {
             <canvas ref={resultRef} className="absolute inset-0 h-full w-full" />
             {result?.calib && (
               <div className="pointer-events-none absolute bottom-1.5 left-2 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white">
-                <span className="text-[#ff3df5]">■</span>골대 <span className="ml-1 text-[#ffa500]">━</span>공 궤적
+                {!result.noGoal && (
+                  <>
+                    <span className="text-[#ff3df5]">■</span>골대{" "}
+                  </>
+                )}
+                <span className="ml-1 text-[#ffa500]">━</span>공 궤적
               </div>
             )}
           </div>

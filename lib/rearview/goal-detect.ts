@@ -6,6 +6,7 @@
  *
  * 흰 기둥·크로스바가 잔디 위에 서 있는 일반 골대를 찾는다. 못 찾으면 null → 사용자가 손으로 찍는다.
  * 숫자(문턱값)는 detect.py 와 같게 둔다 — 한쪽을 고치면 다른 쪽도 고친다.
+ * 2026-12-26 에 앱에만 더한 것(detect.py 에는 아직 없음): solidInside, barRunsPast, thinOnly, 저녁 화면은 밝게 늘린 것만 보기.
  */
 import type { GoalMode, Pt } from './goal-taps';
 
@@ -180,9 +181,9 @@ function colHits(m: Mask, W: number, H: number, x: number, y0: number, y1: numbe
   return out;
 }
 /** wm[max(0,y-5):y+6, x].any() */
-function anyNear(m: Mask, W: number, H: number, x: number, y: number): boolean {
+function anyNear(m: Mask, W: number, H: number, x: number, y: number, up = 5): boolean {
   if (x < 0 || x >= W) return false;
-  const a = Math.max(0, y - 5);
+  const a = Math.max(0, y - up);
   const b = Math.min(H, y + 6);
   for (let yy = a; yy < b; yy++) if (m[yy * W + x]) return true;
   return false;
@@ -206,6 +207,76 @@ interface Ctx {
   wm: Mask;
   g0: Mask;
   th: number;
+  rgba: Uint8ClampedArray;
+}
+
+/** 골대 안은 비친다(그물·뒤 배경): 크로스바만큼 밝은 부분이 이보다 많으면 건물 창문 격자·구름이다. 실제·가상 골대 0~0.18, 잘못 잡은 것 0.37~1 */
+const SOLID = 0.3;
+
+/**
+ * 한쪽이 짧은 토막인데 크로스바가 그 토막을 지나 계속되면(또는 화면 끝에 닿으면) 기둥이 아니다 —
+ * 크로스바 아래로 비친 하늘·그물 조각을 '아래가 가려진 기둥'으로 잡는 일을 막는다.
+ */
+function barRunsPast(c: Ctx, l: Box, r: Box): boolean {
+  const { W, H, wm, th } = c;
+  const hmax = Math.max(l[3], r[3]);
+  if (Math.min(l[3], r[3]) > 0.65 * hmax) return false;
+  const right = r[3] < l[3];
+  const p = right ? r : l;
+  const lx = l[0] + l[2] / 2;
+  const rx = r[0] + r[2] / 2;
+  // 땅까지 보이는 기둥 높이의 4.2배보다 넓은 골대는 없다 (성인 3배, 비스듬히 봐도 3.6배)
+  if (rx - lx > 4.2 * hmax) return true;
+  const slope = (r[1] - l[1]) / (rx - lx);
+  // 토막 꼭대기는 크로스바보다 조금 아래일 수 있다
+  const up = Math.max(5, Math.trunc(0.2 * hmax));
+  const need = Math.max(6, Math.trunc(0.25 * hmax));
+  const from = right ? p[0] + p[2] + 4 : p[0] - 4;
+  let n = 0;
+  let hit = 0;
+  for (let i = 0; i < need; i++) {
+    const x = Math.trunc(right ? from + i : from - i);
+    if (x < 0 || x >= W) break;
+    n++;
+    if (anyNear(wm, W, H, x, Math.trunc(l[1] + th + slope * (x - lx)), up)) hit++;
+  }
+  return n < need || hit > 0.8 * n;
+}
+
+/** 두 기둥(위·아래 점)과 크로스바로 둘러싸인 안쪽이 크로스바만큼 밝은 비율 */
+function solidInside(c: Ctx, tl: Pt, tr: Pt, bl: Pt, br: Pt): number {
+  const { W, H, rgba } = c;
+  const at = (x: number, y: number) => {
+    const xx = Math.round(x);
+    const yy = Math.round(y);
+    if (xx < 0 || xx >= W || yy < 0 || yy >= H) return -1;
+    const j = (yy * W + xx) * 4;
+    return Math.max(rgba[j], rgba[j + 1], rgba[j + 2]);
+  };
+  const lerp = (a: Pt, b: Pt, t: number): Pt => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+  const bar: number[] = [];
+  for (let i = 5; i <= 95; i++) {
+    const [x, y] = lerp(tl, tr, i / 100);
+    // 기둥 꼭대기가 크로스바보다 몇 px 아래로 잡힐 수 있어 위아래로 가장 밝은 곳을 본다
+    let v = 0;
+    for (let d = -3 * c.th; d <= 2 * c.th; d++) v = Math.max(v, at(x, y + d));
+    bar.push(v);
+  }
+  const lit = 0.8 * median(bar);
+  let n = 0;
+  let hit = 0;
+  for (let i = 8; i <= 92; i += 2) {
+    const a = lerp(tl, tr, i / 100);
+    const b = lerp(bl, br, i / 100);
+    for (let k = 12; k <= 88; k += 2) {
+      const [x, y] = lerp(a, b, k / 100);
+      const v = at(x, y);
+      if (v < 0) continue;
+      n++;
+      if (v > lit) hit++;
+    }
+  }
+  return n ? hit / n : 0;
 }
 
 /** 세로로 긴 흰 조각들 (가려져 끊긴 기둥 조각은 잇는다) */
@@ -393,7 +464,13 @@ function goalFull(c: Ctx, relaxed: boolean, edge: Float64Array, grass: () => Mas
         if (outL > 0.6 && outR > 0.6) continue;
       }
       const s = frac * sep + l[3] + r[3] - 2 * Math.abs(l[3] - r[3]);
-      if (!best || s > best[0]) best = [s, l, r];
+      if (best && s <= best[0]) continue;
+      if (barRunsPast(c, l, r)) continue;
+      // 아래가 가려진 기둥이 있어도 긴 쪽 높이로 안쪽을 본다
+      const lx = l[0] + l[2] / 2;
+      const rx = r[0] + r[2] / 2;
+      if (solidInside(c, [lx, l[1] + th / 2], [rx, r[1] + th / 2], [lx, l[1] + hmax], [rx, r[1] + hmax]) > SOLID) continue;
+      best = [s, l, r];
     }
   }
   if (!best) return null;
@@ -602,6 +679,8 @@ function goalPartial(c: Ctx, grass: () => Mask): Partial | null {
         if (q === p) continue;
         const qx = q[0] + q[2] / 2;
         const inside = (qx - topX) * dirn > 0.3 * blen && (xe - qx) * dirn > -(q[2] + 8);
+        // 크로스바가 지나쳐 가는 짧은 토막은 반대쪽 기둥이 아니라 아래로 비친 하늘·그물이다
+        if (q[3] < 0.65 * ph && (edge || (xe - qx) * dirn > q[2] + 8)) continue;
         if (!inside || Math.abs(q[1] - pv(cb, qx)) > Math.max(6, 0.08 * q[3]) || runAbove(c, q) > 0.3 * q[3]) continue;
         const cq = postFit(c, q, 2, 1);
         if (cq) {
@@ -627,6 +706,8 @@ function goalPartial(c: Ctx, grass: () => Mask): Partial | null {
         }
       } else if (!edge && blen < 1.2 * ph) continue;
       if (corners[bi] !== null && ph < 8 * pt) continue;
+      const end: Pt = [xe, pv(cb, xe)];
+      if (solidInside(c, top, end, [pv(cl, bottomY), bottomY], [xe, end[1] + ph]) > SOLID) continue;
       const nKnown = corners.filter(Boolean).length;
       if (nKnown < 2) continue;
       const nb = Math.min(10, P.length);
@@ -654,13 +735,29 @@ const lowest = (ps: Pt[]) => ps.reduce((a, b) => (b[1] > a[1] ? b : a));
 
 /**
  * 한 장면의 RGBA 픽셀에서 골대를 찾는다. 처리 좌표 그대로 돌려준다.
- */
-/**
- * 한 장면에서 골대 찾기. 못 찾았는데 화면이 어두우면(저녁) 밝게 늘려 한 번 더 본다 — 그렇게 찾은 것은 한 번 묻는다(sure = false).
+ * 화면이 어두우면(저녁) 밝게 늘려서 본다 — 그렇게 찾은 것은 한 번 묻는다(sure = false).
  */
 export function detectGoal(rgba: Uint8ClampedArray, W: number, H: number): DetectedGoal | null {
-  const found = detectAt(rgba, W, H);
-  if (found) return found;
+  const lit = brighten(rgba);
+  // 어두운 화면에서 흰 문턱값을 넘는 것은 골대가 아니라 하늘·불빛이라, 밝게 늘린 화면으로만 본다
+  const px = lit ?? rgba;
+  let found = detectAt(px, W, H);
+  if (!found?.sure) {
+    // 확실하지 않으면 가는 흰 줄만 남긴 화면에서도 찾아, 뚜렷하게 더 큰 골대가 나오면 그쪽을 쓴다 (작은 것은 창문·울타리일 때가 많다)
+    const thin = detectAt(px, W, H, true);
+    if (thin && (!found || tall(thin) > 1.3 * tall(found))) found = { ...thin, sure: false };
+  }
+  return found && (lit ? { ...found, sure: false } : found);
+}
+
+/** 보이는 기둥 중 긴 쪽의 높이 px */
+function tall(g: DetectedGoal): number {
+  const h = (a: Pt | null, b: Pt | null) => (a && b ? Math.abs(a[1] - b[1]) : 0);
+  return Math.max(h(g.pts[0], g.pts[3]), h(g.pts[1], g.pts[2]));
+}
+
+/** 가장 밝은 곳도 어두우면(저녁) 밝게 늘린 화면, 아니면 null */
+function brighten(rgba: Uint8ClampedArray): Uint8ClampedArray | null {
   const hist = new Uint32Array(256);
   let n = 0;
   for (let j = 0; j < rgba.length; j += 4 * 7, n++) hist[Math.max(rgba[j], rgba[j + 1], rgba[j + 2])]++;
@@ -670,13 +767,50 @@ export function detectGoal(rgba: Uint8ClampedArray, W: number, H: number): Detec
   const k = 235 / top;
   const lit = new Uint8ClampedArray(rgba.length);
   for (let j = 0; j < rgba.length; j++) lit[j] = j % 4 === 3 ? rgba[j] : rgba[j] * k;
-  const g = detectAt(lit, W, H);
-  return g && { ...g, sure: false };
+  return lit;
 }
 
-function detectAt(rgba: Uint8ClampedArray, W: number, H: number): DetectedGoal | null {
-  const { white, grass } = hsvMasks(rgba, W, H);
-  const c: Ctx = { W, H, wm: white, g0: grass, th: Math.max(3, Math.round(W / 640)) };
+/** 창 k 로 줄이기(최소)·늘리기(최대) — 한 줄씩, 창 크기와 상관없이 같은 시간 (van Herk) */
+function slide(src: Uint8Array, W: number, H: number, k: number, horiz: boolean, min: boolean): Uint8Array {
+  const out = new Uint8Array(W * H);
+  const len = horiz ? W : H;
+  const lines = horiz ? H : W;
+  const step = horiz ? 1 : W;
+  const a = k >> 1;
+  const pad = min ? 255 : 0;
+  const n = len + 2 * k;
+  const v = new Uint8Array(n);
+  const f = new Uint8Array(n);
+  const g = new Uint8Array(n);
+  for (let l = 0; l < lines; l++) {
+    const base = horiz ? l * W : l;
+    v.fill(pad);
+    for (let t = 0; t < len; t++) v[t + a] = src[base + t * step];
+    for (let t = 0; t < n; t++) f[t] = t % k === 0 ? v[t] : min ? Math.min(f[t - 1], v[t]) : Math.max(f[t - 1], v[t]);
+    for (let t = n - 1; t >= 0; t--) g[t] = t === n - 1 || t % k === k - 1 ? v[t] : min ? Math.min(g[t + 1], v[t]) : Math.max(g[t + 1], v[t]);
+    for (let t = 0; t < len; t++) out[base + t * step] = min ? Math.min(g[t], f[t + k - 1]) : Math.max(g[t], f[t + k - 1]);
+  }
+  return out;
+}
+
+/** 흰 것 중 둘레보다 밝은 가는 줄만 남긴다 — 뿌연 하늘·구름과 골대가 한 덩어리로 붙은 화면용 */
+function thinOnly(rgba: Uint8ClampedArray, white: Mask, W: number, H: number): Mask {
+  const v = new Uint8Array(W * H);
+  for (let i = 0, j = 0; i < v.length; i++, j += 4) v[i] = Math.max(rgba[j], rgba[j + 1], rgba[j + 2]);
+  const k = Math.max(9, Math.round(W / 60)) | 1;
+  const out = new Uint8Array(W * H);
+  for (const horiz of [true, false]) {
+    const open = slide(slide(v, W, H, k, horiz, true), W, H, k, horiz, false);
+    for (let i = 0; i < v.length; i++) if (white[i] && v[i] - open[i] > 12) out[i] = 1;
+  }
+  return out;
+}
+
+function detectAt(rgba: Uint8ClampedArray, W: number, H: number, thin = false): DetectedGoal | null {
+  const m = hsvMasks(rgba, W, H);
+  const grass = m.grass;
+  const white = thin ? thinOnly(rgba, m.white, W, H) : m.white;
+  const c: Ctx = { W, H, wm: white, g0: grass, th: Math.max(3, Math.round(W / 640)), rgba };
   let gm: Mask | null = null;
   const grassLazy = () => (gm ??= grassMask(c));
 

@@ -16,7 +16,7 @@ export type Truth = {
 };
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
-export async function measureClip(src: FrameSource, tr: Truth, opt: { focalPrior?: { ratio: number; sigma: number }; onProgress?: (stage: string, p: number) => void } = {}) {
+export async function measureClip(src: FrameSource, tr: Truth, { noGoal, ...opt }: { /** 골대가 안 보인다고 치고 '공이 날아간 쪽'만 눌러 잰다 */ noGoal?: boolean; focalPrior?: { ratio: number; sigma: number }; onProgress?: (stage: string, p: number) => void } = {}) {
   const W = src.width, H = src.height, s = Math.max(W, H) / 1920;
   let rgba: Uint8ClampedArray | null = null;
   await src.scan(tr.tap, tr.tap, "full", (f) => {
@@ -46,7 +46,7 @@ export async function measureClip(src: FrameSource, tr: Truth, opt: { focalPrior
   const pts = useAuto ? g!.pts : tPts, modes = useAuto ? g!.modes : tModes;
 
   // 공: 사람이 조금 빗겨 탭한다고 보고 앱의 원 맞춤을 그대로
-  const gh = goalHeightPx(pts, modes, H * 0.15) || H * 0.15;
+  const gh = (!noGoal && goalHeightPx(pts, modes, H * 0.15)) || H * 0.15;
   const crop = (x0: number, y0: number, n: number) => {
     const box = new Uint8ClampedArray(4 * n * n);
     for (let y = 0; y < n; y++)
@@ -62,8 +62,10 @@ export async function measureClip(src: FrameSource, tr: Truth, opt: { focalPrior
   // 자동으로 못 맞추면 사람이 크기를 맞춘다 (정답 크기)
   const ball = ballAuto ? { u: fit!.u, v: fit!.v, d: fit!.d } : { u: tr.ball[0], v: tr.ball[1], d: tr.ball[2] };
 
-  const gi = goalInput(pts, modes);
-  const r = await analyzeRearview(src, { tapTime: tr.tap, goal: gi.goal, goalLines: gi.lines, goalKind: tr.goalKind, ball, ballM: tr.ballM, heights: [], ...opt });
+  const gi = noGoal ? { goal: [null, null, null, null], lines: undefined } : goalInput(pts, modes);
+  const mid = (k: 0 | 1, max: number) => Math.min(max - 1, Math.max(0, tr.goal.reduce((a, p) => a + p[k] / 4, 0)));
+  const aim: Pt | undefined = noGoal ? [mid(0, W), mid(1, H)] : undefined;
+  const r = await analyzeRearview(src, { tapTime: tr.tap, goal: gi.goal, goalLines: gi.lines, aim, goalKind: tr.goalKind, ball, ballM: tr.ballM, heights: [], ...opt });
   const sh = r.anchor?.shift ?? [0, 0];
   const track = r.track.map((p) => [Math.round(p.t * 1e4) / 1e4, r2(p.u - sh[0]), r2(p.v - sh[1])]);
   return {

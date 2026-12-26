@@ -12,6 +12,7 @@
 import { calibrate, goalInfoOk, isPartialGoal, type CalibResult, type GoalLines, type HeightObs } from './calibrate';
 import { goalObject, type GoalKind, type Vec3 } from './camera';
 import type { Cam } from './camera';
+import { calibrateNoGoal, fitNoGoal, speedWith, type NoGoalInput } from './no-goal';
 import { fitFlight, positionAt, speedSpread, refitSpeed, type FitResult } from './physics';
 import { SteadySource } from './stabilize';
 import { BallTracker, brightness, centerOf, KickFinder, LOW_RES_FLOOR, maxChroma, outerRim, type GrayImage, type TrackPoint } from './track';
@@ -61,6 +62,8 @@ export interface RearviewInput {
   /** 모서리가 안 보일 때 대신 찍은 '기둥·크로스바가 보이는 끝' */
   goalLines?: GoalLines;
   goalKind: GoalKind;
+  /** 골대가 안 보일 때(goal 이 모두 null): 화면에서 공이 날아간 쪽. 골대 없이 공 크기와 떨어지는 모양으로 잰다 (no-goal.ts) */
+  aim?: [number, number];
   /** 멈춘 공: 중심과 지름 (처리 해상도 px) */
   ball: { u: number; v: number; d: number };
   ballM: number;
@@ -85,6 +88,8 @@ export interface RearviewResult {
   elevDeg: number | null;
   /** 공 → 골라인 거리 (m) */
   distanceM: number | null;
+  /** 골대 없이 잰 결과 — 거리·골라인 높이가 없고, 계산한 골대도 그리지 않는다 */
+  noGoal?: boolean;
   /** 골라인을 지날 때 높이·가로 위치 (m) — 골대 기준 */
   goalCross: { x: number; z: number; t: number } | null;
   /** 잡은 공이 골라인 근처까지 이어졌는지 — 아니면 골라인 높이는 앞 구간으로 내다본 값 */
@@ -224,7 +229,7 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
       if (b && Math.hypot(b.u - ball.u, b.v - ball.v) < 0.25 * ball.d && Math.abs(b.d / ball.d - 1) < 0.1) ball = { u: b.u, v: b.v, d: ball.d };
       return false;
     });
-    const moved = { ...inp, tapTime: tA, goal, goalLines: lines, ball };
+    const moved = { ...inp, tapTime: tA, goal, goalLines: lines, ball, aim: inp.aim && mv(inp.aim) };
     const own = steady && f ? await SteadySource.create(src, tA, f, farLimit(moved)) : null;
     const r = await analyzeOnce(own ?? src, moved, own);
     const c: [number, number] = [src.width / 2, src.height / 2];
@@ -259,12 +264,25 @@ function rightSize(cam: Cam, fit: FitResult, track: TrackPoint[], ballM: number)
   // 작게 보이는 공은 윤곽이 화소 한 칸만 달라도 비율이 크게 바뀐다
   return track.filter((p, i) => ratio[i] === null || Math.abs(ratio[i]! / mid - 1) < Math.max(SIZE_TOL, 1 / p.center![2]));
 }
+/** 날아가는 공의 크기가 궤적의 거리에서 보일 크기와 다른 배수 (1 = 같음, 크든 작든 1 보다 크게) */
+function offSize(cam: Cam, fit: FitResult, track: TrackPoint[], ballM: number): number {
+  const k = track.map((p) => ((p.center ? 2 * p.center[2] : p.dia) * cam.depth(positionAt(fit, p.t))) / (cam.f * ballM)).sort((a, b) => a - b)[track.length >> 1];
+  return Math.max(k, 1 / k);
+}
+/**
+ * 골대가 없으면 거리를 따로 견줄 것이 없어, 엉뚱한 해가 화면 궤적에는 맞을 수 있다. 그래서 더 깐깐하게 본다.
+ * 공 크기: 제대로 잰 영상은 0.9~1.21 배, 84% 빠르게 나온 해는 1.44 배. 궤적 오차: 제대로 잰 영상은 2.0 px 까지, 45% 느린 해는 2.8 px
+ */
+const NO_GOAL_SIZE = 1.28;
+const NO_GOAL_ROUGH = 2.5;
 /** 윤곽 크기가 이 비율 넘게 다르면 온전한 공이 아니다 */
 const SIZE_TOL = 0.12;
 /** 궤적 오차가 이보다 크면(1920 기준 px) 공이 아닌 것이 섞였다. 제대로 따라간 영상은 어두워도 1.5 아래다 */
 const ROUGH = 3;
 /** 골라인을 지날 때보다 이만큼 넘게 먼저 끊겼으면 가려서 놓친 것으로 보고 다시 따라가 본다 (초) */
 const CUT_MIN = 0.3;
+/** 화면에서 잰 공 지름이 틀릴 수 있는 비율 — 골대가 없으면 거리가 모두 공 크기에서 나온다 */
+const BALL_SIZE_ERR = 0.03;
 /** 비행이 너무 짧게 잡혀 속도를 믿을 수 없는지 */
 const tooShort = (fit: FitResult) => fit.nUsed < 12 || fit.tSpan < 0.3;
 /** 점 오차에서 오는 속도 범위 = 이 배수 × 1σ */
@@ -282,10 +300,18 @@ const HANDHELD_PX = 3;
 /** 무늬를 맞추지 못한 장면이 이 비율을 넘으면 흔들림을 없애지 못한 것으로 본다 */
 const LOST_MAX = 0.2;
 
-const calibrated = (src: FrameSource, inp: RearviewInput) => calibrate({ ...inp, width: src.width, height: src.height });
+/** 골대 없이 재는 입력이면 그 모양으로, 아니면 null */
+const withoutGoal = (src: FrameSource, inp: RearviewInput): NoGoalInput | null =>
+  inp.aim && inp.goal.every((p) => !p) ? { width: src.width, height: src.height, ball: inp.ball, ballM: inp.ballM, aim: inp.aim, focalPrior: inp.focalPrior } : null;
+
+const calibrated = (src: FrameSource, inp: RearviewInput) => {
+  const ng = withoutGoal(src, inp);
+  return ng ? calibrateNoGoal(ng) : calibrate({ ...inp, width: src.width, height: src.height });
+};
 
 /** 흔들림을 잴 때 쓸 화면의 아래 끝 (px): 골대 아래로 골대 높이의 30%. 그보다 아래 땅은 폰에 가까워 따로 밀린다 */
 function farLimit(inp: RearviewInput): number {
+  if (inp.aim && inp.goal.every((p) => !p)) return inp.aim[1] + 0.15 * Math.max(0, inp.ball.v - inp.aim[1]);
   const ys = [...inp.goal, ...Object.values(inp.goalLines ?? {}).flat()].flatMap((p) => (p ? [p[1]] : []));
   const lo = Math.max(...ys);
   return lo + 0.3 * (lo - Math.min(...ys));
@@ -379,24 +405,25 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
   // 1) 보정
   let t = now();
   inp.onProgress?.('카메라 맞추는 중', 0);
-  if (!goalInfoOk(inp.goal, inp.goalLines)) {
+  const noGoal = withoutGoal(src, inp);
+  if (!noGoal && !goalInfoOk(inp.goal, inp.goalLines)) {
     return fail('골대 기둥 하나는 땅에 닿는 곳부터 꼭대기까지 보여야 하고, 크로스바도 조금은 보여야 합니다.');
   }
   const partial = isPartialGoal(inp.goal);
   const calib = calibrated(src, inp);
   timings.calib = now() - t;
-  if (!calib) return fail('골대로 카메라를 맞추지 못했습니다. 모서리를 다시 찍어 주세요.');
+  if (!calib) return fail(noGoal ? '공 크기로 카메라를 맞추지 못했습니다. 공 원을 공에 딱 맞춰 주세요.' : '골대로 카메라를 맞추지 못했습니다. 모서리를 다시 찍어 주세요.');
   const d = calib.diag;
   const goalErr = d.goalPx.filter((v): v is number => v !== null);
-  if (Math.max(...goalErr) > 12 * s) reasons.push('골대 모서리가 서로 맞지 않습니다 (찍은 위치나 골대 규격을 확인해 주세요)');
+  if (goalErr.some((v) => v > 12 * s)) reasons.push('골대 모서리가 서로 맞지 않습니다 (찍은 위치나 골대 규격을 확인해 주세요)');
   if (d.goalLinePx !== null && d.goalLinePx > 8 * s) reasons.push('기둥·크로스바 끝으로 찍은 점이 골대와 맞지 않습니다 (찍은 위치 확인)');
   for (const h of d.heights) {
     if (h.ratio < 0.9 || h.ratio > 1.1) reasons.push(`${h.name} 키가 화면과 ${Math.round(Math.abs(h.ratio - 1) * 100)}% 어긋납니다 (발·머리 위치 확인)`);
   }
   if (d.ballRatio !== null && (d.ballRatio < 0.7 || d.ballRatio > 1.4)) reasons.push('공 크기가 골대와 맞지 않습니다 (공 원 크기 확인)');
   const P0 = d.ballPos as Vec3;
-  const distanceM = -P0[1];
-  if (!(distanceM > 5 && distanceM < 45)) return fail(`공 → 골라인 거리가 ${distanceM.toFixed(1)} m 로 계산돼 비현실적입니다`, { calib });
+  const distanceM = noGoal ? null : -P0[1];
+  if (distanceM !== null && !(distanceM > 5 && distanceM < 45)) return fail(`공 → 골라인 거리가 ${distanceM.toFixed(1)} m 로 계산돼 비현실적입니다`, { calib });
 
   // 2) 킥 순간
   t = now();
@@ -449,6 +476,12 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
   let rx1 = Math.max(inp.ball.u, ...gx) + Math.max(margin, 0.6 * gw);
   let ry0 = Math.min(...gy) - 1.5 * gh;
   let ry1 = inp.ball.v + margin;
+  if (noGoal) {
+    // 골대 자리를 모르니 공보다 위쪽 화면 전체를 본다
+    rx0 = 0;
+    rx1 = W;
+    ry0 = 0;
+  }
   rx0 = Math.max(0, Math.floor(rx0));
   ry0 = Math.max(0, Math.floor(ry0));
   rx1 = Math.min(W, Math.ceil(rx1));
@@ -543,26 +576,40 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
   inp.onProgress?.('궤적 계산 중', 0);
   // 공 중심 오차는 해상도를 낮춰도 1~2px 아래로 줄지 않는다 — 저해상도에선 허용치를 바닥값에서 멈춘다
   const sNoise = Math.max(s, LOW_RES_FLOOR);
+  const smooth = noGoal ? NO_GOAL_ROUGH : ROUGH;
   const flight = (tr: BallTracker) => {
     let track = tr.result();
-    const solve = () => (track.length < MIN_TRACK ? null : fitFlight(calib.cam, P0, track.map((p) => ({ t: p.t, u: p.u, v: p.v })), { tolPx: 3 * sNoise }));
+    // 골대가 없으면 폰 기울기도 궤적과 함께 맞춘다 — 그때의 카메라와, 기울기를 모르는 만큼의 속도 범위
+    let cam = calib.cam;
+    let tilt: [number, number] | null = null;
+    const solve = () => {
+      if (track.length < MIN_TRACK) return null;
+      const obs = track.map((p) => ({ t: p.t, u: p.u, v: p.v }));
+      if (!noGoal) return fitFlight(cam, P0, obs, { tolPx: 3 * sNoise });
+      const g = fitNoGoal(noGoal, calib.cam.f, obs, sNoise, 3 * sNoise);
+      if (!g) return null;
+      cam = g.cam;
+      tilt = g.range;
+      return g.fit;
+    };
     let fit = solve();
     // 골라인을 지난 뒤는 골망에 닿아 느려진다. 빠른 공은 그 뒤 몇 점만 섞여도 앞쪽 속도까지 틀어진다.
     // 잡힌 공 크기가 그 거리에서 보일 크기와 다른 점은 차는 사람 팔·크로스바와 붙었거나 일부 가린 것이라 중심도 밀려 있다
     for (let k = 0; k < 2 && fit; k++) {
-      const end = fit.goalCross?.t ?? Infinity;
-      const good = rightSize(calib.cam, fit, track, inp.ballM).filter((p) => p.t <= end);
+      const end = noGoal ? Infinity : (fit.goalCross?.t ?? Infinity);
+      const good = rightSize(cam, fit, track, inp.ballM).filter((p) => p.t <= end);
       if (good.length === track.length || good.length < MIN_TRACK) break;
       track = good;
       fit = solve();
     }
     const why: string[] = [];
     if (fit) {
-      if (fit.rmsPx > ROUGH * sNoise) why.push(`궤적이 매끄럽지 않습니다 (오차 ${fit.rmsPx.toFixed(1)}px). 공이 차는 사람에게 가렸다면 옆으로 조금 더 비켜서 찍어 주세요`);
+      if (fit.rmsPx > smooth * sNoise) why.push(`궤적이 매끄럽지 않습니다 (오차 ${fit.rmsPx.toFixed(1)}px). 공이 차는 사람에게 가렸다면 옆으로 조금 더 비켜서 찍어 주세요`);
       if (!(fit.speedKmh > 20 && fit.speedKmh < 160)) why.push(`속도 ${fit.speedKmh.toFixed(0)} km/h 는 비현실적입니다`);
+      if (noGoal && offSize(cam, fit, track, inp.ballM) > NO_GOAL_SIZE) why.push('날아가는 공 크기가 계산한 거리와 맞지 않습니다. 공 원을 공에 딱 맞추거나, 골대가 보이게 찍어 주세요');
       if (fit.tKick < tStart - EARLY_MAX) why.push('공이 아닌 것을 따라간 것 같습니다 (공이 떠나기 전부터 날아가고 있음)');
     }
-    return { track, fit, why };
+    return { track, fit, why, cam, tilt };
   };
   // 비행으로 볼 수 있는 가장 믿을 만한 토막: 공이 가렸다 나오거나 골망에 걸리면 전체로는 한 비행이 아니지만, 앞쪽 일부는 깨끗하다.
   // 따라가 본 것들 전부에서 앞토막을 잘라 맞춰 보고, 속도가 가장 좁게 정해지는 것을 고른다
@@ -576,10 +623,11 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
         for (let n = all.length; n >= ROUGH_TRACK; n = Math.min(n - 1, Math.floor(n * 0.85))) {
           const track = all.slice(0, n);
           const fit = fitFlight(calib.cam, P0, track.map((p) => ({ t: p.t, u: p.u, v: p.v })), { tolPx: 3 * sNoise });
-          if (fit.rmsPx > ROUGH * sNoise || !(fit.speedKmh > 20 && fit.speedKmh < 160) || fit.tKick < tStart - EARLY_MAX || fit.elevDeg > 60) continue;
+          if (fit.rmsPx > smooth * sNoise || !(fit.speedKmh > 20 && fit.speedKmh < 160) || fit.tKick < tStart - EARLY_MAX || fit.elevDeg > 60) continue;
           // 차는 발·다리를 따라간 토막: 그 거리의 공 크기와 다르다
           const size = track.map((p) => ((p.center ? 2 * p.center[2] : p.dia) * calib.cam.depth(positionAt(fit, p.t))) / (calib.cam.f * inp.ballM)).sort((a, b) => a - b)[n >> 1];
           if (size < 0.65 || size > 1.5) continue;
+          if (noGoal && offSize(calib.cam, fit, track, inp.ballM) > NO_GOAL_SIZE) continue;
           found.push({ run: r, track, fit, sd: speedSpread(calib.cam, fit, Math.max(sNoise, fit.rmsPx)) / fit.speedKmh });
         }
     }
@@ -622,7 +670,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
     part = bestPart();
     if (part) {
       run = part.run;
-      fl = { track: part.track, fit: part.fit, why: [] };
+      fl = { track: part.track, fit: part.fit, why: [], cam: calib.cam, tilt: null };
     }
   }
   const { tracker } = run;
@@ -642,23 +690,44 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
     });
   }
   // 5) 범위 — 초점거리 끝의 카메라에서는 공 위치도 다시 잡는다
-  const lo = refitSpeed(calib.camLo, calib.camLo.ground(inp.ball.u, inp.ball.v, inp.ballM / 2), fit.used, fit.params);
-  const hi = refitSpeed(calib.camHi, calib.camHi.ground(inp.ball.u, inp.ball.v, inp.ballM / 2), fit.used, fit.params);
+  const atEnd = (cam: Cam) => refitSpeed(cam, cam.ground(inp.ball.u, inp.ball.v, inp.ballM / 2), fit.used, fit.params);
+  let lo: number;
+  let hi: number;
+  if (noGoal) {
+    // 화각 · 폰 기울기 · 공 크기 세 가지가 따로 틀릴 수 있다 → 각각의 폭을 제곱해서 더한다
+    const h = fl.cam.C[2];
+    const v = fit.speedKmh;
+    const ends = (a: (number | null)[]): [number, number] => {
+      const k = [v, ...a.filter((x): x is number => x !== null)];
+      return [1 - Math.min(...k) / v, Math.max(...k) / v - 1];
+    };
+    const size = Math.max(BALL_SIZE_ERR, sNoise / inp.ball.d);
+    const parts = [
+      ends(calib.fRange.map((f) => speedWith(noGoal, f, h, fit))),
+      ends(fl.tilt ?? [0.7, 2.1].map((x) => speedWith(noGoal, calib.cam.f, x, fit))),
+      ends([1 - size, 1 + size].map((k) => speedWith(noGoal, calib.cam.f, h, fit, k))),
+    ];
+    lo = v * (1 - Math.min(0.9, Math.hypot(...parts.map((p) => p[0]))));
+    hi = v * (1 + Math.hypot(...parts.map((p) => p[1])));
+  } else {
+    lo = atEnd(calib.camLo);
+    hi = atEnd(calib.camHi);
+  }
   timings.fit = now() - t;
   const speed = fit.speedKmh;
   // 화각(초점거리) 범위에서 오는 폭 + 추적·모델에서 오는 최소 ±3%
   // 점이 적을수록 커지는 추적 오차를 더한다 (서로 상관없는 두 오차라 제곱해서 더한다)
-  const sd = part?.sd ?? speedSpread(calib.cam, fit, Math.max(sNoise, fit.rmsPx)) / speed;
+  const sd = part?.sd ?? speedSpread(fl.cam, fit, Math.max(sNoise, fit.rmsPx)) / speed;
   const wide = (r: number) => Math.hypot(r, SPREAD * sd);
   const range: [number, number] = [speed * (1 - Math.min(0.9, wide(1 - Math.min(0.97, lo / speed, hi / speed)))), speed * (1 + wide(Math.max(1.03, lo / speed, hi / speed) - 1))];
 
   // 판정
   reasons.push(...fl.why);
   const isRough = (part && tooShort(fit)) || SPREAD * sd > ROUGH_MIN || range[1] / range[0] > 1.6;
-  if ((!part && tooShort(fit)) || (range[1] / range[0] > RANGE_MAX && !partial)) reasons.push(`날아가는 구간이 짧습니다 (${fit.nUsed}점, ${fit.tSpan.toFixed(2)}초)`);
+  if ((!part && tooShort(fit)) || (range[1] / range[0] > RANGE_MAX && (!partial || noGoal))) reasons.push(`날아가는 구간이 짧습니다 (${fit.nUsed}점, ${fit.tSpan.toFixed(2)}초)`);
   if (motion ? motion.lost > LOST_MAX : maxMotion > 40 * s) reasons.push('카메라가 많이 움직였습니다 — 삼각대나 고정된 곳에서 찍으면 정확해집니다');
   // 골대 일부만으로는 카메라 위치가 공 크기 하나에 기대어 범위가 넓어진다. 너무 넓으면 숫자를 내지 않는다
-  if (partial && range[1] / range[0] > RANGE_MAX) reasons.push('골대 일부만 보여서 거리를 정할 수 없습니다 — 골대가 더 많이 보이게 찍어 주세요');
+  if (partial && !noGoal && range[1] / range[0] > RANGE_MAX) reasons.push('골대 일부만 보여서 거리를 정할 수 없습니다 — 골대가 더 많이 보이게 찍어 주세요');
   const hard = reasons.length > 0;
   // 이 구도에선 골대·공만으로 초점거리가 정해지지 않아 폰 화각 사전값이 결과를 좌우한다.
   // 그래서 기기 화각이 레퍼런스로 확인된 경우(focalPrior σ ≤ 0.03)에만 '측정', 나머지는 '추정'.
@@ -668,10 +737,11 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
   if (!hard) grade = !partial && knownLens && tight && fit.nUsed >= 18 && fit.rmsPx <= 2 * s ? 'measured' : 'estimated';
   if (!hard && isRough) {
     grade = 'rough';
-    reasons.unshift(partial && SPREAD * sd <= ROUGH_MIN ? '골대가 조금만 보여서 대략 계산했어요' : '공이 잠깐만 보여서 대략 계산했어요. 공이 차는 사람에게 가리지 않게 옆으로 조금 비켜서 찍으면 정확해져요');
+    reasons.unshift(partial && !noGoal && SPREAD * sd <= ROUGH_MIN ? '골대가 조금만 보여서 대략 계산했어요' : '공이 잠깐만 보여서 대략 계산했어요. 공이 차는 사람에게 가리지 않게 옆으로 조금 비켜서 찍으면 정확해져요');
   }
-  if (!hard && partial && !isRough) reasons.push('골대 일부만 보여 범위가 넓습니다 — 골대 전체가 보이면 더 정확해집니다');
-  if (!hard && fit.goalCross && track[track.length - 1].t < fit.goalCross.t - 0.12)
+  if (!hard && noGoal) reasons.push('골대 없이 공 크기로 계산했어요. 골대가 다 보이면 골라인 높이와 거리도 나와요');
+  if (!hard && partial && !noGoal && !isRough) reasons.push('골대 일부만 보여 범위가 넓습니다 — 골대 전체가 보이면 더 정확해집니다');
+  if (!hard && !noGoal && fit.goalCross && track[track.length - 1].t < fit.goalCross.t - 0.12)
     reasons.push('공을 골대 앞까지만 따라가서 골라인 높이는 앞 구간으로 내다본 값이에요');
 
   return {
@@ -681,12 +751,13 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
     speedRange: grade === 'failed' ? null : range,
     elevDeg: fit.elevDeg,
     distanceM,
-    goalCross: fit.goalCross,
-    crossSeen: !!fit.goalCross && track.length > 0 && track[track.length - 1].t >= fit.goalCross.t - 0.12,
+    noGoal: !!noGoal,
+    goalCross: noGoal ? null : fit.goalCross,
+    crossSeen: !noGoal && !!fit.goalCross && track.length > 0 && track[track.length - 1].t >= fit.goalCross.t - 0.12,
     tKick: fit.tKick,
     track: track.slice(0, fit.nUsed),
     fit,
-    calib,
+    calib: fl.cam === calib.cam ? calib : { ...calib, cam: fl.cam },
     cameraMotionPx: maxMotion,
     timings,
     debug,
