@@ -25,6 +25,8 @@ type Kick = {
   status: string;
   goal: [number, number][];
   goal_partial?: unknown;
+  /** 앱으로 잰 킥이면 app = true (appmeasure.py) */
+  calib?: { app?: boolean };
   cam: { f: number; R: number[][]; t: number[]; size: [number, number] };
   fit: { speed_kmh: number; P0: number[]; t_kick: number };
 };
@@ -88,7 +90,7 @@ function find(file: string): string | null {
 let added = 0, updated = 0;
 for (const v of Object.values<{ file: string; info?: { fps: number }; kicks?: Kick[] }>(ledger.videos)) {
   for (const k of v.kicks ?? []) {
-    if (!["A", "manual"].includes(k.status) || !k.fit || !k.cam || !k.goal) continue;
+    if (!["A", "manual"].includes(k.status) || !k.fit || !k.cam || !k.goal || k.calib?.app) continue; // 앱으로 잰 값은 앱의 정답이 될 수 없다
     if (k.goal_partial) {
       console.log(`건너뜀 ${v.file}#${k.kick}: 골대 일부만 보임 (모서리가 계산값)`);
       continue;

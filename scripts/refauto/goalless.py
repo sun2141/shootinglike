@@ -86,8 +86,8 @@ def update_lenses(out, led, folder=None, path_of=None):
         if not sig:
             continue
         for k in v.get("kicks", []):
-            if k.get("status") not in ("A", "manual") or (k.get("fit") or {}).get("no_goal"):
-                continue
+            if k.get("status") not in ("A", "manual") or (k.get("fit") or {}).get("no_goal") or (k.get("calib") or {}).get("app"):
+                continue                      # 앱으로 잰 킥의 초점거리는 폰 기본값에서 나온 것이라 렌즈의 근거가 아니다
             r = kick_ratios(k)
             if r:
                 groups.setdefault(sig, []).append((v["file"], k["kick"], *r))

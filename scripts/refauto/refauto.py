@@ -181,6 +181,11 @@ def run(folder, redo=False, only=None):
     except Exception:
         traceback.print_exc()
     try:
+        import appmeasure                          # 앱의 측정 코드로도 잰다 (측정 불가·확인 필요는 살려 보고, 확정은 견주기만)
+        appmeasure.apply(led, folder, out, lambda: save_ledger(out, led))
+    except Exception:
+        traceback.print_exc()
+    try:
         import exclude
         n_ex = exclude.apply(led, folder, lib.path_of, pipeline.load_meta, out)
         if n_ex:

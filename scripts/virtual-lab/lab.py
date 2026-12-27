@@ -78,9 +78,9 @@ def nodes():
     return out
 
 
-def measure_cmd(npx, *args, timeout=600):
+def measure_cmd(npx, *args, timeout=600, script=HERE / "measure.mts"):
     env = {**os.environ, "PATH": f"{Path(npx).parent}:{os.environ.get('PATH', '')}"}
-    return subprocess.run([npx, "--yes", "tsx", str(HERE / "measure.mts"), *args], cwd=REPO, env=env, capture_output=True, text=True, timeout=timeout)
+    return subprocess.run([npx, "--yes", "tsx", str(script), *args], cwd=REPO, env=env, capture_output=True, text=True, timeout=timeout)
 
 
 @lru_cache(maxsize=1)

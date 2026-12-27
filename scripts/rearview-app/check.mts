@@ -21,6 +21,8 @@ type Kick = {
   goal: [number, number][];
   /** 골대 일부만 보였던 킥 (refauto-4) — goal 은 계산한 네 모서리 */
   goal_partial?: unknown;
+  /** 앱으로 잰 킥이면 app = true (appmeasure.py) */
+  calib?: { app?: boolean };
   cam: { f: number; R: number[][]; t: number[]; size: [number, number] };
   fit: { speed_kmh: number; P0: number[]; t_kick: number };
 };
@@ -36,7 +38,7 @@ const rows: string[] = [];
 for (const v of Object.values<{ file: string; kicks?: Kick[] }>(ledger.videos)) {
   if (only && !v.file.startsWith(only)) continue;
   for (const k of v.kicks ?? []) {
-    if (!["A", "manual"].includes(k.status) || !k.fit || !k.cam || !k.goal || k.goal_partial) continue; // 골대 일부만 보인 킥은 네 모서리가 계산값이라 비교에서 뺀다
+    if (!["A", "manual"].includes(k.status) || !k.fit || !k.cam || !k.goal || k.goal_partial || k.calib?.app) continue; // 골대 일부만 보인 킥은 네 모서리가 계산값이라 비교에서 뺀다
     const path = join(folder, v.file);
     if (!existsSync(path)) continue;
     // refauto 카메라로 멈춘 공(P0)을 화면에 되짚는다

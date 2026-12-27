@@ -148,6 +148,15 @@ python3 scripts/refauto/refauto.py /Volumes/64B/freekick --collect --dry-run   #
   레퍼런스를 다시 계산하면(`--all` 또는 해당 영상만) 카메라별로 재서 쓴다
 - 이미 '측정 불가'로 끝난 영상은 자동으로 다시 계산하지 않는다 (VERSION 그대로). 새 영상부터 적용
 
+## 앱 측정으로 함께 재기 (2026-12-27)
+refauto 계산은 앱(lib/rearview)과 따로라서 앱 측정을 고쳐도 레퍼런스에는 반영되지 않았다. 이제 실행할 때마다 `appmeasure.py` 가 앱 코드(`measure-kick.mts`)로도 잰다.
+- 측정 불가·확인 필요: 값이 나오면 카드에 넣는다. 두 가지 방법(골대로·골대 없이)이나 다른 장면으로 다시 재서 12% 안으로 맞으면 **추정**, 아니면 **확인 필요**
+- 확정(A·수동): 값과 판정은 그대로. 메모에 '앱 측정 70.1 km/h (이 값과 -3%)' 로 견주기만 한다
+- 직접 찍었는데 자동 제외된 킥: 다시 재서 '추정' 이 될 때만 되살린다
+- 유튜브, 킥 3개 이상을 이어 붙인 영상: 렌즈 화각을 몰라 재지 않는다. 카메라 움직임만 재서 중계 영상 자동 제외(exclude.py)에 쓴다
+- `lib/rearview` 가 바뀌면(git 지문) 알아서 다시 잰다. 한 번 실행에 4분까지, 나머지는 다음 실행에. 판정 규칙을 고치면 `RULE` 을 올린다
+- 필요: node 18 이상(가상 영상 실험실과 같은 것), ffmpeg. 원장의 `app` 에 값과 잰 코드, 재기 전 판정(`was`)이 남는다
+
 ## DB 업로드
 `/api/admin/references` 에 `isActive=false` 로 올린다 — 앱 측정값이 아직 없어서 보정 계수 계산에는 섞이지 않고 목록에만 보인다.
 토큰은 `ADMIN_REFERENCE_TOKEN` 환경변수 또는 저장소 `.env.local` 에서 읽는다. 같은 킥은 한 번만 올라간다(원장에 id 기록).
@@ -156,7 +165,7 @@ python3 scripts/refauto/refauto.py /Volumes/64B/freekick --collect --dry-run   #
 ## 구성
 `refauto.py`(명령·원장) · `pipeline.py`(영상 1개 처리·판정) · `scan.py`(킥 찾기) · `detect.py`(멈춘 공·골대·더미·흰 선) ·
 `calib.py`(카메라 보정) · `track.py`(원본 해상도 공 추적·흔들림 보정) · `physics.py`(중력+항력+회전 궤적 맞춤) ·
-`review.py`(확인 페이지) · `upload.py`(DB 업로드) · `collect.py`(유튜브 수집) · `library.py`(폴더 정리·USB 안전 분리·백업) · `usb_eject.sh` · `manual_refs.json`(수동 분석 레퍼런스)
+`appmeasure.py`·`measure-kick.mts`(앱 코드로 재기) · `review.py`(확인 페이지) · `upload.py`(DB 업로드) · `collect.py`(유튜브 수집) · `library.py`(폴더 정리·USB 안전 분리·백업) · `usb_eject.sh` · `manual_refs.json`(수동 분석 레퍼런스)
 
 ## 검증 (2026-09-27, 11개 영상)
 | 영상 | 자동 | 수동 분석 | 차이 |
