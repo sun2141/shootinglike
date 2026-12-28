@@ -5,7 +5,7 @@
 
 ---
 
-## 2026-12-27 (Claude) · 레퍼런스 작업(refauto)도 앱의 개선된 측정으로 재기 (배포 전, Mac 에 아직 적용 안 됨)
+## 2026-12-27 (Claude) · 레퍼런스 작업(refauto)도 앱의 개선된 측정으로 재기 (사용자 확인 뒤 배포)
 
 - 문제: 가상 프리킥으로 고친 것은 앱(`lib/rearview`)뿐이고, refauto 는 따로 짠 파이썬 계산을 써서 결과가 그대로였다. 이미 끝난 영상은 다시 재지도 않았다.
 - 고침: `scripts/refauto/appmeasure.py` + `measure-kick.mts`. 실행할 때마다 측정 불가·확인 필요 킥을 앱 코드로 다시 재고, 확정 킥에는 앱 값을 메모로만 붙인다(값·판정은 그대로). `lib/rearview` 가 바뀌면 알아서 다시 잰다. 규칙은 `scripts/refauto/README.md`.
