@@ -125,9 +125,19 @@ def manual_goal(k, mk, s):
     return None
 
 
+def given_job(gk, k, mk, moving, s, fps, t0, size):
+    """킥별로 나눈 영상: 옆 .json 의 kick 에 적어 둔 공·골대로 (킥 찾기를 건너뛴다)."""
+    ball = mk["ball"][:3] if "ball" in mk and moving <= 4 else gk["ball"][:3]
+    q = s if "ball" in mk and moving <= 4 else size / gk["w"]
+    pts = [[p[0] * size / gk["w"], p[1] * size / gk["w"]] for p in gk["goal"]]
+    return {"balls": [{"t": max(0.0, gk["tap"] - t0), "u": ball[0] * q, "v": ball[1] * q, "d": ball[2] * q}],
+            "tKick": gk["t"] - t0 if gk.get("t") is not None else None,
+            "aim": [sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4],
+            "given": {"pts": pts, "modes": ["corner"] * 4}}
+
+
 def measure(video, k, meta, tmp, lens=None):
     """킥 하나 → (measure-kick 결과, 잘라 낸 영상 정보). lens: 렌즈 화각을 모르는 이유 (있으면 재지 않는다). 프로그램이 안 돌면 RuntimeError."""
-    import lab
     video = Path(video)
     # 영상 전체를 다시 훑지 않고(긴 영상은 몇 분), 원장에 적힌 킥 앞뒤만 잘라 그 안에서 킥을 찾는다
     src = cv2.VideoCapture(str(video))
@@ -145,6 +155,12 @@ def measure(video, k, meta, tmp, lens=None):
     if lens:                                            # 재도 쓸 수 없다 — 중계 영상을 가리는 움직임(exclude.py)만 남긴다
         moving = trk.camera_moves(Reader(clip), max(0, int(want - 0.75 * fps)), int(want + 1.0 * fps))
         return {"error": lens, "stage": "lens"}, {"motion": round(float(moving), 1)}
+    mk = (meta.get("clicks") or {}).get(str(k.get("kick")), {})
+    s = W / (k.get("coord_w") or min(1920, w0))
+    gk = meta.get("kick")
+    if gk:
+        moving = trk.camera_moves(Reader(clip), max(0, int(want - 0.75 * fps)), int(want + 1.0 * fps))
+        return run_job(clip, tmp, given_job(gk, k, mk, moving, s, fps, t0, W), k, meta, mk, s, moving, t0, W)
     kicks, _, _, _ = scan.find_kicks(clip)
     m = min(kicks, key=lambda q: abs(q["start"] - want), default=None)
     if m is None or abs(m["start"] - want) > fps:        # 같은 비행의 다른 토막이 잡히기도 한다
@@ -152,18 +168,22 @@ def measure(video, k, meta, tmp, lens=None):
     g0 = m["track"]
     i0 = g0[0][0]
     moving = trk.camera_moves(Reader(clip), max(0, i0 - int(0.75 * fps)), i0 + int(1.0 * fps))
-    mk = (meta.get("clicks") or {}).get(str(k.get("kick")), {})
-    s = W / (k.get("coord_w") or min(1920, w0))
     cands, fps = ball_candidates(clip, i0, g0, moving > 4)
     if "ball" in mk and moving <= 4:
         x, y, d = mk["ball"][:3]
         cands = [(max(0, i0 - int(b * fps)), x * s, y * s, d * s) for b in (0.3, 0.8)] + cands
-    info = {"motion": round(float(moving), 1), "t0": t0, "scale": s, "size": W}
     if not cands:
-        return {"error": "멈춘 공을 찾지 못함", "stage": "ball"}, info
+        return {"error": "멈춘 공을 찾지 못함", "stage": "ball"}, {"motion": round(float(moving), 1), "t0": t0, "scale": s, "size": W}
     end = g0[min(len(g0) - 1, int(0.6 * fps))]
-    job = {"clip": str(clip), "balls": [{"t": i / fps, "u": x, "v": y, "d": d} for i, x, y, d in cands], "tKick": i0 / fps,
-           "aim": [end[1], end[2]], "goalKind": meta.get("goal") if meta.get("goal") in ("adult", "youth") else "adult",
+    job = {"balls": [{"t": i / fps, "u": x, "v": y, "d": d} for i, x, y, d in cands], "tKick": i0 / fps, "aim": [end[1], end[2]]}
+    return run_job(clip, tmp, job, k, meta, mk, s, moving, t0, W)
+
+
+def run_job(clip, tmp, job, k, meta, mk, s, moving, t0, W):
+    """measure-kick.mts 를 돌린다 → (결과, 잘라 낸 영상 정보)."""
+    import lab
+    info = {"motion": round(float(moving), 1), "t0": t0, "scale": s, "size": W}
+    job = {**job, "clip": str(clip), "goalKind": meta.get("goal") if meta.get("goal") in ("adult", "youth") else "adult",
            "ballM": pipeline.BALL_M.get(int(meta.get("ball") or 5), 0.22), "goal": manual_goal(k, mk, s) if moving <= 4 else None}
     jp = Path(tmp) / "job.json"
     jp.write_text(json.dumps(job, default=float), encoding="utf-8")
@@ -190,15 +210,22 @@ def lens_unknown(v):
     return None
 
 
-HOW = {"manual": "사람이 찍은 골대로", "sure": "자동으로 찾은 골대로", "agree": "골대로 잰 값과 골대 없이 잰 값이 맞음", "none": "골대 없이 공 크기로"}
+HOW = {"manual": "사람이 찍은 골대로", "sure": "자동으로 찾은 골대로", "given": "나눌 때 적어 둔 골대로", "agree": "골대로 잰 값과 골대 없이 잰 값이 맞음", "none": "골대 없이 공 크기로"}
 
 
-def judge(r, speed0=None):
-    """앱 결과 → (판정, 이유). 틀린 값을 정상으로 보이지 않게, 다른 방법이나 다른 장면으로 한 번 더 맞은 것만 '추정'."""
+def judge(r, speed0=None, split=False):
+    """앱 결과 → (판정, 이유). 틀린 값을 정상으로 보이지 않게, 다른 방법이나 다른 장면으로 한 번 더 맞은 것만 '추정'.
+    split: 킥별로 나눈 영상. 화질이 낮고 원본 렌즈를 몰라, 골대가 확실해도 골대 없이 잰 값과 맞아야 '추정'."""
     lo, hi = r["speedRange"]
     why = [f"{MARK}: {HOW[r['goalHow']]} 계산 ({lo:.0f}~{hi:.0f} km/h)"]
+    if split:
+        why.append("원본 렌즈를 몰라 보통 폰 화각으로 보고 계산함")
     if r["grade"] == "rough":
         return "review", why + ["공이 잠깐만 보여 대략 계산함"]
+    if split and r["goalHow"] == "sure" and not (r["noGoalKmh"] and abs(r["noGoalKmh"] / r["speedKmh"] - 1) <= 0.12):
+        return "review", why + [f"골대 없이 재면 {r['noGoalKmh']:.0f} km/h 로 달라짐" if r["noGoalKmh"] else "골대 없이 잰 값과 맞춰 보지 못함"]
+    if r["goalHow"] == "given":
+        return "review", why + ["골대 없이 잰 값과 맞춰 보지 못함"]
     if r["goalHow"] == "none":
         if not r.get("againKmh"):
             return "review", why + ["다른 장면에서 다시 재서 확인하지 못함"]
@@ -246,15 +273,16 @@ def store(v, k, r, info, code, out):
         return False
     app.update(speed_kmh=r["speedKmh"], range=r["speedRange"], grade=r["grade"], how=r["goalHow"], no_goal_kmh=r["noGoalKmh"], again_kmh=r["againKmh"])
     s0 = (k.get("fit") or {}).get("speed_kmh")
+    split = bool((v.get("meta") or {}).get("clip_of"))
     if k["status"] in SURE:
         k["notes"].append(f"{MARK} {'대략 ' if r['grade'] == 'rough' else ''}{r['speedKmh']:.1f} km/h (이 값과 {(r['speedKmh'] / s0 - 1) * 100:+.0f}%)")
         return False
     if k["status"] == "auto_excluded":
-        st, why = judge(r)                  # 기존 값은 이상해서 뺀 것이라 견주지 않는다. 확실할 때만 되살린다
+        st, why = judge(r, split=split)                  # 기존 값은 이상해서 뺀 것이라 견주지 않는다. 확실할 때만 되살린다
         if st != "B":
             return False
     else:
-        st, why = judge(r, s0)
+        st, why = judge(r, s0, split)
     app["was"] = {"status": k["status"], "reasons": k.get("reasons") or [], **{x: k[x] for x in NEW if x in k}}
     for x in NEW:
         k.pop(x, None)
@@ -276,12 +304,14 @@ def restore(k):
 def pending(led, code):
     """잴 킥 [(영상, 킥)] — 새로 고칠 수 있는 것(측정 불가·확인 필요)부터, 확정 킥 비교는 나중에."""
     todo = []
+    # 킥별로 나눈 영상이 따로 들어와 있는 원본은 되살리지 않는다 (같은 킥을 두 번 세지 않게)
+    split = {lib.nfc(m["clip_of"]) for m in ((v.get("meta") or {}) for v in led["videos"].values()) if m.get("clip_of")}
     for fp, v in led["videos"].items():
         for k in v.get("kicks") or []:
             app = k.get("app") or {}
             if k.get("frame") is None or app.get("code") == code:
                 continue
-            retry = k.get("status") == "auto_excluded" and not lens_unknown(v)      # 직접 찍은 영상은 자동 제외됐어도 다시 재 본다
+            retry = k.get("status") == "auto_excluded" and not lens_unknown(v) and lib.nfc(v["file"]) not in split      # 직접 찍은 영상은 자동 제외됐어도 다시 재 본다
             if k.get("status") in OPEN or retry or k.get("source") == "app" and k.get("status") == "B":
                 todo.append((0 if not str(v["file"]).startswith("yt_") else 1, v, k))
             elif k.get("status") in SURE and k.get("fit") and k.get("source") != "app" and not (app.get("was")):

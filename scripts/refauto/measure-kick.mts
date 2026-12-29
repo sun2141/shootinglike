@@ -5,7 +5,7 @@
  *
  * 앱에서는 사람이 공을 탭하고 골대를 확인하지만 여기서는 물어볼 사람이 없다. 그래서
  *   - 공: 파이썬이 찾은 멈춘 공 후보들에 앱의 원 맞춤을 해 보고, 테두리가 온전한 것부터 쓴다
- *   - 골대: 사람이 찍은 것 → 자동 찾기가 '확실' → 확실하지 않으면 골대 없이 잰 값과 맞을 때만 → 골대 없이
+ *   - 골대: 사람이 찍은 것 → 자동 찾기가 '확실' → (나눈 영상이면) 나눌 때 적어 둔 것 → 확실하지 않으면 골대 없이 잰 값과 맞을 때만 → 골대 없이
  */
 import { readFileSync, writeFileSync } from "fs";
 import { cropPrior, lensKey } from "../../lib/lens/profile";
@@ -19,13 +19,15 @@ interface Job {
   clip: string;
   /** 멈춘 공 후보: 장면 시각(초), 중심, 지름 (px). 앞에 있을수록 먼저 */
   balls: { t: number; u: number; v: number; d: number }[];
-  /** 훑기에서 공이 움직이기 시작한 시각 (초) */
-  tKick: number;
+  /** 훑기에서 공이 움직이기 시작한 시각 (초). 모르면 null */
+  tKick: number | null;
   /** 화면에서 공이 날아간 쪽 */
   aim: Pt;
   goalKind: "adult" | "youth";
   ballM: number;
   goal?: { pts: (Pt | null)[]; modes: GoalMode[] } | null;
+  /** 킥별로 나눈 영상에 적어 둔 골대. 자동 찾기가 확실하지 않을 때만 쓴다. 있으면 공 자리도 적어 둔 것이다 */
+  given?: { pts: (Pt | null)[]; modes: GoalMode[] } | null;
 }
 
 /** 공 테두리가 이만큼은 한 원 위에 이어져야 공으로 본다 */
@@ -82,12 +84,13 @@ async function run(job: Job) {
     balls.push({ t: b.t, u: best.u, v: best.v, d: best.d, score: best.score });
   }
   balls.sort((a, b) => b.score - a.score);
+  if (!balls.length && job.given && job.balls.length) balls.push({ ...job.balls[0], score: 0 }); // 앱에서 사람이 크기를 맞춘 것과 같다
   if (!balls.length) return { error: "멈춘 공을 찾지 못함", stage: "ball" };
 
   const measure = async (b: (typeof balls)[0], g: Job["goal"]): Promise<RearviewResult> => {
     const gi = g ? goalInput(g.pts, g.modes) : { goal: [null, null, null, null], lines: undefined };
     const r = await analyzeRearview(src, { tapTime: b.t, goal: gi.goal, goalLines: gi.lines, aim: g ? undefined : job.aim, goalKind: job.goalKind, ball: b, ballM: job.ballM, heights: [], focalPrior });
-    if (ok(r) && (r.tKick === null || Math.abs(r.tKick - job.tKick) > KICK_TOL)) return { ...r, grade: "failed", reasons: ["찬 순간이 맞지 않음"] };
+    if (ok(r) && job.tKick !== null && (r.tKick === null || Math.abs(r.tKick - job.tKick) > KICK_TOL)) return { ...r, grade: "failed", reasons: ["찬 순간이 맞지 않음"] };
     return r;
   };
 
@@ -95,7 +98,7 @@ async function run(job: Job) {
   for (const b of balls.slice(0, MAX_TRIES)) {
     const g = job.goal ? null : detectGoal(await frame(b.t), W, H);
     const auto = g && goalTapsOk(g.pts, g.modes) ? { pts: g.pts, modes: g.modes } : null;
-    const goal = job.goal ?? auto;
+    const goal = job.goal ?? (g?.sure ? auto : null) ?? job.given ?? auto;
     const sure = !!job.goal || !!g?.sure;
     const withGoal = goal ? await measure(b, goal) : null;
     // 다른 방법으로 한 번 더: 골대를 쓰지 않고
@@ -106,6 +109,7 @@ async function run(job: Job) {
     let how = "";
     if (ok(withGoal) && sure) [pick, how] = [withGoal, job.goal ? "manual" : "sure"];
     else if (ok(withGoal) && agree) [pick, how] = [withGoal, "agree"];
+    else if (ok(withGoal) && job.given) [pick, how] = [withGoal, "given"];
     else if (ok(without)) [pick, how] = [without, "none"];
     if (!pick || !ok(pick)) continue;
     // 골대가 없으면 견줄 것이 없다 → 다른 장면에서 맞춘 공으로 다시 재서 같은 값이 나오는지 본다

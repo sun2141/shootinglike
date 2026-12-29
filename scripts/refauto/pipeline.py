@@ -134,11 +134,37 @@ def manual_partial(c):
             "post_px": post_px, "bar_to_edge": None}
 
 
+def split_clip(video, meta, info, out_dir, log):
+    """킥별로 나눈 영상(옆 .json 의 kick): 킥 하나뿐이고 공·골대 자리를 알고 있으니 찾지 않는다. 속도는 appmeasure.py 가 앱 코드로 잰다."""
+    gk = meta["kick"]
+    cap = cv2.VideoCapture(str(video))
+    fps, n = cap.get(cv2.CAP_PROP_FPS) or 30.0, int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    cap.release()
+    tap = int(round(gk["tap"] * fps))
+    rec = {"kick": 1, "frame": int(round((gk["tap"] if gk.get("t") is None else gk["t"]) * fps)), "status": "not_measurable",
+           "reasons": ["킥별로 나눈 영상이라 앱 측정으로만 잼"], "ref_frame": tap, "n_frames": n, "notes": []}
+    ref = Reader(video).frame(tap)
+    rec["coord_w"] = int(ref.shape[1])
+    fr_dir = out_dir.parent / "frames"
+    fr_dir.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(fr_dir / f"{video.stem}_k1.jpg"), ref, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    try:
+        rec["clip"] = clip.write_clip(video, 1, rec["frame"], out_dir.parent / "clips")
+    except Exception as e:
+        log(f"  확인용 짧은 영상을 만들지 못함 ({e})")
+        rec["clip"] = None
+    if (meta.get("clicks") or {}).get("1", {}).get("rejected"):
+        rec["status"] = "rejected"
+    return {"file": video.name, "status": "freekick", "info": info, "meta": meta, "kicks": [rec]}
+
+
 def process(video, out_dir, log=print):
     video = Path(video)
     meta = load_meta(video)
     info = probe(video)
     info["sig"] = goalless.camera_sig(video, info)      # 같은 카메라인지 (골대 없이 재기의 렌즈 프로필)
+    if meta.get("kick"):
+        return split_clip(video, meta, info, out_dir, log)
     rd = Reader(video)
     results = []
     kicks, times, sc, _ = scan.find_kicks(video)
