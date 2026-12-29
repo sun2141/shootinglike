@@ -1,7 +1,7 @@
 """관리자 수정 화면용 짧은 영상과, 그 영상의 다른 장면에 찍은 점을 기준 장면 좌표로 옮기기.
 
 기준 장면 한 장에서는 공이 발에 가려 보이지 않을 때가 많다 (손으로 든 영상은 킥 직전 한 장을 쓴다).
-그래서 킥마다 킥 약 5초 전 ~ 1초 뒤를 작은 영상(가로 640)으로 만들어 올리고,
+그래서 킥마다 킥 약 5초 전 ~ 2초 뒤를 작은 영상(가로 640)으로 만들어 올리고,
 화면에서 공이 잘 보이는 장면을 골라 찍게 한다.
 - 삼각대 영상: 모든 장면의 좌표가 기준 장면과 같다 → 그대로 쓴다
 - 손으로 든 영상: 찍은 장면 → 기준 장면 호모그래피(track.Stabilizer)로 옮긴다
@@ -12,7 +12,8 @@ import cv2
 import numpy as np
 
 CLIP_W = 640
-BEFORE_S, AFTER_S = 5.0, 1.0
+# 뒤쪽은 공이 골대에 닿는 것까지 보이게 (보통 킥 뒤 1.0~1.7초)
+BEFORE_S, AFTER_S = 5.0, 2.0
 # 서버가 받는 한 파일 크기 한도(1.5MB)보다 넉넉히 작게
 MAX_BYTES = 1_100_000
 
@@ -49,7 +50,8 @@ def _write(video, start, stop, step, width, path):
 
 
 def write_clip(video, kick_no, frame, clip_dir):
-    """킥 순간 frame 앞뒤를 짧은 H.264 영상으로. 성공하면 {file, start, step, count, fps}, 못 만들면 None.
+    """킥 순간 frame 앞뒤를 짧은 H.264 영상으로. 성공하면 {file, start, step, count, fps, after}, 못 만들면 None
+    (그때 전에 만든 영상은 그대로 둔다).
     start + i*step = 영상 i 번째 장면의 원본 프레임 번호."""
     video = Path(video)
     clip_dir = Path(clip_dir)
@@ -63,17 +65,19 @@ def write_clip(video, kick_no, frame, clip_dir):
     if n:
         stop = min(stop, n)
     path = clip_dir / f"{video.stem}_k{kick_no}.mp4"
+    tmp = clip_dir / f"tmp_{video.stem}_k{kick_no}.mp4"
     step = 2 if fps > 45 else 1
     # 너무 크면 장면 수·크기를 줄여 다시
     for st, w in ((step, CLIP_W), (step * 2, CLIP_W), (step * 2, 480)):
         try:
-            count, fps = _write(video, start, stop, st, w, path)
+            count, fps = _write(video, start, stop, st, w, tmp)
         except cv2.error:
             count = 0
-        if count and path.exists() and 0 < path.stat().st_size <= MAX_BYTES:
-            return {"file": path.name, "start": start, "step": st, "count": count, "fps": round(fps / st, 3)}
+        if count and tmp.exists() and 0 < tmp.stat().st_size <= MAX_BYTES:
+            tmp.replace(path)
+            return {"file": path.name, "start": start, "step": st, "count": count, "fps": round(fps / st, 3), "after": AFTER_S}
     try:
-        path.unlink()
+        tmp.unlink()
     except OSError:
         pass
     return None

@@ -202,14 +202,17 @@ def run(folder, redo=False, only=None):
 
 
 def backfill_clips(folder, led, out, max_videos=12):
-    """예전에 처리해 확인용 짧은 영상이 없는 킥에 만들어 준다 (한 번에 몇 개씩 — 실행이 길어지지 않게)."""
+    """예전에 처리해 확인용 짧은 영상이 없는 킥에 만들어 준다 (한 번에 몇 개씩 — 실행이 길어지지 않게).
+    속도가 나온 킥은 짧게 끊긴 옛 영상(after 가 다름)도 새 길이로 다시 만든다."""
     import clip
     import library as lib
     done = 0
     for v in led["videos"].values():
         if done >= max_videos or lib.paused():
             break
-        need = [k for k in v.get("kicks", []) if k.get("kick") and k.get("frame") is not None and "clip" not in k]
+        need = [k for k in v.get("kicks", []) if k.get("kick") and k.get("frame") is not None and (
+            "clip" not in k or (k["clip"] and k["clip"].get("after") != clip.AFTER_S
+                                and k.get("status") in ("A", "B", "review", "manual")))]
         if not need:
             continue
         p = lib.path_of(folder, v)
@@ -217,10 +220,12 @@ def backfill_clips(folder, led, out, max_videos=12):
             continue
         for k in need:
             try:
-                k["clip"] = clip.write_clip(p, k["kick"], int(k["frame"]), out / "clips")
+                old = k.get("clip")
+                k["clip"] = clip.write_clip(p, k["kick"], int(k["frame"]), out / "clips") or (
+                    {**old, "after": clip.AFTER_S} if old else None)
             except Exception as e:
                 print(f"- {v.get('file')} 킥{k['kick']}: 확인용 짧은 영상 실패 ({e})")
-                k["clip"] = None
+                k["clip"] = {**old, "after": clip.AFTER_S} if old else None
         done += 1
     if done:
         print(f"확인용 짧은 영상: 영상 {done}개 만듦")

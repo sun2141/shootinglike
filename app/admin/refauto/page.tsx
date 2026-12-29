@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Clock, Cpu, ExternalLink, EyeOff, Gauge, Loader2, Pencil, RefreshCw, RotateCcw, Scissors, Search, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
+import KickMedia, { type Clip } from "@/components/admin/KickMedia";
 import { useVideoWakeup } from "@/lib/ios-video";
 import { EDGE_STEPS, GOAL_TOO_LITTLE, goalInput, goalSides, goalTapsOk, type GoalMode } from "@/lib/rearview/goal-taps";
 
@@ -264,16 +265,30 @@ export default function RefautoAdminPage() {
     return ids;
   }, [shown, editing]);
 
-  useEffect(() => {
-    for (const id of neededImages) {
-      if (requested.current.has(id)) continue;
+  /** 이미지·짧은 영상 하나 받기. 이미 받았거나 받는 중이면 그대로 둔다. 실패하면 false */
+  const fetchImage = useCallback(
+    async (id: string) => {
+      if (requested.current.has(id)) return true;
       requested.current.add(id);
-      fetch(`/api/admin/refauto/image/${id}`, { headers: headers() })
-        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-        .then((b) => setImages((m) => ({ ...m, [id]: URL.createObjectURL(b) })))
-        .catch(() => requested.current.delete(id));
-    }
-  }, [neededImages, headers]);
+      try {
+        const r = await fetch(`/api/admin/refauto/image/${id}`, { headers: headers() });
+        if (!r.ok) throw new Error(String(r.status));
+        const url = URL.createObjectURL(await r.blob());
+        setImages((m) => ({ ...m, [id]: url }));
+        return true;
+      } catch {
+        requested.current.delete(id);
+        return false;
+      }
+    },
+    [headers]
+  );
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      for (const id of neededImages) void fetchImage(id);
+    });
+  }, [neededImages, fetchImage]);
 
   return (
     <div className="safe-top min-h-screen p-4 sm:p-8">
@@ -403,18 +418,19 @@ export default function RefautoAdminPage() {
             {shown.map((it) => {
               const k = it.kick;
               const img = imageUrl(k?.overlayImageId ?? k?.frameImageId);
+              const clip = (k?.data?.clip as Clip | null | undefined) ?? null;
               const reasons = k ? (k.reasons ?? []) : [it.video.reason ?? ""];
               return (
                 <div key={`${it.video.id}#${k?.kick ?? 0}`} className="glass-card overflow-hidden flex flex-col">
                   {k && (
-                    <div className="aspect-video bg-black flex items-center justify-center">
-                      {img ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={img} alt={`${it.video.file} 킥${k.kick}`} className="w-full h-full object-contain" />
-                      ) : (
-                        <Loader2 className="animate-spin text-gray-600" />
-                      )}
-                    </div>
+                    <KickMedia
+                      alt={`${it.video.file} 킥${k.kick}`}
+                      image={img}
+                      clip={clip}
+                      clipUrl={imageUrl(clip?.imageId)}
+                      tKick={typeof k.data?.t_kick === "number" ? k.data.t_kick : null}
+                      onNeedClip={fetchImage}
+                    />
                   )}
                   <div className="p-4 flex flex-col gap-2">
                     <div className="flex items-start justify-between gap-2">
@@ -730,8 +746,6 @@ function TruthBox({ kick, busy, onSave }: { kick: Kick; busy: boolean; onSave: (
 }
 
 type Tool = "kicker" | "goal" | "ball";
-/** 킥 앞뒤 짧은 영상: start + i*step = i 번째 장면의 원본 프레임 번호 */
-type Clip = { imageId: string; start: number; step: number; count: number; fps: number };
 const NEED: Record<Tool, number> = { kicker: 2, goal: 4, ball: 2 };
 const HINT: Record<Tool, string[]> = {
   kicker: ["키커 발바닥(땅)", "키커 머리 꼭대기"],
