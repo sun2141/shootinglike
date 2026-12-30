@@ -33,7 +33,8 @@ import { adviceOf, type Look } from "@/lib/precheck";
 import { lookAtUrl } from "@/lib/precheck/browser";
 import { byMethod, fieldHome, MPH, type Kick, type Session, type Shot } from "@/lib/field";
 import { dropVideo, heldVideo, patchKick, readField, saveMeasured } from "@/lib/field-client";
-import { bestKey, saveFreekickRecord, syncMyRecords } from "@/lib/my-records";
+import { askToSave, bestKey, memberMark, newRecordKey, saveFreekickRecord, saveLater, syncMyRecords, type FreekickRecord, type SaveState } from "@/lib/my-records";
+import { SaveStrip } from "./SaveStrip";
 
 const BALLS = [
   { id: "5", label: "5호 (중학생 이상)", m: 0.22 },
@@ -105,9 +106,18 @@ export default function FreekickPage() {
   const [sharing, setSharing] = useState(false);
   const phaseRef = useRef<Phase>("pick");
   // 회원이면 다른 기기에서 세운 최고 기록도 '내 최고' 비교에 쓰도록 폰 기록을 맞춘다
+  const openedAs = useRef<string | null>(null);
   useEffect(() => {
+    openedAs.current = memberMark();
     void syncMyRecords();
   }, []);
+  /** 이번 결과를 '내 기록' 에 저장한 상태 (ask: 비회원에게 가입을 권할 때의 이 폰 최고 기록) */
+  const [saving, setSaving] = useState<{ rec: FreekickRecord; state: SaveState | "saving"; ask: number | null } | null>(null);
+  const save = async (rec: FreekickRecord, ask: number | null) => {
+    setSaving({ rec, state: "saving", ask });
+    const state = await saveFreekickRecord(openedAs.current, rec);
+    setSaving((s) => (s?.rec === rec ? { rec, state, ask } : s));
+  };
 
   const [phase, setPhase] = useState<Phase>("pick");
   const [url, setUrl] = useState<string | null>(null);
@@ -839,17 +849,22 @@ export default function FreekickPage() {
         if (ok) dropVideo(field.k.id);
       }
       setAlt(null);
+      setSaving(null);
       if (field) setBest(null); // 현장 기록은 다른 사람의 킥일 수 있어 내 최고 기록에 넣지 않는다
       else if (r.grade !== "failed" && r.grade !== "rough" && r.speedKmh) {
         let prev: number | null = null;
         try {
-          const key = bestKey();
+          const key = bestKey(openedAs.current);
           prev = Number(JSON.parse(localStorage.getItem(key) ?? "null")?.kmh) || null;
           if (!prev || r.speedKmh > prev) localStorage.setItem(key, JSON.stringify({ kmh: Math.round(r.speedKmh), at: Date.now() }));
         } catch {}
         setBest({ prev, isNew: !prev || Math.round(r.speedKmh) > prev });
         // 회원이면 서버 '내 기록'에도 (비회원은 아무것도 보내지 않음)
-        void saveFreekickRecord({ speedKmh: r.speedKmh, speedRange: r.speedRange, distanceM: r.distanceM, elevDeg: r.elevDeg, grade: r.grade });
+        const top = Math.max(prev ?? 0, Math.round(r.speedKmh));
+        void save(
+          { speedKmh: r.speedKmh, speedRange: r.speedRange, distanceM: r.distanceM, elevDeg: r.elevDeg, grade: r.grade, clientKey: newRecordKey(), measuredAt: Date.now() },
+          !openedAs.current && askToSave(top) ? top : null,
+        );
       } else setBest(null);
       setShowNote(false);
       let dj = "";
@@ -1659,6 +1674,18 @@ export default function FreekickPage() {
               </div>
             )}
           </div>
+        )}
+        {phase === "result" && !field && saving && (
+          <SaveStrip
+            state={saving.state}
+            ask={saving.ask}
+            isBest={!!best?.isNew}
+            onRetry={() => void save(saving.rec, saving.ask)}
+            onLater={() => {
+              if (saving.ask) saveLater(saving.ask);
+              setSaving({ ...saving, ask: null });
+            }}
+          />
         )}
       </div>
     </ThumbScreen>

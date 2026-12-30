@@ -9,10 +9,11 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ChevronRight, Loader2, LogOut, Trash2 } from "lucide-react";
+import { ChevronRight, ImageIcon, Loader2, LogOut, Trash2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
-import { readLocalBest, setMemberMark, syncMyRecords, type RecordSummary } from "@/lib/my-records";
+import { deleteMyRecord, forgetMember, readLocalBest, setMemberMark, syncMyRecords, type MyRecord, type RecordSummary } from "@/lib/my-records";
 import { ProgressCard } from "./ProgressCard";
+import { ShareRecord } from "./ShareRecord";
 import { ThumbScreen, btnPrimary, btnSecondary } from "@/components/thumb/ThumbScreen";
 import type { ProviderId } from "@/lib/auth";
 
@@ -35,6 +36,8 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
   const [failedUser, setFailedUser] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [askDelete, setAskDelete] = useState(false);
+  /** 목록에서 고른 기록과, 그 기록으로 하는 일 */
+  const [picked, setPicked] = useState<{ rec: MyRecord; mode: "menu" | "delete" | "share" } | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   // 로그인 상태를 이 기기에 표시해 두고(측정 화면이 서버 저장 여부를 안다), 기록을 맞춘다
@@ -71,13 +74,25 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
     setBusy(null);
   };
 
+  const removeRecord = async (rec: MyRecord) => {
+    if (!user) return;
+    setBusy("record");
+    setErr(null);
+    const d = await deleteMyRecord(user.id, rec);
+    setBusy(null);
+    setPicked(null);
+    if (d) setData(d);
+    else setErr("기록을 지웠는지 확인하지 못했어요. 화면을 다시 열어 확인해 주세요.");
+  };
+
   const remove = async () => {
+    if (!user) return;
     setBusy("delete");
     const r = await authClient.deleteUser();
     setBusy(null);
     setAskDelete(false);
     if (r?.error) return setErr("탈퇴하지 못했어요. 다시 로그인한 뒤 해 주세요.");
-    setMemberMark(null);
+    forgetMember(user.id);
     setData(null);
     await authClient.getSession(); // 화면을 비회원 상태로
   };
@@ -148,6 +163,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
     );
 
   /* ── 회원 ── */
+  if (picked?.mode === "share") return <ShareRecord rec={picked.rec} onClose={() => setPicked(null)} />;
 
   return (
     <ThumbScreen
@@ -167,7 +183,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
       dock={
         askDelete ? (
           <>
-            <p className="break-keep px-1 text-sm text-gray-300">탈퇴하면 서버에 저장된 기록이 모두 지워지고 되돌릴 수 없어요. 이 폰의 최고 기록은 남아요.</p>
+            <p className="break-keep px-1 text-sm text-gray-300">탈퇴하면 서버에 저장된 기록과 이 폰에 있는 이 계정의 최고 기록이 모두 지워지고 되돌릴 수 없어요.</p>
             <button type="button" disabled={!!busy} onClick={remove} className={`${btnSecondary} border-red-400/40 text-red-200`}>
               {busy === "delete" ? <Loader2 size={18} className="animate-spin" /> : <Trash2 size={18} />}
               네, 탈퇴할게요
@@ -176,10 +192,35 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
               취소
             </button>
           </>
+        ) : picked ? (
+          <>
+            <p className="break-keep px-1 text-sm text-gray-300">
+              {fmtDate(picked.rec.measuredAt)} · {Math.round(picked.rec.speedKmh)} km/h
+              {picked.mode === "delete" && " 기록을 지울까요? 되돌릴 수 없어요."}
+            </p>
+            {picked.mode === "delete" ? (
+              <button type="button" disabled={!!busy} onClick={() => void removeRecord(picked.rec)} className={`${btnSecondary} border-red-400/40 text-red-200`}>
+                {busy === "record" ? <Loader2 size={18} className="animate-spin" /> : <Trash2 size={18} />}
+                네, 지울게요
+              </button>
+            ) : (
+              <>
+                <button type="button" onClick={() => setPicked({ rec: picked.rec, mode: "share" })} className={btnPrimary}>
+                  <ImageIcon size={18} /> 공유 카드 만들기
+                </button>
+                <button type="button" onClick={() => setPicked({ rec: picked.rec, mode: "delete" })} className={btnSecondary}>
+                  <Trash2 size={18} /> 이 기록 지우기
+                </button>
+              </>
+            )}
+            <button type="button" disabled={!!busy} onClick={() => setPicked(null)} className={picked.mode === "delete" ? btnPrimary : btnSecondary}>
+              취소
+            </button>
+          </>
         ) : (
           <>
             <Link href="/analyze/freekick" className={`${btnPrimary} justify-between`}>
-              프리킥 재기
+              {data && !data.stats.count ? "첫 프리킥 재기" : "프리킥 재기"}
               <ChevronRight size={20} />
             </Link>
             <div className="flex gap-2 lefty:flex-row-reverse">
@@ -200,10 +241,20 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
         {data ? <ProgressCard data={data} /> : failedUser === user.id ? (
           <p role="alert" className="text-sm text-orange-200">기록을 불러오지 못했어요. 연결을 확인한 뒤 <button className="underline" onClick={() => window.location.reload()}>다시 시도</button></p>
         ) : <Loader2 aria-label="기록 불러오는 중" className="animate-spin" />}
+        {data && data.records.length > 0 && <p className="px-1 text-xs text-gray-400">기록을 누르면 공유하거나 지울 수 있어요.</p>}
         {data && data.records.length > 0 && (
           <ul aria-label="최근 기록 최대 50개" className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-white/[0.03] px-3">
             {data.records.map((r) => (
-              <li key={r.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+              <li key={r.id}>
+                <button
+                  type="button"
+                  aria-pressed={picked?.rec.id === r.id}
+                  onClick={() => {
+                    setAskDelete(false);
+                    setPicked({ rec: r, mode: "menu" });
+                  }}
+                  className={`-mx-3 flex min-h-11 w-[calc(100%+1.5rem)] items-center justify-between gap-3 px-3 text-left text-sm ${picked?.rec.id === r.id ? "bg-white/10" : ""}`}
+                >
                 <span className="text-gray-400">
                   {fmtDate(r.measuredAt)}
                   {r.source === "device-best" && <span className="ml-1.5 text-[11px] text-gray-500">가입 전 기록</span>}
@@ -211,6 +262,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
                 <span className="font-mono font-bold">
                   {Math.round(r.speedKmh)} <span className="text-xs font-normal text-gray-400">km/h</span>
                 </span>
+                </button>
               </li>
             ))}
           </ul>

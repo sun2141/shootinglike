@@ -68,30 +68,48 @@ export function setMemberMark(id: string | null) {
   } catch {}
 }
 
-const newKey = () => `fk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+export const newRecordKey = () => `fk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-async function post(memberId: string, body: Record<string, unknown>) {
+/**
+ * 저장 결과. 'saved' 일 때만 화면에 '저장됨' 을 보여 준다.
+ * guest: 비회원이라 보내지 않음 · login: 로그인이 풀림 · account: 화면을 연 뒤 다른 계정으로 바뀜 · failed: 연결 등
+ */
+export type SaveState = "saved" | "guest" | "login" | "account" | "failed";
+
+async function post(memberId: string, body: Record<string, unknown>): Promise<SaveState> {
   const res = await fetch("/api/me/records", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...body, memberId }),
   });
-  if (res.status === 401 && memberMark() === memberId) setMemberMark(null);
-  return res.ok;
+  if (res.ok) return "saved";
+  if (res.status === 409) return "account";
+  if (res.status !== 401) return "failed";
+  if (memberMark() === memberId) setMemberMark(null);
+  return "login";
 }
 
-/** 측정 하나를 서버에 저장 (회원일 때만, 실패해도 조용히) */
-export async function saveFreekickRecord(r: {
+export type FreekickRecord = {
   speedKmh: number;
   speedRange: [number, number] | null;
   distanceM: number | null;
   elevDeg: number | null;
   grade: string;
-}) {
-  const memberId = memberMark();
-  if (!memberId) return;
+  clientKey: string;
+  measuredAt: number;
+};
+
+/**
+ * 측정 하나를 서버에 저장 (회원일 때만).
+ * memberId 는 측정 화면을 열 때의 회원이다. 그 사이 다른 탭에서 계정이 바뀌었으면 보내지 않는다.
+ * 같은 clientKey 로 다시 부르면 한 번만 저장된다 ('다시 저장').
+ */
+export async function saveFreekickRecord(memberId: string | null, r: FreekickRecord): Promise<SaveState> {
+  if (!memberId) return "guest";
+  const now = memberMark();
+  if (now !== memberId) return now ? "account" : "login";
   try {
-    await post(memberId, {
+    return await post(memberId, {
       kind: "freekick",
       speedKmh: r.speedKmh,
       speedLo: r.speedRange?.[0] ?? null,
@@ -99,9 +117,49 @@ export async function saveFreekickRecord(r: {
       distM: r.distanceM,
       elevDeg: r.elevDeg,
       grade: r.grade,
-      clientKey: newKey(),
-      measuredAt: Date.now(),
+      clientKey: r.clientKey,
+      measuredAt: r.measuredAt,
     });
+  } catch {
+    return "failed";
+  }
+}
+
+/** 서버 기록 하나 지우기. 이 폰의 최고 기록이 바로 그 기록이면 남은 서버 최고로 내린다. */
+export async function deleteMyRecord(memberId: string, rec: MyRecord): Promise<RecordSummary | null> {
+  try {
+    const res = await fetch(`/api/me/records?id=${encodeURIComponent(rec.id)}`, { method: "DELETE" });
+    if (!res.ok) return null;
+    const local = readLocalBest(memberId);
+    const wasBest = !!local && local.kmh <= Math.round(rec.speedKmh);
+    if (wasBest) localStorage.removeItem(bestKey(memberId));
+    return await syncMyRecords(); // 서버 최고가 있으면 폰 최고도 다시 채운다
+  } catch {
+    return null;
+  }
+}
+
+/** 탈퇴: 이 폰에 남아 있는 그 계정의 기록도 지운다 */
+export function forgetMember(memberId: string) {
+  try {
+    localStorage.removeItem(bestKey(memberId));
+    localStorage.removeItem(bestKey(memberId) + ":pending");
+  } catch {}
+  if (memberMark() === memberId) setMemberMark(null);
+}
+
+/* 비회원 결과 화면의 '이 폰의 최고 기록을 계정에 저장할까요?' — '나중에' 를 누르면 최고가 바뀔 때까지 묻지 않는다 */
+const LATER_KEY = "kg-save-later";
+export function askToSave(bestKmh: number) {
+  try {
+    return Number(localStorage.getItem(LATER_KEY)) !== bestKmh;
+  } catch {
+    return false;
+  }
+}
+export function saveLater(bestKmh: number) {
+  try {
+    localStorage.setItem(LATER_KEY, String(bestKmh));
   } catch {}
 }
 
@@ -128,7 +186,7 @@ export async function syncMyRecords(): Promise<RecordSummary | null> {
         kind: "freekick", speedKmh: guest.kmh, clientKey: `device-best-${guest.at ?? guest.kmh}`,
         source: "device-best", measuredAt: guest.at ?? Date.now(),
       });
-      if (saved && localStorage.getItem(pending) === rawPending) {
+      if (saved === "saved" && localStorage.getItem(pending) === rawPending) {
         localStorage.removeItem(pending);
       }
     }

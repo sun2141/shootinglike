@@ -43,6 +43,7 @@ export function ProgressCard({ data }: { data: RecordSummary }) {
               <text x="32" y="91" fill="#a8b3c3" fontSize="10">{date(recent[0].measuredAt)}</text>
               <text x="288" y="91" textAnchor="end" fill="#dce5ef" fontSize="10">최근 {speeds[speeds.length-1].toFixed(1)} km/h</text>
             </svg>
+            {delta === null && <p className="mt-1 break-keep text-xs text-gray-300">{10 - speeds.length}번 더 재면 최근 5회와 직전 5회를 비교해요.</p>}
           </>
         )}
       </div>

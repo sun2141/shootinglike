@@ -113,14 +113,10 @@ export function getAuth(): Auth | null {
   return g.__kgAuth;
 }
 
-/** 로그인한 회원 (없거나 로그인이 꺼져 있으면 null) */
+/** 로그인한 회원 (없거나 로그인이 꺼져 있으면 null). DB 오류는 던진다 — 로그아웃과 구별해야 한다 */
 export async function getMember(headers: Headers) {
   const auth = getAuth();
   if (!auth) return null;
-  try {
-    const s = await auth.api.getSession({ headers });
-    return s?.user ?? null;
-  } catch {
-    return null;
-  }
+  const s = await auth.api.getSession({ headers });
+  return s?.user ?? null;
 }

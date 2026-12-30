@@ -31,9 +31,19 @@ const select = {
   measuredAt: true,
 } as const;
 
+/** 회원, 또는 그대로 돌려줄 응답: 로그인 안 함 401, 확인 실패 503 (화면이 로그아웃으로 처리하지 않게) */
+async function member(req: Request) {
+  try {
+    const me = await getMember(req.headers);
+    return me ?? NextResponse.json({ error: "login_required" }, { status: 401, headers: noStore });
+  } catch {
+    return NextResponse.json({ error: "unavailable" }, { status: 503, headers: noStore });
+  }
+}
+
 export async function GET(req: Request) {
-  const me = await getMember(req.headers);
-  if (!me) return NextResponse.json({ error: "login_required" }, { status: 401, headers: noStore });
+  const me = await member(req);
+  if (me instanceof NextResponse) return me;
   const prisma = getPrisma();
   const where = { memberId: me.id, kind: "freekick" };
   const [best, records, groups] = await Promise.all([
@@ -51,8 +61,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const me = await getMember(req.headers);
-  if (!me) return NextResponse.json({ error: "login_required" }, { status: 401, headers: noStore });
+  const me = await member(req);
+  if (me instanceof NextResponse) return me;
   let b: Record<string, unknown>;
   try {
     b = await req.json();
@@ -90,8 +100,8 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const me = await getMember(req.headers);
-  if (!me) return NextResponse.json({ error: "login_required" }, { status: 401, headers: noStore });
+  const me = await member(req);
+  if (me instanceof NextResponse) return me;
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id_required" }, { status: 400, headers: noStore });
   const { count } = await getPrisma().memberRecord.deleteMany({ where: { id, memberId: me.id } });
