@@ -11,7 +11,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { ChevronRight, Loader2, LogOut, Trash2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
-import { readLocalBest, setMemberMark, syncMyRecords, type MyRecord } from "@/lib/my-records";
+import { readLocalBest, setMemberMark, syncMyRecords, type RecordSummary } from "@/lib/my-records";
+import { ProgressCard } from "./ProgressCard";
 import { ThumbScreen, btnPrimary, btnSecondary } from "@/components/thumb/ThumbScreen";
 import type { ProviderId } from "@/lib/auth";
 
@@ -26,10 +27,12 @@ const noop = () => () => {};
 export function MyRecords({ providers }: { providers: ProviderId[] }) {
   const { data: session, isPending } = authClient.useSession();
   const user = session?.user ?? null;
-  const localBest = useSyncExternalStore(noop, () => readLocalBest()?.kmh ?? 0, () => 0);
+  const localBest = useSyncExternalStore(noop, () => readLocalBest(null)?.kmh ?? 0, () => 0);
   const loginError = useSyncExternalStore(noop, () => new URLSearchParams(window.location.search).has("error"), () => false);
 
-  const [data, setData] = useState<{ best: MyRecord | null; records: MyRecord[] } | null>(null);
+  const [summary, setData] = useState<RecordSummary | null>(null);
+  const data = summary?.memberId === user?.id ? summary : null;
+  const [failedUser, setFailedUser] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [askDelete, setAskDelete] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -40,7 +43,11 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
     setMemberMark(user?.id ?? null);
     if (!user) return;
     let alive = true;
-    void syncMyRecords().then((d) => alive && setData(d ?? { best: null, records: [] }));
+    void syncMyRecords().then((d) => {
+      if (!alive) return;
+      setData(d);
+      setFailedUser(d ? null : user.id);
+    });
     return () => {
       alive = false;
     };
@@ -141,7 +148,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
     );
 
   /* ── 회원 ── */
-  const best = data?.best ? Math.round(data.best.speedKmh) : null;
+
   return (
     <ThumbScreen
       back={back}
@@ -188,11 +195,13 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
         )
       }
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pb-2">
         {err && <p className="rounded-xl border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">{err}</p>}
-        <BestCard label="내 최고 기록" kmh={data ? best : null} loading={!data} empty="아직 저장된 기록이 없어요." />
+        {data ? <ProgressCard data={data} /> : failedUser === user.id ? (
+          <p role="alert" className="text-sm text-orange-200">기록을 불러오지 못했어요. 연결을 확인한 뒤 <button className="underline" onClick={() => window.location.reload()}>다시 시도</button></p>
+        ) : <Loader2 aria-label="기록 불러오는 중" className="animate-spin" />}
         {data && data.records.length > 0 && (
-          <ul className="min-h-0 flex-1 divide-y divide-white/10 overflow-y-auto rounded-2xl border border-white/10 bg-white/[0.03] px-3">
+          <ul aria-label="최근 기록 최대 50개" className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-white/[0.03] px-3">
             {data.records.map((r) => (
               <li key={r.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
                 <span className="text-gray-400">

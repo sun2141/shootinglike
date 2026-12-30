@@ -35,11 +35,19 @@ export async function GET(req: Request) {
   const me = await getMember(req.headers);
   if (!me) return NextResponse.json({ error: "login_required" }, { status: 401, headers: noStore });
   const prisma = getPrisma();
-  const [best, records] = await Promise.all([
-    prisma.memberRecord.findFirst({ where: { memberId: me.id, kind: "freekick" }, orderBy: [{ speedKmh: "desc" }, { measuredAt: "asc" }], select }),
-    prisma.memberRecord.findMany({ where: { memberId: me.id }, orderBy: { measuredAt: "desc" }, take: 50, select }),
+  const where = { memberId: me.id, kind: "freekick" };
+  const [best, records, groups] = await Promise.all([
+    prisma.memberRecord.findFirst({ where, orderBy: [{ speedKmh: "desc" }, { measuredAt: "asc" }], select }),
+    prisma.memberRecord.findMany({ where, orderBy: [{ measuredAt: "desc" }, { id: "desc" }], take: 50, select }),
+    prisma.memberRecord.groupBy({ by: ["source"], where, _count: true, _avg: { speedKmh: true } }),
   ]);
-  return NextResponse.json({ memberId: me.id, best, records }, { headers: noStore });
+  const measured = groups.find(g => g.source === "measure");
+  const stats = {
+    count: measured?._count ?? 0,
+    average: measured?._avg.speedKmh ?? null,
+    hasImported: groups.some(g => g.source === "device-best"),
+  };
+  return NextResponse.json({ memberId: me.id, best, records, stats }, { headers: noStore });
 }
 
 export async function POST(req: Request) {
