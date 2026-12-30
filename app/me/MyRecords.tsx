@@ -8,6 +8,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { ChevronRight, Loader2, LogOut, Trash2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { readLocalBest, setMemberMark, syncMyRecords, type MyRecord } from "@/lib/my-records";
@@ -115,6 +116,9 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
                   {PROVIDER[p].label}
                 </button>
               ))}
+              {providers.includes("naver") && process.env.NEXT_PUBLIC_NAVER_REVIEW === "1" && (
+                <p className="text-center text-xs text-gray-300">네이버는 검수 전이라 등록자와 테스트 멤버만 이용할 수 있어요.</p>
+              )}
               <p className="break-keep px-1 text-center text-[11px] leading-snug text-gray-500 lefty:text-center">
                 별명과 프로필 사진만 받아요. 이메일·전화번호는 받지 않아요. ·{" "}
                 <Link href="/privacy" className="underline">
@@ -144,7 +148,13 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
       top={
         <>
           <h1 className="text-2xl font-bold">내 기록</h1>
-          <p className="mt-1 text-sm text-gray-400">{user.name}님 · 기록이 서버에 저장돼요</p>
+          <div className="mt-1 flex items-center gap-2 text-sm text-gray-300">
+            {user.image?.startsWith("https://") && (
+              <Image src={user.image} alt="" width={32} height={32} unoptimized referrerPolicy="no-referrer"
+                className="size-8 shrink-0 rounded-full object-cover" onError={(e) => { e.currentTarget.hidden = true; }} />
+            )}
+            <p className="min-w-0 break-words">{user.name}님 · 기록이 서버에 저장돼요</p>
+          </div>
         </>
       }
       dock={
