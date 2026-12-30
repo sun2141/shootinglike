@@ -280,6 +280,8 @@ NEW = ("cam", "calib", "fit", "track", "track_points", "ball_px", "goal", "track
 def store(v, k, r, info, code, out):
     """측정 결과를 원장 킥에 적는다. 확정 킥의 값·판정은 바꾸지 않는다."""
     app = {"code": code, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    if (k.get("app") or {}).get("was"):
+        app["was"] = k["app"]["was"]
     k["app"] = app
     if info:
         k["camera_motion_px"] = k.get("camera_motion_px") if k.get("camera_motion_px") is not None else info["motion"]
@@ -316,6 +318,9 @@ def restore(k):
         for x in NEW:
             k.pop(x, None)
         k.update(was, source="auto")
+    elif was:
+        k["app"] = {"was": was}         # 사람이 확정·제외했다 → 앱으로 재기 전의 기록은 남긴다
+        return
     k.pop("app", None)
 
 
@@ -332,7 +337,7 @@ def pending(led, code):
             retry = k.get("status") == "auto_excluded" and not lens_unknown(v) and lib.nfc(v["file"]) not in split      # 직접 찍은 영상은 자동 제외됐어도 다시 재 본다
             if k.get("status") in OPEN or retry or k.get("source") == "app" and k.get("status") == "B":
                 todo.append((0 if not str(v["file"]).startswith("yt_") else 1, v, k))
-            elif k.get("status") in SURE and k.get("fit") and k.get("source") != "app" and not (app.get("was")):
+            elif k.get("status") in SURE and k.get("fit") and k.get("source") != "app":     # 앱 값을 사람이 확정한 킥도 (방법별 값을 남긴다)
                 todo.append((2, v, k))
     todo.sort(key=lambda x: x[0])
     return [(v, k) for _, v, k in todo]
