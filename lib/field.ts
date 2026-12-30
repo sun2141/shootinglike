@@ -4,6 +4,7 @@
  * 영상은 올리지 않는다. 서버에는 숫자와 공 궤적 좌표만 남는다.
  */
 import type { GoalKind } from "./rearview/camera";
+import type { Methods } from "./rearview/method";
 
 export const FIELD_KEY = "field:";
 /** 스피드건과 이만큼 안이면 맞은 것으로 본다 (손촬영 테스트·실험실과 같은 기준) */
@@ -23,7 +24,13 @@ export type AppResult = {
   noGoal: boolean;
   why: string | null;
   at: string;
+  /** 방법마다의 속도 — flight: 궤적만, arrival: 골망·골대에 닿은 순간까지 (못 찾았으면 null). 2026-12-30 전 기록에는 없다 (그때 값은 flight) */
+  by?: { used: "flight" | "arrival"; flight: number; arrival: number | null; hitS: number | null } | null;
 };
+export function byMethod(m: Methods | null | undefined, tKick: number | null): AppResult["by"] {
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  return m ? { used: m.used, flight: r1(m.flight.kmh), arrival: m.arrival && r1(m.arrival.kmh), hitS: m.hit && tKick !== null ? Math.round((m.hit.t - tKick) * 1000) / 1000 : null } : null;
+}
 /** 다른 AI 가 직접 계산해 볼 수 있는 좌표 */
 export type Shot = {
   w: number;
@@ -135,6 +142,39 @@ export function statsOf(kicks: Kick[]): FieldStats {
     pairs,
   };
 }
+export type MethodId = "arrival" | "flight" | "noGoal";
+export const METHOD_KO: Record<MethodId, string> = { arrival: "골망에 닿는 시간까지", flight: "공 궤적만 (전 방법)", noGoal: "골대 없이 공 크기로" };
+/** 방법을 가리는 데 이만큼은 모여야 한다 */
+export const METHOD_N = 10;
+export type MethodStats = {
+  /** 견준 킥 수 — 방법마다 같은 킥이다 */
+  n: number;
+  /** 평균 오차가 작은 것부터 */
+  rows: { id: MethodId; mean: number; bias: number; within: number }[];
+  /** 차이가 우연이라고 보기 어려울 때만. 아니면 null */
+  best: MethodId | null;
+};
+/** 같은 킥에서 방법끼리 견준다. 닿는 시간을 못 쓴 킥은 두 방법의 값이 같아서 뺀다 */
+export function methodStats(kicks: Kick[]): MethodStats {
+  const ks = kicks.filter((k) => !k.del && !k.out && k.gun && k.app?.kmh && k.app.by?.arrival);
+  const val = (k: Kick, id: MethodId) => (id === "noGoal" ? k.alt : k.app!.by![id]);
+  // 골대 없이 잰 값은 사람이 따로 눌러야 생긴다 → 모든 킥에 있을 때만 함께 견준다
+  const ids: MethodId[] = ["arrival", "flight", ...(ks.length && ks.every((k) => k.alt) ? (["noGoal"] as const) : [])];
+  const errs = new Map(ids.map((id) => [id, ks.map((k) => val(k, id)! / k.gun! - 1)]));
+  const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  if (!ks.length) return { n: 0, rows: [], best: null };
+  const rows = ids
+    .map((id) => ({ id, mean: avg(errs.get(id)!.map(Math.abs)), bias: avg(errs.get(id)!), within: errs.get(id)!.filter((e) => Math.abs(e) <= OK_ERR).length }))
+    .sort((a, b) => a.mean - b.mean);
+  // 킥마다 두 방법의 오차 차이: 평균이 그 오차(95%)보다 커야 한쪽이 낫다고 한다
+  const wins = rows.slice(1).every((r) => {
+    const d = ks.map((_, i) => Math.abs(errs.get(r.id)![i]) - Math.abs(errs.get(rows[0].id)![i]));
+    const m = avg(d);
+    return m > 2 * Math.sqrt(d.reduce((x, y) => x + (y - m) ** 2, 0) / (d.length - 1) / d.length);
+  });
+  return { n: ks.length, rows, best: ks.length >= METHOD_N && wins ? rows[0].id : null };
+}
+export const overallMethods = (all: Session[]) => methodStats(sessionsOf(all, false).filter((s) => s.aim === "line").flatMap((s) => s.kicks));
 /** 지우지 않은 실제 기록 / 연습 기록 */
 export const sessionsOf = (all: Session[], practice: boolean) => all.filter((s) => !s.del && !!s.practice === practice);
 export const fieldHome = (practice?: boolean) => (practice ? { href: "/admin/field/practice", back: "연습 기록" } : { href: "/admin/field", back: "현장 기록" });
@@ -195,6 +235,11 @@ function cleanShot(v: unknown): Shot | null {
     track: o.track.slice(0, 120).flatMap((p) => (px(p, 3) ? [p] : [])),
   };
 }
+function cleanBy(v: unknown): AppResult["by"] {
+  const o = v as NonNullable<AppResult["by"]> | null;
+  const flight = n(o?.flight, 1, 400);
+  return o && flight ? { used: o.used === "arrival" ? "arrival" : "flight", flight, arrival: n(o.arrival, 1, 400), hitS: n(o.hitS, 0, 10) } : null;
+}
 function cleanKick(v: unknown): Kick | null {
   const o = v as Kick | null;
   if (!o || typeof o !== "object" || !SESSION_ID.test(String(o.id))) return null;
@@ -204,7 +249,7 @@ function cleanKick(v: unknown): Kick | null {
   const who = s(o.ai?.who, 20), aiKmh = n(o.ai?.kmh, 5, 250);
   return {
     id: o.id, at, u, gun: n(o.gun, 5, 250), out: o.out === true, del: o.del === true, alt: n(o.alt, 1, 400),
-    app: a && typeof a === "object" ? { kmh: n(a.kmh, 1, 400), lo: n(a.lo, 0, 500), hi: n(a.hi, 0, 500), grade: s(a.grade, 20) ?? "failed", distM: n(a.distM, 0, 200), elevDeg: n(a.elevDeg, -90, 90), noGoal: a.noGoal === true, why: s(a.why, 200), at: iso(a.at) ?? at } : null,
+    app: a && typeof a === "object" ? { kmh: n(a.kmh, 1, 400), lo: n(a.lo, 0, 500), hi: n(a.hi, 0, 500), grade: s(a.grade, 20) ?? "failed", distM: n(a.distM, 0, 200), elevDeg: n(a.elevDeg, -90, 90), noGoal: a.noGoal === true, by: cleanBy(a.by), why: s(a.why, 200), at: iso(a.at) ?? at } : null,
     ai: who && aiKmh ? { who, kmh: aiKmh } : null,
     shot: cleanShot(o.shot),
     video: o.video ? { name: s(o.video.name, 120) ?? "", at: iso(o.video.at) } : null,

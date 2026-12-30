@@ -5,11 +5,11 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ChevronDown, Delete, Film, Loader2, Play, Settings2 } from "lucide-react";
 import { AskAI, PasteSpeed } from "@/components/admin/AskAI";
-import { errColor, ErrorPlot, FieldSummary, signed, SyncNote } from "@/components/admin/field";
+import { errColor, ErrorPlot, FieldSummary, MethodCompare, signed, SyncNote } from "@/components/admin/field";
 import { LabError, LabHead, LabPage } from "@/components/admin/lab";
 import { readCaptureInfo } from "@/lib/capture-info";
 import { blindPrompt, reviewPrompt } from "@/lib/cross-check";
-import { errOf, fieldHome, liveKicks, matchVideos, MPH, statsOf, type Kick, type Session } from "@/lib/field";
+import { errOf, fieldHome, liveKicks, matchVideos, METHOD_KO, methodStats, MPH, statsOf, type Kick, type Session } from "@/lib/field";
 import { addKick, heldVideo, holdVideo, patchKick, saveSession, syncField, useField } from "@/lib/field-client";
 
 /** 현장 하나: '숫자 넣기'(찰 때마다) 와 '영상과 견주기'(끝나고) */
@@ -230,6 +230,7 @@ function Compare({ s }: { s: Session }) {
       <section className="glass-card flex flex-col gap-3 p-4">
         <FieldSummary s={st} />
         <ErrorPlot s={st} label={no} />
+        <MethodCompare m={methodStats(s.kicks)} />
       </section>
       {next && (
         <Link href={`/analyze/freekick?field=${s.id}&kick=${next.id}`} className="flex min-h-16 items-center justify-center gap-2 rounded-2xl bg-[var(--color-neon-green)] text-lg font-extrabold text-black active:scale-[0.98]">
@@ -336,6 +337,7 @@ function Row({ s, k, n, open, onOpen }: { s: Session; k: Kick; n: number; open: 
               <h3 className="text-sm font-semibold">교차 검증</h3>
               <dl className="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 text-sm">
                 <Line label={`앱 (${app.lo && app.hi ? `${inUnit(app.lo, s)}~${inUnit(app.hi, s)}` : "범위 없음"})`} v={app.kmh} gun={k.gun} s={s} />
+                {app.by?.arrival && <Line label={`앱, ${METHOD_KO[app.by.used === "arrival" ? "flight" : "arrival"]}`} v={app.by.used === "arrival" ? app.by.flight : app.by.arrival} gun={k.gun} s={s} />}
                 {k.alt && <Line label="앱, 골대 없이 계산" v={k.alt} gun={k.gun} s={s} />}
                 {k.ai && <Line label={k.ai.who} v={k.ai.kmh} gun={k.gun} s={s} />}
               </dl>

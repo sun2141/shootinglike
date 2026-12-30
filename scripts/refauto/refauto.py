@@ -9,6 +9,7 @@
 결과는 <영상 폴더>/_refauto/ 에 쌓인다:
     ledger.json      전체 원장 (영상별·킥별 모든 값)
     references.csv   확정(A)·추정(B) 레퍼런스 표
+    methods.csv      계산 방법마다의 속도 (실제 속도를 적으면 방법마다의 오차)
     overlays/*.jpg   보정·궤적 확인 이미지
 영상 옆에 <영상이름>.json 을 두면 기본값 대신 쓴다 (예: {"kicker_cm": 182, "goal": "youth", "ball": 4}).
 """
@@ -197,6 +198,11 @@ def run(folder, redo=False, only=None):
     except Exception:
         traceback.print_exc()                      # 정리가 실패해도 분석 결과 저장·업로드는 계속한다
     save_ledger(out, led)
+    try:
+        import methods                             # 계산 방법마다의 속도 표 (methods.csv)
+        methods.write(led, out)
+    except Exception:
+        traceback.print_exc()
     summary(led)
     return done
 

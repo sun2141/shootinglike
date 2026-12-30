@@ -31,7 +31,7 @@ import { chooseLens, lensKey, loadProfiles, type LensChoice } from "@/lib/lens/p
 import { useVideoErrorRetry, useVideoWakeup, videoUrlFor } from "@/lib/ios-video";
 import { adviceOf, type Look } from "@/lib/precheck";
 import { lookAtUrl } from "@/lib/precheck/browser";
-import { fieldHome, MPH, type Kick, type Session, type Shot } from "@/lib/field";
+import { byMethod, fieldHome, MPH, type Kick, type Session, type Shot } from "@/lib/field";
 import { dropVideo, heldVideo, patchKick, readField, saveMeasured } from "@/lib/field-client";
 import { bestKey, saveFreekickRecord, syncMyRecords } from "@/lib/my-records";
 
@@ -833,7 +833,7 @@ export default function FreekickPage() {
         saveMeasured(
           field.s.id,
           field.k.id,
-          { kmh: ok ? px(r.speedKmh!) : null, lo: ok && r.speedRange ? px(r.speedRange[0]) : null, hi: ok && r.speedRange ? px(r.speedRange[1]) : null, grade: r.grade, distM: r.distanceM, elevDeg: r.elevDeg, noGoal: !!r.noGoal, why: ok ? null : (r.reasons[0] ?? null), at: new Date().toISOString() },
+          { kmh: ok ? px(r.speedKmh!) : null, lo: ok && r.speedRange ? px(r.speedRange[0]) : null, hi: ok && r.speedRange ? px(r.speedRange[1]) : null, grade: r.grade, distM: r.distanceM, elevDeg: r.elevDeg, noGoal: !!r.noGoal, why: ok ? null : (r.reasons[0] ?? null), at: new Date().toISOString(), by: byMethod(r.methods, r.tKick) },
           shot,
         );
         if (ok) dropVideo(field.k.id);
@@ -867,6 +867,7 @@ export default function FreekickPage() {
           grade: r.grade,
           speed: r.speedKmh && +r.speedKmh.toFixed(1),
           range: r.speedRange?.map((x) => +x.toFixed(1)),
+          methods: r.methods && { used: r.methods.used, flight: +r.methods.flight.kmh.toFixed(1), arrival: r.methods.arrival && +r.methods.arrival.kmh.toFixed(1), hit: r.methods.hit },
           elev: r.elevDeg && +r.elevDeg.toFixed(1),
           dist: r.distanceM && +r.distanceM.toFixed(2),
           tKick: r.tKick && +r.tKick.toFixed(3),

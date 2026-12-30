@@ -26,6 +26,8 @@ interface Job {
   goalKind: "adult" | "youth";
   ballM: number;
   goal?: { pts: (Pt | null)[]; modes: GoalMode[] } | null;
+  /** 사람이 장면을 보고 적은, 공이 골망·골대에 닿은 순간 (없으면 앱이 스스로 찾는다) */
+  hit?: { t: number; at: "net" | "frame" } | null;
   /** 킥별로 나눈 영상에 적어 둔 골대. 자동 찾기가 확실하지 않을 때만 쓴다. 있으면 공 자리도 적어 둔 것이다 */
   given?: { pts: (Pt | null)[]; modes: GoalMode[] } | null;
 }
@@ -38,6 +40,8 @@ const KICK_TOL = 0.35;
 const AGREE = 0.12;
 const MAX_TRIES = 3;
 const ok = (r: RearviewResult | null): r is RearviewResult & { speedKmh: number } => !!r && r.grade !== "failed" && r.speedKmh !== null;
+/** 골대 없이 잰 값과 견줄 때는 같은 방법(궤적만)끼리 */
+const flightKmh = (r: RearviewResult & { speedKmh: number }) => r.methods?.flight.kmh ?? r.speedKmh;
 const near = (a: number, b: number) => Math.abs(a / b - 1) <= AGREE;
 
 async function run(job: Job) {
@@ -89,7 +93,7 @@ async function run(job: Job) {
 
   const measure = async (b: (typeof balls)[0], g: Job["goal"]): Promise<RearviewResult> => {
     const gi = g ? goalInput(g.pts, g.modes) : { goal: [null, null, null, null], lines: undefined };
-    const r = await analyzeRearview(src, { tapTime: b.t, goal: gi.goal, goalLines: gi.lines, aim: g ? undefined : job.aim, goalKind: job.goalKind, ball: b, ballM: job.ballM, heights: [], focalPrior });
+    const r = await analyzeRearview(src, { tapTime: b.t, goal: gi.goal, goalLines: gi.lines, aim: g ? undefined : job.aim, goalKind: job.goalKind, ball: b, ballM: job.ballM, heights: [], focalPrior, hit: (g && job.hit) || undefined });
     if (ok(r) && job.tKick !== null && (r.tKick === null || Math.abs(r.tKick - job.tKick) > KICK_TOL)) return { ...r, grade: "failed", reasons: ["찬 순간이 맞지 않음"] };
     return r;
   };
@@ -104,7 +108,7 @@ async function run(job: Job) {
     // 다른 방법으로 한 번 더: 골대를 쓰지 않고
     const without = await measure(b, null);
     last = withGoal && sure ? withGoal : without;
-    const agree = ok(withGoal) && ok(without) ? near(withGoal.speedKmh, without.speedKmh) : null;
+    const agree = ok(withGoal) && ok(without) ? near(flightKmh(withGoal), without.speedKmh) : null;
     let pick: RearviewResult | null = null;
     let how = "";
     if (ok(withGoal) && sure) [pick, how] = [withGoal, job.goal ? "manual" : "sure"];
@@ -123,7 +127,7 @@ async function run(job: Job) {
     const c = pick.calib!.cam;
     const sh = pick.anchor?.shift ?? [0, 0];
     return {
-      grade: pick.grade, reasons: pick.reasons, speedKmh: pick.speedKmh, speedRange: pick.speedRange, elevDeg: pick.elevDeg, distanceM: pick.distanceM,
+      grade: pick.grade, reasons: pick.reasons, speedKmh: pick.speedKmh, speedRange: pick.speedRange, methods: pick.methods ?? null, elevDeg: pick.elevDeg, distanceM: pick.distanceM,
       goalHow: how, noGoalKmh: ok(without) ? without.speedKmh : null, againKmh: again, noGoal: !!pick.noGoal,
       goalCross: pick.goalCross, tKick: pick.tKick, motionPx: pick.cameraMotionPx,
       ball: b, goal: how === "none" ? null : goal, anchorT: pick.anchor?.t ?? b.t, shift: sh,

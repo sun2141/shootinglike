@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "virtual-lab"))
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "refauto" / "measure-kick.mts"
-RULE = "1"                      # 이 파일·measure-kick.mts 의 판정 규칙이 바뀌면 올린다 → 전부 다시 잰다
+RULE = "2"                      # 이 파일·measure-kick.mts 의 판정 규칙이 바뀌면 올린다 → 전부 다시 잰다
 BEFORE_S, AFTER_S = 2.2, 3.6    # 잘라 낼 구간 (킥 앞뒤, 초)
 BUDGET_S = 240                  # 한 번 실행에 쓰는 시간 (launchd 가 5분마다 부른다)
 MARK = "앱 측정"                 # 이유 문장 앞머리
@@ -185,6 +185,9 @@ def run_job(clip, tmp, job, k, meta, mk, s, moving, t0, W):
     info = {"motion": round(float(moving), 1), "t0": t0, "scale": s, "size": W}
     job = {**job, "clip": str(clip), "goalKind": meta.get("goal") if meta.get("goal") in ("adult", "youth") else "adult",
            "ballM": pipeline.BALL_M.get(int(meta.get("ball") or 5), 0.22), "goal": manual_goal(k, mk, s) if moving <= 4 else None}
+    hit = mk.get("hit") or (meta.get("kick") or {}).get("hit")      # 사람이 장면을 보고 적은, 골망·골대에 닿은 순간 (원본 영상 시각)
+    if hit:
+        job["hit"] = {"t": hit["t"] - t0, "at": hit.get("at", "net")}
     jp = Path(tmp) / "job.json"
     jp.write_text(json.dumps(job, default=float), encoding="utf-8")
     npx, bad = lab.node()
@@ -213,25 +216,40 @@ def lens_unknown(v):
 HOW = {"manual": "사람이 찍은 골대로", "sure": "자동으로 찾은 골대로", "given": "나눌 때 적어 둔 골대로", "agree": "골대로 잰 값과 골대 없이 잰 값이 맞음", "none": "골대 없이 공 크기로"}
 
 
+def methods_of(r, t0):
+    """방법마다의 속도 → 원장에 남길 모양. flight: 궤적만 (옛 방법), arrival: 골망에 닿은 순간까지, no_goal: 골대 없이."""
+    m = r.get("methods")
+    if not m:
+        return None
+    one = lambda x: x and {"kmh": round(x["kmh"], 1), "lo": round(x["lo"], 1), "hi": round(x["hi"], 1), "elev": round(x["elevDeg"], 1)}
+    h = m["hit"]
+    return {"used": m["used"], "flight": one(m["flight"]), "arrival": one(m["arrival"]), "no_goal": round(r["noGoalKmh"], 1) if r.get("noGoalKmh") else None,
+            "hit": h and {"t": round(h["t"] + t0, 3), "after_kick": round(h["t"] - r["tKick"], 3), "at": h["at"], "given": h["given"]}}
+
+
 def judge(r, speed0=None, split=False):
     """앱 결과 → (판정, 이유). 틀린 값을 정상으로 보이지 않게, 다른 방법이나 다른 장면으로 한 번 더 맞은 것만 '추정'.
     split: 킥별로 나눈 영상. 화질이 낮고 원본 렌즈를 몰라, 골대가 확실해도 골대 없이 잰 값과 맞아야 '추정'."""
     lo, hi = r["speedRange"]
+    m = r.get("methods") or {}
+    v = m["flight"]["kmh"] if m else r["speedKmh"]      # 다른 값과 맞는지는 같은 방법(궤적만)끼리 본다
     why = [f"{MARK}: {HOW[r['goalHow']]} 계산 ({lo:.0f}~{hi:.0f} km/h)"]
     if split:
         why.append("원본 렌즈를 몰라 보통 폰 화각으로 보고 계산함")
+    if m.get("used") == "arrival":
+        why.append(f"공이 {'골대' if m['hit']['at'] == 'frame' else '골망'}에 닿은 순간까지 써서 계산 (궤적만으로는 {v:.0f} km/h)")
     if r["grade"] == "rough":
         return "review", why + ["공이 잠깐만 보여 대략 계산함"]
-    if split and r["goalHow"] == "sure" and not (r["noGoalKmh"] and abs(r["noGoalKmh"] / r["speedKmh"] - 1) <= 0.12):
+    if split and r["goalHow"] == "sure" and not (r["noGoalKmh"] and abs(r["noGoalKmh"] / v - 1) <= 0.12):
         return "review", why + [f"골대 없이 재면 {r['noGoalKmh']:.0f} km/h 로 달라짐" if r["noGoalKmh"] else "골대 없이 잰 값과 맞춰 보지 못함"]
     if r["goalHow"] == "given":
         return "review", why + ["골대 없이 잰 값과 맞춰 보지 못함"]
     if r["goalHow"] == "none":
         if not r.get("againKmh"):
             return "review", why + ["다른 장면에서 다시 재서 확인하지 못함"]
-        if abs(r["againKmh"] / r["speedKmh"] - 1) > 0.12:
+        if abs(r["againKmh"] / v - 1) > 0.12:
             return "review", why + [f"다른 장면으로 다시 재면 {r['againKmh']:.0f} km/h 로 달라짐"]
-    if speed0 and abs(speed0 / r["speedKmh"] - 1) > 0.12:
+    if speed0 and abs(speed0 / v - 1) > 0.12:
         return "review", why + [f"기존 계산은 {speed0:.0f} km/h 로 다름"]
     return "B", why
 
@@ -271,7 +289,7 @@ def store(v, k, r, info, code, out):
         if k["status"] in OPEN:
             k["notes"].append(f"{MARK}: {r['error']}")
         return False
-    app.update(speed_kmh=r["speedKmh"], range=r["speedRange"], grade=r["grade"], how=r["goalHow"], no_goal_kmh=r["noGoalKmh"], again_kmh=r["againKmh"])
+    app.update(speed_kmh=r["speedKmh"], range=r["speedRange"], grade=r["grade"], how=r["goalHow"], no_goal_kmh=r["noGoalKmh"], again_kmh=r["againKmh"], methods=methods_of(r, info["t0"]))
     s0 = (k.get("fit") or {}).get("speed_kmh")
     split = bool((v.get("meta") or {}).get("clip_of"))
     if k["status"] in SURE:

@@ -89,12 +89,22 @@ export interface FitResult {
   used: Obs[];
 }
 
-function fitOnce(cam: Cam, P0: Vec3, obs: Obs[], warm: number[] | null): { x: number[]; cost: number; fun: number[] } {
+/** 공이 골대에 닿은 순간 (arrival.ts): 시각 t 에 골라인에서 y m 안쪽(골망 쪽이 +)에 있었다. weight = 그 자리가 1m 틀릴 때 몇 px 어긋난 것으로 칠지 */
+export interface Gate {
+  t: number;
+  y: number;
+  weight: number;
+  /** max: 그 자리보다 안쪽일 수는 없다는 뜻 (앞에 있으면 괜찮다) */
+  only?: 'max';
+}
+
+function fitOnce(cam: Cam, P0: Vec3, obs: Obs[], warm: number[] | null, gate?: Gate): { x: number[]; cost: number; fun: number[] } {
   const tFirst = obs[0].t;
   const res = (p: number[]): number[] => {
     const t0 = p[3];
     let tMax = 0;
     for (const o of obs) tMax = Math.max(tMax, o.t - t0);
+    if (gate) tMax = Math.max(tMax, gate.t - t0);
     const sim = simulate(P0, [p[0], p[1], p[2]], p[4], [p[5], p[6], p[7]], tMax + 0.02);
     const r: number[] = [];
     for (const o of obs) {
@@ -104,6 +114,10 @@ function fitOnce(cam: Cam, P0: Vec3, obs: Obs[], warm: number[] | null): { x: nu
     // 점이 적거나 공 바로 뒤에서 찍으면 항력·회전·속도가 서로를 메워 엉뚱한 해도 화면에서는 잘 맞는다.
     // 축구공에서 나올 수 있는 값에서 멀수록 점 하나가 1px 틀린 것만큼 손해를 준다 (점이 넉넉하면 거의 영향이 없다)
     r.push((p[4] - DRAG_K[0]) / DRAG_K[1], p[5] / SPIN_K, p[6] / SPIN_K, p[7] / SPIN_K);
+    if (gate) {
+      const off = at(sim, gate.t - t0)[1] - gate.y;
+      r.push((gate.only ? Math.max(0, off) : off) * gate.weight);
+    }
     return r;
   };
   const d0 = Math.hypot(P0[0], P0[1]) + 1e-9;
@@ -294,6 +308,13 @@ export function refitSpeed(cam: Cam, P0: Vec3, used: Obs[], warm: number[]): num
   const b = fitOnce(cam, P0, used, null);
   const r = b.cost < a.cost ? b : a;
   return Math.hypot(r.x[0], r.x[1], r.x[2]) * 3.6;
+}
+
+/** 관측에 '골대에 닿은 순간'을 더해 다시 맞춘 궤적. warm = 화면 궤적만으로 맞춘 것 */
+export function refitWithGate(cam: Cam, warm: FitResult, obs: Obs[], gate: Gate): FitResult {
+  const a = fitOnce(cam, warm.P0, obs, warm.params, gate);
+  const b = fitOnce(cam, warm.P0, obs, null, gate);
+  return { ...pack(cam, warm.P0, obs, b.cost < a.cost ? b : a), dropped: warm.dropped };
 }
 
 /**

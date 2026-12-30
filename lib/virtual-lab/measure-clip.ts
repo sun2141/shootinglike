@@ -69,7 +69,7 @@ export async function measureClip(src: FrameSource, tr: Truth, { noGoal, ...opt 
   const sh = r.anchor?.shift ?? [0, 0];
   const track = r.track.map((p) => [Math.round(p.t * 1e4) / 1e4, r2(p.u - sh[0]), r2(p.v - sh[1])]);
   return {
-    grade: r.grade, reasons: r.reasons, speedKmh: r.speedKmh, speedRange: r.speedRange, elevDeg: r.elevDeg, distanceM: r.distanceM,
+    grade: r.grade, reasons: r.reasons, speedKmh: r.speedKmh, speedRange: r.speedRange, methods: r.methods, elevDeg: r.elevDeg, distanceM: r.distanceM,
     crossZ: r.goalCross?.z ?? null, crossX: r.goalCross?.x ?? null, tKick: r.tKick, motionPx: r2(r.cameraMotionPx / s), rmsPx: r.fit ? r2(r.fit.rmsPx) : null,
     focalRatio: r.calib ? r2(r.calib.cam.f / Math.max(W, H)) : null,
     goalAuto: { found: autoOk, sure: !!g?.sure, used: useAuto, errPx: goalErr === null ? null : r2(goalErr), pts: pts, modes },

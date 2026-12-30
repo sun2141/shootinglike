@@ -13,6 +13,8 @@ import { calibrate, goalInfoOk, isPartialGoal, type CalibResult, type GoalLines,
 import { goalObject, type GoalKind, type Vec3 } from './camera';
 import type { Cam } from './camera';
 import { calibrateNoGoal, fitNoGoal, speedWith, type NoGoalInput } from './no-goal';
+import { fitArrival } from './arrival';
+import { SPEED_METHOD, type HitAt, type Methods, type MethodSpeed, type SpeedMethod } from './method';
 import { fitFlight, positionAt, speedSpread, refitSpeed, type FitResult } from './physics';
 import { SteadySource } from './stabilize';
 import { BallTracker, brightness, centerOf, KickFinder, LOW_RES_FLOOR, maxChroma, outerRim, type GrayImage, type TrackPoint } from './track';
@@ -73,6 +75,10 @@ export interface RearviewInput {
    * 레퍼런스(속도를 아는 영상)로 기기별 값을 확인했다면 좁은 σ 로 넘긴다.
    */
   focalPrior?: { ratio: number; sigma: number };
+  /** 대표 속도를 어느 방법으로 낼지 (기본 SPEED_METHOD). 두 방법의 값은 늘 methods 에 함께 담는다 */
+  method?: SpeedMethod;
+  /** 사람이 장면을 보고 적은, 공이 골망·골대에 닿은 순간. 비우면 스스로 찾는다 */
+  hit?: { t: number; at: HitAt };
   onProgress?: (stage: string, p: number) => void;
 }
 
@@ -85,6 +91,8 @@ export interface RearviewResult {
   speedKmh: number | null;
   /** 1σ 범위 */
   speedRange: [number, number] | null;
+  /** 방법마다의 속도 */
+  methods?: Methods | null;
   elevDeg: number | null;
   /** 공 → 골라인 거리 (m) */
   distanceM: number | null;
@@ -759,19 +767,33 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
   if (!hard && !noGoal && fit.goalCross && track[track.length - 1].t < fit.goalCross.t - 0.12)
     reasons.push('공을 골대 앞까지만 따라가서 골라인 높이는 앞 구간으로 내다본 값이에요');
 
+  // 6) 다른 방법: 공이 골망·골대에 닿은 순간까지 써서 (골대를 모르면 할 수 없다). 등급은 위에서 정한 그대로
+  const hit = hard || noGoal ? null : fitArrival(fl.cam, fit, tracker.pts, inp.goalKind, inp.ballM, sNoise, range, inp.hit ?? null);
+  const asSpeed = (f: FitResult): MethodSpeed => ({ kmh: f.speedKmh, lo: (range[0] / speed) * f.speedKmh, hi: (range[1] / speed) * f.speedKmh, elevDeg: f.elevDeg });
+  const byHit = !!hit && (inp.method ?? SPEED_METHOD) === 'arrival';
+  const out = byHit ? hit.fit : fit;
+  const main = asSpeed(out);
+  const methods: Methods = {
+    used: byHit ? 'arrival' : 'flight',
+    flight: asSpeed(fit),
+    arrival: hit && asSpeed(hit.fit),
+    hit: hit && { t: hit.arrival.t, at: hit.arrival.at, given: !!inp.hit },
+  };
+
   return {
     grade,
     reasons,
-    speedKmh: grade === 'failed' ? null : speed,
-    speedRange: grade === 'failed' ? null : range,
-    elevDeg: fit.elevDeg,
+    speedKmh: grade === 'failed' ? null : main.kmh,
+    speedRange: grade === 'failed' ? null : [main.lo, main.hi],
+    methods: grade === 'failed' ? null : methods,
+    elevDeg: out.elevDeg,
     distanceM,
     noGoal: !!noGoal,
-    goalCross: noGoal ? null : fit.goalCross,
-    crossSeen: !noGoal && !!fit.goalCross && track.length > 0 && track[track.length - 1].t >= fit.goalCross.t - 0.12,
-    tKick: fit.tKick,
+    goalCross: noGoal ? null : out.goalCross,
+    crossSeen: !noGoal && !!out.goalCross && track.length > 0 && track[track.length - 1].t >= out.goalCross.t - 0.12,
+    tKick: out.tKick,
     track: track.slice(0, fit.nUsed),
-    fit,
+    fit: out,
     calib: fl.cam === calib.cam ? calib : { ...calib, cam: fl.cam },
     cameraMotionPx: maxMotion,
     timings,

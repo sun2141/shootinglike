@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Loader2, Plus } from "lucide-react";
 import { day, LabError, LabHead, LabPage } from "@/components/admin/lab";
-import { errColor, FieldSummary, SyncNote, signed } from "@/components/admin/field";
-import { fieldHome, liveKicks, newId, overall, sessionsOf, statsOf } from "@/lib/field";
+import { errColor, FieldSummary, MethodCompare, SyncNote, signed } from "@/components/admin/field";
+import { fieldHome, liveKicks, newId, overall, overallMethods, sessionsOf, statsOf } from "@/lib/field";
 import { saveSession, syncField, useField } from "@/lib/field-client";
 
 /** 스피드건 현장 기록: 전체 정확도 · 새로 시작 · 지난 기록. 연습은 따로 모으고 전체 정확도를 내지 않는다 */
@@ -52,6 +52,7 @@ export default function FieldHome({ practice }: { practice: boolean }) {
         <section className="glass-card flex flex-col gap-3 p-4">
           <h2 className="text-[13px] text-gray-400">지금까지 모두</h2>
           <FieldSummary s={tot} target />
+          <MethodCompare m={overallMethods(live)} />
           {side > 0 && <p className="text-[13px] text-gray-400">비스듬히 잰 현장 {side}개는 스피드건 숫자가 낮게 나와서 뺐어요.</p>}
         </section>
       )}

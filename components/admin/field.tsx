@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CloudOff } from "lucide-react";
-import { OK_ERR, TARGET_N, verdict, type FieldStats } from "@/lib/field";
+import { METHOD_KO, METHOD_N, OK_ERR, TARGET_N, verdict, type FieldStats, type MethodStats } from "@/lib/field";
 import { useFieldSync } from "@/lib/field-client";
 
 /** 현장 스피드건 기록 화면들이 같이 쓰는 것 */
@@ -41,6 +41,39 @@ export function FieldSummary({ s, target = false }: { s: FieldStats; target?: bo
           {target ? cell(String(s.n), `/${TARGET_N}`, "모은 킥") : cell(String(s.failed), "개", "앱이 못 잼")}
         </div>
       )}
+    </div>
+  );
+}
+
+/** 같은 킥을 여러 방법으로 계산한 값 가운데 어느 것이 스피드건에 가까운지 */
+export function MethodCompare({ m }: { m: MethodStats }) {
+  if (!m.n) return null;
+  return (
+    <div className="flex flex-col gap-2 border-t border-white/10 pt-3">
+      <h3 className="text-sm font-semibold">어느 계산 방법이 맞을까</h3>
+      <p className="text-[13px] text-gray-300">{m.best ? `‘${METHOD_KO[m.best]}’ 쓰는 방법이 스피드건에 더 가까워요.` : m.n < METHOD_N ? `아직 ${m.n}개예요. ${METHOD_N}개는 모여야 가릴 수 있어요.` : "아직 어느 쪽이 낫다고 하기 어려워요."}</p>
+      <table className="w-full text-sm">
+        <thead className="text-[13px] text-gray-400">
+          <tr>
+            <th className="py-1 text-left font-normal">방법</th>
+            <th className="py-1 text-right font-normal">평균 오차</th>
+            <th className="py-1 text-right font-normal">치우침</th>
+            <th className="py-1 text-right font-normal">7% 안</th>
+          </tr>
+        </thead>
+        <tbody>
+          {m.rows.map((r) => (
+            <tr key={r.id} className="border-t border-white/10">
+              <td className="py-1.5">{METHOD_KO[r.id]}</td>
+              <td className="py-1.5 text-right font-mono">{(r.mean * 100).toFixed(1)}%</td>
+              <td className="py-1.5 text-right font-mono">{signed(r.bias)}</td>
+              <td className="py-1.5 text-right font-mono">
+                {r.within}/{m.n}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
