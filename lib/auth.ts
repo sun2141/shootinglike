@@ -93,7 +93,7 @@ function create() {
           ...kakao,
           // 이메일(account_email)은 카카오 비즈 앱 심사가 필요해서 받지 않는다
           disableDefaultScope: true,
-          scope: ["profile_nickname", "profile_image"],
+          // 동의항목은 카카오 콘솔의 선택 설정을 따른다. scope 지정 시 재로그인에 추가 동의가 강제된다.
           mapProfileToUser: (p: { id: number; kakao_account?: { profile?: { nickname?: string } } }) => ({
             email: placeholderEmail("kakao", p.id),
             emailVerified: false,

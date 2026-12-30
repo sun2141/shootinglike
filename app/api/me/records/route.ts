@@ -39,7 +39,7 @@ export async function GET(req: Request) {
     prisma.memberRecord.findFirst({ where: { memberId: me.id, kind: "freekick" }, orderBy: [{ speedKmh: "desc" }, { measuredAt: "asc" }], select }),
     prisma.memberRecord.findMany({ where: { memberId: me.id }, orderBy: { measuredAt: "desc" }, take: 50, select }),
   ]);
-  return NextResponse.json({ best, records }, { headers: noStore });
+  return NextResponse.json({ memberId: me.id, best, records }, { headers: noStore });
 }
 
 export async function POST(req: Request) {
@@ -51,6 +51,7 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "bad_json" }, { status: 400, headers: noStore });
   }
+  if (b.memberId !== undefined && b.memberId !== me.id) return NextResponse.json({ error: "account_changed" }, { status: 409, headers: noStore });
   const kind = typeof b.kind === "string" && KINDS.has(b.kind) ? b.kind : null;
   const speedKmh = num(b.speedKmh, 5, 250);
   const clientKey = typeof b.clientKey === "string" && /^[\w.:-]{6,80}$/.test(b.clientKey) ? b.clientKey : null;

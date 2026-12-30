@@ -33,7 +33,7 @@ import { adviceOf, type Look } from "@/lib/precheck";
 import { lookAtUrl } from "@/lib/precheck/browser";
 import { fieldHome, MPH, type Kick, type Session, type Shot } from "@/lib/field";
 import { dropVideo, heldVideo, patchKick, readField, saveMeasured } from "@/lib/field-client";
-import { BEST_KEY, saveFreekickRecord, syncMyRecords } from "@/lib/my-records";
+import { bestKey, saveFreekickRecord, syncMyRecords } from "@/lib/my-records";
 
 const BALLS = [
   { id: "5", label: "5호 (중학생 이상)", m: 0.22 },
@@ -843,8 +843,9 @@ export default function FreekickPage() {
       else if (r.grade !== "failed" && r.grade !== "rough" && r.speedKmh) {
         let prev: number | null = null;
         try {
-          prev = Number(JSON.parse(localStorage.getItem(BEST_KEY) ?? "null")?.kmh) || null;
-          if (!prev || r.speedKmh > prev) localStorage.setItem(BEST_KEY, JSON.stringify({ kmh: Math.round(r.speedKmh), at: Date.now() }));
+          const key = bestKey();
+          prev = Number(JSON.parse(localStorage.getItem(key) ?? "null")?.kmh) || null;
+          if (!prev || r.speedKmh > prev) localStorage.setItem(key, JSON.stringify({ kmh: Math.round(r.speedKmh), at: Date.now() }));
         } catch {}
         setBest({ prev, isNew: !prev || Math.round(r.speedKmh) > prev });
         // 회원이면 서버 '내 기록'에도 (비회원은 아무것도 보내지 않음)
