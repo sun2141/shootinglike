@@ -28,6 +28,13 @@ export type MyRecord = {
   measuredAt: string;
 };
 
+export type RecordSummary = {
+  memberId: string;
+  best: MyRecord | null;
+  records: MyRecord[];
+  stats: { count: number; average: number | null; hasImported: boolean };
+};
+
 type LocalBest = { kmh: number; at?: number };
 
 export function readLocalBest(id = memberMark()): LocalBest | null {
@@ -102,7 +109,7 @@ export async function saveFreekickRecord(r: {
  * 폰 최고 기록 ↔ 서버. 회원이 아니면 아무것도 안 한다.
  * 돌려주는 값: 서버의 { best, records } (불러오지 못하면 null)
  */
-export async function syncMyRecords(): Promise<{ best: MyRecord | null; records: MyRecord[] } | null> {
+export async function syncMyRecords(): Promise<RecordSummary | null> {
   const memberId = memberMark();
   if (!memberId) return null;
   try {
@@ -132,7 +139,7 @@ export async function syncMyRecords(): Promise<{ best: MyRecord | null; records:
       return null;
     }
     if (!res.ok) return null;
-    const data = (await res.json()) as { memberId: string; best: MyRecord | null; records: MyRecord[] };
+    const data = (await res.json()) as RecordSummary;
     if (memberMark() !== memberId || data.memberId !== memberId) return null;
     const serverBest = data.best ? Math.round(data.best.speedKmh) : 0;
     if (serverBest > (local?.kmh ?? 0)) writeLocalBest(memberId, { kmh: serverBest, at: Date.parse(data.best!.measuredAt) || Date.now() });
