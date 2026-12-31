@@ -102,6 +102,22 @@ type Tab = (typeof TABS)[number];
 
 type Item = { video: Video; kick: Kick | null; status: string };
 
+/**
+ * 키커 발·머리 점이 계산에 쓰이는지 (scripts/refauto 의 규칙과 같다).
+ *  - never: 킥별로 나눈 영상 (pipeline.split_clip) — 앱 측정으로만 재고 사람 키를 쓰지 않는다
+ *  - goal: 골대를 못 찾아 앱 측정·공 크기로 잰 킥 — 골대까지 찍어야 기존 방식으로 다시 재며 키커를 쓴다
+ *  - yes: 골대를 찾아 기존 방식(pipeline.py)으로 잰 킥
+ */
+type KickerUse = "yes" | "goal" | "never";
+const byApp = (k: Kick) => k.source === "app" || (k.reasons ?? []).some((r) => r.startsWith("앱 측정"));
+function kickerUse(it: Item): KickerUse {
+  const k = it.kick;
+  if (!k || it.video.meta?.kick) return "never";
+  return byApp(k) || k.data?.no_goal === true || k.status === "not_measurable" ? "goal" : "yes";
+}
+/** 추정(B) 킥에서 할 일. 키커를 찍으면 확정될 수 있는 킥만 그렇게 안내한다 */
+const wantsKicker = (it: Item) => it.status === "B" && kickerUse(it) === "yes" && !it.video.meta?.kicker_cm;
+
 const noop = () => () => {};
 
 function ago(iso?: string) {
@@ -128,6 +144,9 @@ export default function RefautoAdminPage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** 확정·제외를 누르면 카드가 탭에서 사라지므로, 아래 알림에서 바로 되돌릴 수 있게 */
+  const [undo, setUndo] = useState<{ videoId: string; kick: number } | null>(null);
+  const [showToken, setShowToken] = useState(false);
   const [editing, setEditing] = useState<Item | null>(null);
   const [images, setImages] = useState<Record<string, string>>({});
   const requested = useRef(new Set<string>());
@@ -140,7 +159,6 @@ export default function RefautoAdminPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    setMessage(null);
     try {
       const res = await fetch("/api/admin/refauto", { headers: headers(), cache: "no-store" });
       const j = await res.json();
@@ -179,13 +197,13 @@ export default function RefautoAdminPage() {
     return c;
   }, [items, data]);
 
-  // 탭을 고르기 전에는: '확인 필요'가 비어 있으면 '확정'(없으면 측정 불가 → 전체)을 보여 준다
+  // 탭을 고르기 전에는: 사람이 볼 것이 있는 탭부터 — 확인 필요 → 추정 → 확정 → 측정 불가 → 전체
   // 대시보드에서 ?tab=… 으로 들어오면 그 탭부터
   const urlTab = useSyncExternalStore(noop, () => new URLSearchParams(window.location.search).get("tab"), () => null);
   const tab: Tab =
     tabSel ??
     ((TABS as readonly string[]).includes(urlTab ?? "") ? (urlTab as Tab) : null) ??
-    (counts.review || !data ? "review" : counts.done ? "done" : counts.not_measurable ? "not_measurable" : "all");
+    (counts.review || !data ? "review" : counts.B ? "B" : counts.done ? "done" : counts.not_measurable ? "not_measurable" : "all");
 
   const pending = useMemo(() => {
     const m = new Map<string, Edit>();
@@ -215,6 +233,7 @@ export default function RefautoAdminPage() {
     async (url: string, body: unknown, ok: string) => {
       setLoading(true);
       setMessage(null);
+      setUndo(null);
       try {
         const res = await fetch(url, { method: "POST", headers: headers(), body: JSON.stringify(body) });
         const j = await res.json();
@@ -230,6 +249,25 @@ export default function RefautoAdminPage() {
     },
     [headers, load]
   );
+
+  /** 확정·제외. 누르면 바로 반영되고, 아래 알림의 '되돌리기'로 취소할 수 있다 */
+  const decide = async (it: Item, action: "accept" | "reject") => {
+    const at = { videoId: it.video.id, kick: it.kick!.kick };
+    // 누르는 순간의 탭에 머문다 (마지막 카드를 처리했을 때 다른 탭으로 튀지 않게)
+    setTab(tab);
+    const name = `${it.video.file} 킥${at.kick}`;
+    if (await post("/api/admin/refauto/edits", { ...at, action }, action === "accept" ? `${name}: 확정했습니다.` : `${name}: 제외했습니다.`)) setUndo(at);
+  };
+
+  // 알림은 잠시 뒤 사라진다 (되돌리기가 있으면 조금 더 오래)
+  useEffect(() => {
+    if (!message || !data) return; // 목록을 못 불러온 이유는 그대로 둔다
+    const t = window.setTimeout(() => {
+      setMessage(null);
+      setUndo(null);
+    }, undo ? 10_000 : 6_000);
+    return () => window.clearTimeout(t);
+  }, [message, undo, data]);
 
   /** 수동 분석(사람이 3D 로 보정한 값) — 파일 이름으로 카드에 함께 보여 준다 */
   const manualByFile = useMemo(() => {
@@ -304,27 +342,39 @@ export default function RefautoAdminPage() {
         <div>
           <h1 className="text-2xl font-bold mb-1">프리킥 레퍼런스 자동 작업</h1>
           <p className="text-gray-400 text-sm">
-            Mac 이 영상 폴더를 분석해 올린 결과입니다. 확정·제외는 바로 반영되고, 수정(클릭·영상 정보)은 Mac 이 다음에 켜질 때 다시
-            계산합니다. 키커를 한 번 찍어 두면 같은 삼각대로 찍은 영상은 자동으로 확정됩니다.
+            영상을 보고 맞으면 확정, 이상하면 제외를 누르세요. 수정한 것은 Mac 이 다시 계산합니다.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="password"
-            value={token}
-            onChange={(e) => {
-              setToken(e.target.value);
-              try {
-                localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, e.target.value);
-              } catch {}
+          {(!data || showToken) && (
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value);
+                try {
+                  localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, e.target.value);
+                } catch {}
+              }}
+              placeholder="관리자 토큰"
+              className="rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-base sm:text-sm flex-1 min-w-0 sm:flex-none sm:w-56"
+            />
+          )}
+          <button
+            onClick={() => {
+              setMessage(null);
+              setUndo(null);
+              void load();
             }}
-            placeholder="관리자 토큰"
-            className="rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-base sm:text-sm flex-1 min-w-0 sm:flex-none sm:w-56"
-          />
-          <button onClick={() => void load()} className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm hover:bg-white/5">
+            className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm hover:bg-white/5">
             {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} 새로고침
           </button>
+          {data && (
+            <button onClick={() => setShowToken((v) => !v)} className="ml-auto px-1 py-2 text-xs text-gray-500 underline underline-offset-2">
+              {showToken ? "토큰 닫기" : "토큰 바꾸기"}
+            </button>
+          )}
           <span className="flex items-center gap-2 text-sm text-gray-400">
             <Cpu size={16} />
             Mac 마지막 동기화 {ago(worker?.at)}
@@ -338,7 +388,6 @@ export default function RefautoAdminPage() {
             <code className="font-mono">bash scripts/refauto/install_launchd.sh /Volumes/KICKDOSA/freekick</code> 를 한 번 실행하세요.
           </div>
         )}
-        {message && <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm">{message}</div>}
 
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
@@ -382,6 +431,11 @@ export default function RefautoAdminPage() {
           ))}
         </div>
 
+        {tab === "B" && !query && (
+          <p className="-mt-1 rounded-lg border border-yellow-200/20 bg-yellow-200/5 px-3 py-2 text-sm text-gray-200">
+            속도는 나왔지만 자동으로는 확정하지 못한 킥입니다. 영상을 보고 확정이나 제외를 고르세요. 잘 모르겠으면 그대로 두어도 됩니다.
+          </p>
+        )}
         {query && <p className="text-xs text-gray-400 -mt-2">&quot;{query}&quot; 찾은 결과 {filtered.length}개 (모든 탭에서)</p>}
         {tab === "manual_refs" && !query ? (
           <div className="overflow-x-auto">
@@ -446,7 +500,13 @@ export default function RefautoAdminPage() {
                       <div className="flex items-baseline justify-between gap-2 flex-wrap">
                         <span className="font-mono text-2xl font-bold">{k.speedKmh.toFixed(1)} km/h</span>
                         <span className="text-xs text-gray-400">
-                          발사각 {k.elevDeg?.toFixed(0)}° · 거리 {k.distM?.toFixed(1)} m · 오차 {k.rmsPx?.toFixed(1)}px
+                          {[
+                            k.elevDeg != null && `발사각 ${k.elevDeg.toFixed(0)}°`,
+                            k.distM != null && `거리 ${k.distM.toFixed(1)} m`,
+                            k.rmsPx != null && `궤적 오차 ${k.rmsPx.toFixed(1)}px`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </span>
                       </div>
                     )}
@@ -462,29 +522,30 @@ export default function RefautoAdminPage() {
                       </ul>
                     )}
                     {it.video.info?.source && <SourceLine src={it.video.info.source} />}
-                    {k && (
-                      <TruthBox
-                        kick={k}
-                        busy={loading}
-                        onSave={(truth, penalty) =>
-                          post("/api/admin/refauto/edits", { videoId: it.video.id, kick: k.kick, action: "truth", truth, penalty }, "정답을 저장했습니다.")
-                        }
-                      />
-                    )}
                     {k && <EditStatus edit={lastEdit.get(`${it.video.id}#${k.kick}`)} macAt={worker?.at} />}
                     {k?.referenceId && <div className="text-xs text-[var(--color-neon-green)]">레퍼런스 정답표에 등록됨</div>}
+                    {it.status === "B" && (
+                      <p className="rounded-lg bg-yellow-200/10 px-2.5 py-2 text-xs text-yellow-100">
+                        {wantsKicker(it)
+                          ? "키커의 발과 머리를 찍고 키를 넣으면 자동으로 확정될 수 있어요. 영상을 보고 바로 확정해도 됩니다."
+                          : clip
+                            ? "'영상 보기'로 킥과 속도가 맞는지 보고 확정하세요. 발·머리는 찍지 않아도 됩니다."
+                            : "킥과 속도가 맞는지 보고 확정하세요. 발·머리는 찍지 않아도 됩니다."}
+                      </p>
+                    )}
                     {k && (
                       <div className="flex flex-wrap gap-2 pt-1">
                         {k.speedKmh != null && k.status !== "manual" && (
                           <button
-                            onClick={() => void post("/api/admin/refauto/edits", { videoId: it.video.id, kick: k.kick, action: "accept" }, "확정했습니다.")}
-                            className="flex items-center gap-1 rounded-lg bg-[var(--color-neon-green)] text-black px-3 py-1.5 text-sm font-semibold"
+                            onClick={() => void decide(it, "accept")}
+                            disabled={loading}
+                            className={`flex h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold disabled:opacity-50 ${k.status === "A" ? "border border-white/15" : "bg-[var(--color-neon-green)] text-black"}`}
                           >
                             <Check size={14} /> 이 값으로 확정
                           </button>
                         )}
-                        <button onClick={() => setEditing(it)} className="flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-sm">
-                          <Pencil size={14} /> 수정
+                        <button onClick={() => setEditing(it)} className="flex h-11 items-center gap-1 rounded-lg border border-white/15 px-3 text-sm">
+                          <Pencil size={14} /> {wantsKicker(it) ? "키커 찍기" : "수정"}
                         </button>
                         {k.status === "auto_excluded" && (
                           <button
@@ -495,7 +556,7 @@ export default function RefautoAdminPage() {
                                 "되돌리기를 요청했습니다. Mac 이 다시 계산하고 다시는 자동 제외하지 않습니다."
                               )
                             }
-                            className="flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-sm"
+                            className="flex h-11 items-center gap-1 rounded-lg border border-white/15 px-3 text-sm"
                           >
                             <RotateCcw size={14} /> 되돌리기
                           </button>
@@ -511,15 +572,16 @@ export default function RefautoAdminPage() {
                                   : "확정을 취소했습니다. Mac 이 다시 계산해 자동 판정으로 돌려놓습니다."
                               )
                             }
-                            className="flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-sm"
+                            className="flex h-11 items-center gap-1 rounded-lg border border-white/15 px-3 text-sm"
                           >
                             <RotateCcw size={14} /> {k.status === "rejected" ? "제외 취소" : "확정 취소"}
                           </button>
                         )}
                         {!EXCLUDED.has(k.status) && (
                           <button
-                            onClick={() => void post("/api/admin/refauto/edits", { videoId: it.video.id, kick: k.kick, action: "reject" }, "제외했습니다. '제외' 탭으로 옮겼어요.")}
-                            className="flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-sm"
+                            onClick={() => void decide(it, "reject")}
+                            disabled={loading}
+                            className="flex h-11 items-center gap-1 rounded-lg border border-white/15 px-3 text-sm"
                           >
                             <X size={14} /> 제외
                           </button>
@@ -527,12 +589,21 @@ export default function RefautoAdminPage() {
                         {["A", "manual"].includes(k.status) && !k.referenceId && (
                           <button
                             onClick={() => void post("/api/admin/refauto/register", { kickId: k.id }, "레퍼런스 정답표에 등록했습니다.")}
-                            className="flex items-center gap-1 rounded-lg border border-[var(--color-neon-green)]/40 text-[var(--color-neon-green)] px-3 py-1.5 text-sm"
+                            className="flex h-11 items-center gap-1 rounded-lg border border-[var(--color-neon-green)]/40 text-[var(--color-neon-green)] px-3 text-sm"
                           >
                             <Upload size={14} /> 정답표 등록
                           </button>
                         )}
                       </div>
+                    )}
+                    {k && (
+                      <TruthBox
+                        kick={k}
+                        busy={loading}
+                        onSave={(truth, penalty) =>
+                          post("/api/admin/refauto/edits", { videoId: it.video.id, kick: k.kick, action: "truth", truth, penalty }, "정답을 저장했습니다.")
+                        }
+                      />
                     )}
                   </div>
                 </div>
@@ -550,6 +621,32 @@ export default function RefautoAdminPage() {
           </div>
         )}
       </main>
+
+      {message && (
+        <div className="fixed inset-x-0 bottom-0 z-[60] flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))]" role="status">
+          <div className="flex w-full max-w-md items-center gap-3 rounded-xl border border-white/15 bg-[#1b222c] px-4 py-3 text-sm shadow-lg shadow-black/60">
+            <span className="min-w-0 flex-1 break-words">{message}</span>
+            {undo && (
+              <button
+                onClick={() => void post("/api/admin/refauto/edits", { ...undo, action: "restore" }, "되돌리기를 요청했습니다. Mac 이 다시 계산하면 원래 판정으로 돌아갑니다 (최대 30분).")}
+                className="h-11 shrink-0 rounded-lg border border-white/20 px-3 font-semibold text-[var(--color-neon-green)]"
+              >
+                되돌리기
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setMessage(null);
+                setUndo(null);
+              }}
+              aria-label="알림 닫기"
+              className="flex h-11 w-9 shrink-0 items-center justify-center text-gray-400"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {editing?.kick && (
         <Editor
@@ -600,7 +697,7 @@ function EditStatus({ edit, macAt }: { edit?: Edit; macAt?: string }) {
       <div className="flex items-start gap-1.5 rounded-lg border border-yellow-200/30 bg-yellow-200/10 px-2.5 py-1.5 text-xs text-yellow-100">
         <Clock size={13} className="mt-0.5 shrink-0" />
         <span>
-          {what} 대기 중 · 요청 {ago(edit.createdAt)} — Mac 다음 실행 때 계산 (보통 5~10분, Mac 마지막 동기화 {ago(macAt)})
+          {what} 대기 중 · 요청 {ago(edit.createdAt)} — Mac 이 켜져 있으면 최대 30분 안에 시작 (Mac 마지막 동기화 {ago(macAt)})
         </span>
       </div>
     );
@@ -782,7 +879,9 @@ function Editor({
   const coordW = Number((k.data ?? {}).coord_w) || (rawW ? Math.min(rawW, 1920) : 1920);
   const frames = [{ n: -1, imageId: k.frameImageId ?? "" }, ...(k.candidateFrames ?? [])].filter((f) => f.imageId);
   const [frame, setFrame] = useState(frames[0]?.imageId ?? "");
-  const [tool, setTool] = useState<Tool>("goal");
+  /** 키커 점이 쓰이는 킥에서만 키커를 찍게 한다. 골대가 있어야 쓰이는 킥은 골대를 찍은 뒤에 열린다 */
+  const use = kickerUse(item);
+  const [tool, setTool] = useState<Tool>(wantsKicker(item) ? "kicker" : "goal");
   // 키커·공 점. 골대는 차례마다 '모서리 / 보이는 끝 / 안 보임' 이 있어 따로 둔다
   const [pts, setPts] = useState<Partial<Record<Exclude<Tool, "goal">, [number, number][]>>>({});
   const [goalPts, setGoalPts] = useState<([number, number] | null)[]>([]);
@@ -811,13 +910,14 @@ function Editor({
     | { kind: "done" }
     | null
   >(null);
-  const [form, setForm] = useState({
+  const form0 = {
     kicker_cm: String(meta0.kicker_cm ?? ""),
     dummy_cm: String(meta0.dummy_cm ?? "160"),
     ball: String(meta0.ball ?? "5"),
     goal: String(meta0.goal ?? "adult"),
     pitch: String(meta0.pitch ?? "adult"),
-  });
+  };
+  const [form, setForm] = useState(form0);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -1220,6 +1320,8 @@ function Editor({
   const n = ptsOf(tool).length;
   const step = tool === "goal" && goalStep === "edge" && n < 4 ? EDGE_STEPS[n] : HINT[tool][n];
   const hint = n < NEED[tool] ? `${n + 1}/${NEED[tool]} · ${step} 을 누르세요` : "다 찍었습니다. 점을 끌어 고치거나 저장하세요.";
+  const kickerReady = use === "yes" || (use === "goal" && goalPts.length === 4 && goalTapsOk(goalPts, goalModes));
+  const tools: Tool[] = use === "never" ? ["goal", "ball"] : ["goal", "ball", "kicker"];
   const goalOk = goalPts.length === 0 || goalTapsOk(goalPts, goalModes);
   /** 골대 차례 하나 지우기 / 전부 지우기 */
   const popPoint = () => {
@@ -1247,7 +1349,7 @@ function Editor({
   const save = async () => {
     setErr(null);
     const clicks: Record<string, unknown> = {};
-    if (pts.kicker?.length === 2) clicks.kicker = pts.kicker;
+    if (pts.kicker?.length === 2 && kickerReady) clicks.kicker = pts.kicker;
     if (goalPts.length === 4) {
       if (!goalTapsOk(goalPts, goalModes)) {
         setErr(GOAL_TOO_LITTLE);
@@ -1278,6 +1380,10 @@ function Editor({
         return;
       }
     }
+    if (pts.kicker?.length === 2 && !kickerReady) {
+      setErr("키커 점은 골대 네 차례를 모두 찍어야 쓰입니다. 골대를 찍거나 키커 점을 지우세요.");
+      return;
+    }
     if (clicks.kicker && !form.kicker_cm) {
       setErr("키커 키(cm)를 입력하세요.");
       return;
@@ -1289,6 +1395,10 @@ function Editor({
       goal: form.goal,
       pitch: form.pitch,
     };
+    if (!Object.keys(clicks).length && JSON.stringify(form) === JSON.stringify(form0)) {
+      setErr("바꾼 것이 없습니다. 점을 찍거나 값을 바꾼 뒤 저장하세요.");
+      return;
+    }
     setSaving(true);
     await onSave(meta, clicks);
     setSaving(false);
@@ -1441,18 +1551,19 @@ function Editor({
           <div className="hidden lg:block font-semibold break-all">
             {item.video.file} · 킥{k.kick}
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            {(["goal", "ball", "kicker"] as Tool[]).map((t) => (
+          <div className={`grid gap-2 ${tools.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}>
+            {tools.map((t) => (
               <button
                 key={t}
+                disabled={t === "kicker" && !kickerReady}
                 onClick={() => pickTool(t)}
-                className={`rounded-lg border px-2 py-2.5 text-center ${tool === t ? "border-[var(--color-neon-green)] text-white" : "border-white/15 text-gray-300"}`}
+                className={`rounded-lg border px-2 py-2.5 text-center disabled:opacity-50 ${tool === t ? "border-[var(--color-neon-green)] text-white" : "border-white/15 text-gray-300"}`}
               >
                 <span className="block font-semibold" style={{ color: COLOR[t] }}>
                   {TOOL_KO[t]}
                 </span>
                 <span className="block text-[11px] text-gray-400">
-                  {ptsOf(t).length}/{NEED[t]}점
+                  {t === "kicker" && !kickerReady ? "골대 먼저" : `${ptsOf(t).length}/${NEED[t]}점`}
                 </span>
               </button>
             ))}
@@ -1488,12 +1599,16 @@ function Editor({
             {!moving && frames.length > 1 && tool === "kicker" ? " 사진 아래에서 장면을 고를 수 있습니다." : ""}
             {moving && clip ? " 손으로 든 영상은 한 도구의 점을 모두 같은 장면에서 찍어 주세요 (Mac 이 기준 장면에 맞춰 옮깁니다)." : ""}
           </p>
+          {use === "never" && (
+            <p className="rounded-lg bg-white/5 px-3 py-2 text-xs text-gray-300">이 킥은 앱 측정으로 재서 키커의 발·머리와 키, 더미, 경기장 선은 쓰지 않습니다.</p>
+          )}
           <div className="grid grid-cols-2 gap-3">
-            {(
-              [
-                ["kicker_cm", "키커 키 (cm)"],
-                ["dummy_cm", "더미 높이 (cm)"],
-              ] as const
+            {(use === "never"
+              ? []
+              : ([
+                  ["kicker_cm", "키커 키 (cm)"],
+                  ["dummy_cm", "더미 높이 (cm)"],
+                ] as const)
             ).map(([key, label]) => (
               <label key={key} className="flex flex-col gap-1 text-gray-400">
                 {label}
@@ -1516,13 +1631,15 @@ function Editor({
                 <option value="3">3호</option>
               </select>
             </label>
-            <label className="col-span-2 flex flex-col gap-1 text-gray-400">
-              경기장 선
-              <select value={form.pitch} onChange={(e) => setForm({ ...form, pitch: e.target.value })} className={field}>
-                <option value="adult">성인 규격 선 사용</option>
-                <option value="none">사용 안 함</option>
-              </select>
-            </label>
+            {use !== "never" && (
+              <label className="col-span-2 flex flex-col gap-1 text-gray-400">
+                경기장 선
+                <select value={form.pitch} onChange={(e) => setForm({ ...form, pitch: e.target.value })} className={field}>
+                  <option value="adult">성인 규격 선 사용</option>
+                  <option value="none">사용 안 함</option>
+                </select>
+              </label>
+            )}
           </div>
           {err && <div className="text-red-300">{err}</div>}
           <div className="sticky bottom-0 -mx-4 -mb-4 mt-1 flex gap-2 border-t border-white/10 bg-[#0d1117] p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
