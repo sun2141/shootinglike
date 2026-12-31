@@ -12,7 +12,7 @@ export function FpsBadge({ fps, className = "" }: { fps: number | null | undefin
   const n = Math.round(fps);
   if (fps >= GOOD_FPS)
     return (
-      <p className={`flex items-center gap-1.5 text-xs font-bold text-[var(--color-neon-green)] lefty:flex-row-reverse ${className}`}>
+      <p className={`flex items-center gap-1.5 text-xs font-bold text-ok lefty:flex-row-reverse ${className}`}>
         <CheckCircle2 size={14} className="shrink-0" />
         {n}fps · 권장 사양이에요
       </p>

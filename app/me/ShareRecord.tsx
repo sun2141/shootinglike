@@ -60,7 +60,7 @@ export function ShareRecord({ rec, onClose }: { rec: MyRecord; onClose: () => vo
   return (
     <ThumbScreen
       back={{ label: "내 기록", onClick: onClose }}
-      top={<h1 className="text-2xl font-bold">공유 카드</h1>}
+      top={<h1 className="text-[26px] font-bold leading-tight">공유 카드</h1>}
       dock={
         <>
           <label className="flex items-center gap-3 text-sm text-gray-300">
@@ -72,12 +72,12 @@ export function ShareRecord({ rec, onClose }: { rec: MyRecord; onClose: () => vo
               maxLength={NICKNAME_MAX}
               autoComplete="off"
               placeholder="비워 두면 안 보여요"
-              className="h-11 min-w-0 flex-1 rounded-xl border border-white/20 bg-white/10 px-3 text-base text-white placeholder:text-gray-500"
+              className="h-11 min-w-0 flex-1 rounded-xl bg-white/[0.09] px-3 text-base text-chalk placeholder:text-gray-500"
             />
           </label>
           {rec.distM !== null && (
             <label className="flex min-h-11 items-center gap-3 text-sm text-gray-300">
-              <input type="checkbox" checked={showDistance} onChange={(e) => setShowDistance(e.target.checked)} className="size-5 accent-[var(--color-neon-green)]" />
+              <input type="checkbox" checked={showDistance} onChange={(e) => setShowDistance(e.target.checked)} className="size-5 accent-[var(--color-ball)]" />
               거리도 보여 주기
             </label>
           )}
@@ -102,7 +102,7 @@ export function ShareRecord({ rec, onClose }: { rec: MyRecord; onClose: () => vo
     >
       <div className="flex min-h-0 flex-1 items-center justify-center">
         {/* eslint-disable-next-line @next/next/no-img-element -- 이 기기에서 만든 blob 이미지 */}
-        {card && <img src={card.url} alt={card.alt} className="max-h-full max-w-full rounded-2xl border border-white/10 object-contain" />}
+        {card && <img src={card.url} alt={card.alt} className="max-h-full max-w-full rounded-2xl object-contain" />}
       </div>
     </ThumbScreen>
   );

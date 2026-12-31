@@ -10,7 +10,7 @@ const UPDATED = "2026년 12월 11일";
 
 export default function PrivacyPage() {
   return (
-    <div className="mx-auto max-w-xl px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(18px,env(safe-area-inset-top))] text-[15px] leading-relaxed text-gray-200">
+    <div className="kick-ui mx-auto max-w-xl px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(18px,env(safe-area-inset-top))] text-[15px] leading-relaxed text-gray-200">
       <h1 className="text-2xl font-bold text-white">개인정보 처리방침</h1>
       <p className="mt-1 text-sm text-gray-400">킥도사 Kick Guru · 시행 {UPDATED}</p>
 

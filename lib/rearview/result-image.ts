@@ -147,14 +147,14 @@ export async function shareImage(scene: CanvasImageSource, res: RearviewResult, 
   c.height = 1350;
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('canvas');
-  ctx.fillStyle = '#000';
+  ctx.fillStyle = '#0b1410';
   ctx.fillRect(0, 0, c.width, c.height);
   const img: Box = [0, 0, 1080, 810];
   drawResult(ctx, scene, res, goalKind, resultCrop(res, goalKind, W, H, img[2] / img[3]), img);
   // 아래로 어두워지는 띠
   const g = ctx.createLinearGradient(0, 640, 0, 810);
-  g.addColorStop(0, 'rgba(0,0,0,0)');
-  g.addColorStop(1, '#000');
+  g.addColorStop(0, 'rgba(11,20,16,0)');
+  g.addColorStop(1, '#0b1410');
   ctx.fillStyle = g;
   ctx.fillRect(0, 640, 1080, 170);
 
@@ -165,13 +165,13 @@ export async function shareImage(scene: CanvasImageSource, res: RearviewResult, 
     ctx.font = font(800, 40);
     const t = '내 최고 기록';
     const tw = ctx.measureText(t).width;
-    ctx.fillStyle = '#39FF14';
+    ctx.fillStyle = '#ff7d45';
     roundRect(ctx, L, 830, tw + 48, 64, 32);
     ctx.fill();
-    ctx.fillStyle = '#000';
+    ctx.fillStyle = '#0b1410';
     ctx.fillText(t, L + 24, 876);
   }
-  ctx.fillStyle = '#39FF14';
+  ctx.fillStyle = '#f4f1e8';
   ctx.font = font(900, 240);
   const sp = String(Math.round(info.speed));
   let sx = L;
@@ -183,10 +183,10 @@ export async function shareImage(scene: CanvasImageSource, res: RearviewResult, 
   }
   ctx.fillText(sp, sx - 8, 1110);
   const sw = ctx.measureText(sp).width;
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = '#f4f1e8';
   ctx.font = font(700, 64);
   ctx.fillText('km/h', sx + sw + 16, 1110);
-  ctx.fillStyle = '#9ca3af';
+  ctx.fillStyle = '#c6cec7';
   ctx.font = font(500, 36);
   const parts = [
     info.grade !== 'measured' && info.range ? `${Math.round(info.range[0])}~${Math.round(info.range[1])} km/h` : null,
@@ -194,11 +194,11 @@ export async function shareImage(scene: CanvasImageSource, res: RearviewResult, 
     info.heightM !== null ? `높이 ${info.heightM.toFixed(1)} m` : null,
   ].filter(Boolean);
   ctx.fillText(parts.join('  ·  '), L, 1185);
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = '#f4f1e8';
   ctx.font = font(800, 40);
   ctx.fillText('킥도사', L, 1275);
   const bw = ctx.measureText('킥도사').width;
-  ctx.fillStyle = '#6b7280';
+  ctx.fillStyle = '#a5b0a8';
   ctx.font = font(500, 32);
   ctx.fillText('Kick Guru · 프리킥 속도 측정', L + bw + 20, 1275);
   return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob'))), 'image/png'));

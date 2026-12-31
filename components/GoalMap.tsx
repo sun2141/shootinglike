@@ -21,7 +21,7 @@ const EDGE_SEG: [number, number, number, number][] = [
 ];
 
 export function GoalMap({ modes, current, edge }: { modes: GoalMode[]; current: number; edge: boolean }) {
-  const green = "var(--color-neon-green)";
+  const green = "var(--color-ok)";
   const yellow = "#FFD400";
   return (
     <svg viewBox="0 0 200 92" className="w-full max-w-[220px]" role="img" aria-label="골대 그림 — 지금 찍을 곳이 깜박입니다">

@@ -10,7 +10,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { SHOT, ShotDiagram, ShotTips, type ShotKind } from "@/components/ShootingGuide";
 import { RearGuideDiagram } from "@/components/RearGuideDiagram";
-import { ThumbScreen, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
+import { ThumbScreen, btnLight, btnTall } from "@/components/thumb/ThumbScreen";
 
 const KINDS: ShotKind[] = ["side", "rear"];
 
@@ -33,7 +33,7 @@ export default function StartPage() {
         back={{ label: "고르기로", onClick: () => setChosen("choose") }}
         top={
           <div key={`g-${guideKind}`} className="diag-in">
-            <h1 className="text-2xl font-bold">이렇게 찍어 주세요</h1>
+            <h1 className="text-[26px] font-bold leading-tight">이렇게 찍어 주세요</h1>
             <p className="mt-1 break-keep text-sm text-gray-400">
               <strong className="text-white">{SHOT[guideKind].title}</strong> · {SHOT[guideKind].good}
             </p>
@@ -51,7 +51,7 @@ export default function StartPage() {
               <ChevronRight size={24} />
             </Link>
             {/* 두 구도 바꿔 보기 — 엄지 쪽 단 안 */}
-            <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/15 bg-white/5 p-1" role="tablist">
+            <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/[0.06] p-1" role="tablist">
               {KINDS.map((k, i) => (
                 <button
                   key={k}
@@ -59,7 +59,7 @@ export default function StartPage() {
                   role="tab"
                   aria-selected={guideIdx === i}
                   onClick={() => setGuideIdx(i)}
-                  className={`min-h-10 rounded-xl px-1 text-xs leading-tight ${guideIdx === i ? "bg-white font-bold text-black" : "text-gray-300"}`}
+                  className={`min-h-10 rounded-xl px-1 text-xs leading-tight ${guideIdx === i ? "bg-chalk font-bold text-pitch" : "text-gray-300"}`}
                 >
                   {k === "side" ? "옆에서" : "대각선"}
                 </button>
@@ -79,14 +79,14 @@ export default function StartPage() {
       back={{ label: "홈", href: "/" }}
       top={
         <div key="c" className="diag-in">
-          <h1 className="text-2xl font-bold">어디서 찍은 영상인가요?</h1>
+          <h1 className="text-[26px] font-bold leading-tight">어디서 찍은 영상인가요?</h1>
           <p className="mt-1 break-keep text-sm text-gray-400">찍은 위치에 따라 재는 방법이 달라요.</p>
         </div>
       }
       dock={
         <>
           {KINDS.map((k) => (
-            <Link key={k} href={SHOT[k].href} className={`${btnPrimary} justify-between`}>
+            <Link key={k} href={SHOT[k].href} className={`${btnLight} !justify-between px-5`}>
               <span className="text-left leading-tight">
                 {SHOT[k].title}
                 <span className="block text-xs font-medium opacity-70">{SHOT[k].measure}</span>
@@ -94,7 +94,7 @@ export default function StartPage() {
               <ChevronRight size={20} />
             </Link>
           ))}
-          <button type="button" onClick={() => setChosen("guide")} className={btnSecondary}>
+          <button type="button" onClick={() => setChosen("guide")} className="flex min-h-12 items-center justify-center text-[15px] text-gray-300 underline underline-offset-4">
             아직 안 찍었어요 · 찍는 방법
           </button>
         </>
@@ -106,12 +106,12 @@ export default function StartPage() {
           <Link
             key={k}
             href={SHOT[k].href}
-            className="flex min-h-0 flex-col gap-2 rounded-2xl border border-white/15 bg-white/5 p-2.5 transition-colors active:border-[var(--color-neon-green)]"
+            className="flex min-h-0 flex-col gap-2.5 transition-opacity active:opacity-70"
           >
             <ShotDiagram kind={k} className="w-full" />
             <div className="px-0.5">
               <div className="text-[15px] font-bold leading-tight">{SHOT[k].title}</div>
-              <div className="mt-0.5 break-keep text-[11px] leading-snug text-gray-400">{SHOT[k].sub}</div>
+              <div className="mt-0.5 break-keep text-[13px] leading-snug text-gray-400">{SHOT[k].sub}</div>
             </div>
           </Link>
         ))}

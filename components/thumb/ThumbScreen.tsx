@@ -41,7 +41,7 @@ export function ThumbScreen({
   return (
     <div
       className={cn(
-        "relative mx-auto flex h-dvh w-full max-w-xl flex-col overflow-hidden px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-[max(14px,env(safe-area-inset-top))]",
+        "kick-ui relative mx-auto flex h-dvh w-full max-w-xl flex-col overflow-hidden px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-[max(14px,env(safe-area-inset-top))]",
         className,
       )}
     >
@@ -73,7 +73,7 @@ export function ThumbScreen({
 
 function BackButton({ back }: { back: Back }) {
   const cls =
-    "flex h-11 items-center gap-1 rounded-full border border-white/15 bg-white/5 pl-2 pr-3.5 text-sm text-gray-200 transition-transform active:scale-95";
+    "flex h-11 items-center gap-1 rounded-full bg-white/[0.08] pl-2 pr-3.5 text-sm text-gray-200 transition-transform active:scale-95";
   if (back.href)
     return (
       <Link href={back.href} className={cls}>
@@ -92,12 +92,12 @@ function BackButton({ back }: { back: Back }) {
 /* ── 엄지 독 버튼 ── */
 const base =
   "flex min-h-12 items-center justify-center gap-2 rounded-2xl px-4 py-3 text-[15px] font-bold transition-transform active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
-export const btnPrimary = `${base} bg-[var(--color-neon-green)] text-black`;
-export const btnSecondary = `${base} border border-white/20 bg-white/5 text-white`;
-export const btnLight = `${base} bg-white text-black`;
+export const btnPrimary = `${base} bg-ball text-pitch`;
+export const btnSecondary = `${base} bg-white/[0.09] text-chalk`;
+export const btnLight = `${base} bg-chalk text-pitch`;
 /** 2단 배치용 세로로 긴 주 버튼 (화면 높이의 약 22%) */
 export const btnTall =
-  "flex h-[22dvh] min-h-[120px] w-full shrink-0 flex-col items-center justify-center gap-1.5 rounded-3xl bg-[var(--color-neon-green)] px-3 text-center text-lg font-extrabold text-black transition-transform active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
+  "flex h-[22dvh] min-h-[120px] w-full shrink-0 flex-col items-center justify-center gap-1.5 rounded-3xl bg-ball px-3 text-center text-xl font-extrabold tracking-tight text-pitch transition-transform active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
 
 /**
  * 버튼 두 개 한 줄: 주 버튼이 엄지 쪽(오른엄지면 오른쪽).

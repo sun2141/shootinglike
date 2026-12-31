@@ -3,6 +3,8 @@
 /* 한손 조작: <html data-hand="left|right"> (app/layout.tsx 의 첫 스크립트가 그리기 전에 넣는다).
    기본은 오른엄지 — 왼엄지일 때만 lefty: 로 뒤집는다. */
 @custom-variant lefty (&:where([data-hand="left"], [data-hand="left"] *));
+/* 이 기기에서 로그인한 회원 (lib/hand.ts 의 첫 스크립트와 setMemberMark 가 붙인다) */
+@custom-variant member (&:where([data-member], [data-member] *));
 
 @theme {
   --color-neon-green: #39FF14;
@@ -12,14 +14,27 @@
   --color-dark-card: #141414;
   --color-dark-border: #262626;
   
+  /* 사용자 화면: 밤 경기장. 넓은 면은 pitch·turf, 글자는 chalk, 강조는 ball 하나만.
+     ok 는 '됐다', sky 는 폰·공 원 표시. (neon-* 는 관리자 화면이 쓴다) */
+  --color-pitch: #0b1410;
+  --color-turf: #13261c;
+  --color-panel: #17231d;
+  --color-chalk: #f4f1e8;
+  --color-ball: #ff7d45;
+  --color-ok: #86e3a5;
+  --color-sky: #86c5ff;
+
+  /* 전광판 숫자 (Anton) — 속도처럼 화면의 주인공인 숫자와 홈 제목에만 */
+  --font-num: var(--font-anton), 'Pretendard Variable', Pretendard, sans-serif;
+
   --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
 }
 
 @layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ffffff;
+    --background: #0b1410;
+    --foreground: #f4f1e8;
     --primary: #39FF14;
     --card: #141414;
     --card-foreground: #ffffff;
@@ -33,10 +48,6 @@
   }
   body {
     @apply bg-[var(--background)] text-[var(--foreground)] font-sans antialiased;
-    background-image: 
-      radial-gradient(at 0% 0%, hsla(253,16%,7%,1) 0, transparent 50%), 
-      radial-gradient(at 50% 0%, hsla(225,39%,30%,0.1) 0, transparent 50%), 
-      radial-gradient(at 100% 0%, hsla(339,49%,30%,0.1) 0, transparent 50%);
     min-height: 100vh;
     min-height: 100dvh;
     overflow-x: clip; /* 대각선 전환 중 화면이 옆으로 삐져나와도 가로 스크롤이 생기지 않게 */
@@ -64,11 +75,11 @@
   to { clip-path: inset(0 0 0 0 round 16px); }
 }
 @keyframes diag-in-right {
-  from { opacity: 0; transform: translate(14%, 18%); }
+  from { opacity: 0; transform: translate(5%, 4%); }
   to { opacity: 1; transform: none; }
 }
 @keyframes diag-in-left {
-  from { opacity: 0; transform: translate(-14%, 18%); }
+  from { opacity: 0; transform: translate(-5%, 4%); }
   to { opacity: 1; transform: none; }
 }
 /* 화면 전환 때 공 하나가 엄지 쪽 아래에서 반대편 위로 휘어 날아가며 작아진다 (멀어지는 원근) */
@@ -87,12 +98,11 @@
 @layer utilities {
   /* 결과 '참고': 아래 칸에서 위로 펼쳐진다 */
   .note-up { animation: note-up 0.22s ease-out both; }
-  .diag-in { animation: diag-in-right 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .diag-in { animation: diag-in-right 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
   [data-hand="left"] .diag-in { animation-name: diag-in-left; }
   .diag-ball {
     position: fixed; left: 0; top: 0; z-index: 60; width: 22px; height: 22px; border-radius: 9999px;
     background: radial-gradient(circle at 35% 35%, #fff 0 45%, #cfcfcf 70%, #8a8a8a 100%);
-    box-shadow: 0 0 14px rgba(57, 255, 20, 0.55);
     pointer-events: none; opacity: 0;
     animation: diag-ball-right 0.55s cubic-bezier(0.3, 0.6, 0.3, 1) forwards;
   }
@@ -135,4 +145,17 @@
   .safe-sticky {
     top: max(2.75rem, env(safe-area-inset-top)) !important;
   }
+}
+
+/* 사용자 화면의 회색: 잔디 바탕에 맞춘 톤. 작은 글씨도 읽히게 기본보다 밝다 */
+.kick-ui {
+  --color-gray-200: #e0e4dd;
+  --color-gray-300: #c6cec7;
+  --color-gray-400: #a5b0a8;
+  --color-gray-500: #8b978f;
+}
+.kick-ui h1 { letter-spacing: -0.02em; }
+.kick-ui :is(a, button, label, input, select):focus-visible {
+  outline: 2px solid var(--color-chalk);
+  outline-offset: 2px;
 }

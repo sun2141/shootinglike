@@ -7,8 +7,9 @@ export type Hand = "left" | "right";
 
 export const HAND_KEY = "fk-hand";
 
-/** <head> 에서 그리기 전에 실행 — 저장된 손을 html 에 붙인다 (없으면 오른엄지로 그리고 첫 질문을 띄운다) */
-export const HAND_BOOT_SCRIPT = `try{var h=localStorage.getItem("${HAND_KEY}");document.documentElement.dataset.hand=h==="left"?"left":"right";}catch(e){document.documentElement.dataset.hand="right";}`;
+/** <head> 에서 그리기 전에 실행 — 저장된 손을 html 에 붙인다 (없으면 오른엄지로 그리고 첫 질문을 띄운다).
+    로그인 표시(kg-member, lib/my-records.ts)도 같이 붙여 회원 화면이 깜박이지 않게 한다 */
+export const HAND_BOOT_SCRIPT = `try{var h=localStorage.getItem("${HAND_KEY}");document.documentElement.dataset.hand=h==="left"?"left":"right";if(localStorage.getItem("kg-member"))document.documentElement.dataset.member="1";}catch(e){document.documentElement.dataset.hand="right";}`;
 
 const listeners = new Set<() => void>();
 

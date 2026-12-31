@@ -6,7 +6,7 @@
  */
 export type CardRecord = { speedKmh: number; grade: string | null; measuredAt: string; distM: number | null };
 export type CardOptions = { nickname: string; showDistance: boolean };
-export type CardText = { speed: string; grade: string | null; date: string; distance: string | null; nickname: string | null };
+export type CardText = { speed: string; grade: string | null; date: string; distance: string | null; nickname: string | null; /** 프리킥이 아닌 기록의 이름 */ title?: string; /** 아래 줄 맨 앞의 덧붙임 */ note?: string };
 
 export const NICKNAME_MAX = 12;
 
@@ -24,7 +24,11 @@ export function cardText(r: CardRecord, o: CardOptions): CardText {
 }
 
 const font = (w: number, px: number) => `${w} ${px}px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`;
-const GREEN = "#39FF14";
+/* 앱 화면과 같은 밤 경기장 색 (app/globals.css) */
+const PITCH = "#13261c";
+const STRIPE = "#162b20";
+const CHALK = "#f4f1e8";
+const BALL = "#ff7d45";
 
 /** 1080×1350 PNG */
 export function drawCard(t: CardText): Promise<Blob> {
@@ -34,12 +38,14 @@ export function drawCard(t: CardText): Promise<Blob> {
   const ctx = c.getContext("2d");
   if (!ctx) return Promise.reject(new Error("canvas"));
   const L = 84;
-  ctx.fillStyle = "#07110b";
+  ctx.fillStyle = PITCH;
   ctx.fillRect(0, 0, 1080, 1350);
+  ctx.fillStyle = STRIPE;
+  for (let y = 135; y < 1350; y += 270) ctx.fillRect(0, y, 1080, 135);
   // 골대와 휘어 들어가는 공
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.strokeStyle = "rgba(255,255,255,.75)";
+  ctx.strokeStyle = "rgba(244,241,232,.9)";
   ctx.lineWidth = 12;
   ctx.beginPath();
   ctx.moveTo(400, 560);
@@ -59,39 +65,40 @@ export function drawCard(t: CardText): Promise<Blob> {
     ctx.lineTo(988, y);
   }
   ctx.stroke();
-  ctx.strokeStyle = GREEN;
+  ctx.strokeStyle = BALL;
   ctx.lineWidth = 10;
   ctx.beginPath();
   ctx.moveTo(L, 640);
   ctx.bezierCurveTo(300, 330, 640, 180, 916, 336);
   ctx.stroke();
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = CHALK;
   ctx.beginPath();
   ctx.arc(916, 336, 30, 0, Math.PI * 2);
   ctx.fill();
 
+  const what = t.title ?? "프리킥";
   ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = CHALK;
   ctx.font = font(800, 56);
-  ctx.fillText(t.nickname ? `${t.nickname}의 프리킥` : "프리킥", L, 160);
+  ctx.fillText(t.nickname ? `${t.nickname}의 ${what}` : what, L, 160);
 
-  ctx.fillStyle = GREEN;
+  ctx.fillStyle = CHALK;
   ctx.font = font(900, 300);
   ctx.fillText(t.speed, L - 10, 960);
   const w = ctx.measureText(t.speed).width;
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = CHALK;
   ctx.font = font(700, 72);
   ctx.fillText("km/h", L + w + 14, 960);
 
-  ctx.fillStyle = "#cbd5e1";
+  ctx.fillStyle = "#c6cec7";
   ctx.font = font(600, 46);
-  ctx.fillText([t.grade, t.distance && `거리 ${t.distance}`, t.date].filter(Boolean).join("  ·  "), L, 1060);
+  ctx.fillText([t.note, t.grade, t.distance && `거리 ${t.distance}`, t.date].filter(Boolean).join("  ·  "), L, 1060);
 
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = CHALK;
   ctx.font = font(800, 48);
   ctx.fillText("킥도사", L, 1260);
   const b = ctx.measureText("킥도사").width;
-  ctx.fillStyle = "#94a3b8";
+  ctx.fillStyle = "#a5b0a8";
   ctx.font = font(500, 36);
   ctx.fillText("Kick Guru", L + b + 22, 1260);
   return new Promise((ok, no) => c.toBlob((x) => (x ? ok(x) : no(new Error("toBlob"))), "image/png"));

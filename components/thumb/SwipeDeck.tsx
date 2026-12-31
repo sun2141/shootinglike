@@ -61,7 +61,7 @@ export function SwipeDeck({
               onClick={() => go(i)}
               className={cn(
                 "h-8 rounded-full px-3 text-xs transition-colors",
-                i === idx ? "bg-white font-bold text-black" : "bg-white/10 text-gray-400",
+                i === idx ? "bg-chalk font-bold text-pitch" : "bg-white/[0.08] text-gray-300",
                 !labels?.[i] && "w-8 px-0",
               )}
             >
@@ -76,5 +76,5 @@ export function SwipeDeck({
 
 /** 넘기는 카드 한 장의 기본 모양 */
 export function DeckCard({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("flex h-full flex-col rounded-2xl border border-white/10 bg-white/5 p-4", className)}>{children}</div>;
+  return <div className={cn("flex h-full flex-col rounded-3xl bg-panel p-4", className)}>{children}</div>;
 }

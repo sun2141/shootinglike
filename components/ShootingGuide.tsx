@@ -27,21 +27,6 @@ export const SHOT = {
   },
 } as const;
 
-export const SHOT_TIPS: Record<ShotKind, { title: string; text: string }[]> = {
-  side: [
-    { title: "옆에서 직각으로", text: "공이 지나가는 길 옆 5~10 m. 앞이나 뒤에서 찍으면 잴 수 없어요" },
-    { title: "폰을 세워 고정", text: "삼각대나 물건에 기대 두세요. 공을 따라 돌리지 않기" },
-    { title: "60fps 켜기", text: "카메라 설정에서 60fps. 30fps 는 빠른 슛이 끊겨 보여요" },
-    { title: "킥 앞뒤 2~3초만", text: "길면 엉뚱한 장면을 킥으로 볼 수 있어요" },
-  ],
-  rear: [
-    { title: "골대가 보이게", text: "골대 전체가 가장 좋고, 적어도 기둥 하나(땅~꼭대기)와 크로스바 일부" },
-    { title: "폰을 세워 고정", text: "삼각대나 물건에 기대 두세요. 공을 따라 돌리지 않기" },
-    { title: "기본 카메라(1×), 가로로", text: "줌이나 0.5× 광각은 쓰지 않기. 60fps 가 있으면 켜기" },
-    { title: "킥 2초 전부터", text: "공이 골대에 닿을 때까지 찍어 주세요" },
-  ],
-};
-
 export type KickFoot = "right" | "left";
 
 /** 축구공 무늬 — 가운데 검은 오각형 + 테두리에 걸친 오각형 다섯 개 (원으로 잘라 냄) */
@@ -81,12 +66,12 @@ function SoccerBall({ cx, cy, r }: { cx: number; cy: number; r: number }) {
  */
 export function ShotDiagram({ kind, foot = "right", className = "" }: { kind: ShotKind; foot?: KickFoot; className?: string }) {
   const clip = `rear-${useId().replace(/:/g, "")}`;
-  const grass = "#123a1e";
+  const grass = "#1b3527";
   const line = "rgba(255,255,255,0.55)";
-  const path = "var(--color-neon-green)";
-  const phone = "var(--color-neon-blue)";
-  const body = "#FFB020";
-  const kickFoot = "#FFD400";
+  const path = "var(--color-ball)";
+  const phone = "var(--color-sky)";
+  const body = "#f4f1e8";
+  const kickFoot = "#f4f1e8";
   if (kind === "side")
     return (
       <svg viewBox="0 0 200 120" className={className} role="img" aria-label="공이 가는 길 옆에서 직각으로 찍는 배치">
@@ -165,7 +150,7 @@ export function ShotDiagram({ kind, foot = "right", className = "" }: { kind: Sh
  * 요령 네 가지를 세로로 — 측정 화면 아래 2단 배치의 엄지 반대편 단.
  * 블럭들이 단 높이를 나눠 채운다.
  */
-/** 좁은 세로 단에 들어가게 줄인 요령 (내용은 SHOT_TIPS 와 같다) */
+/** 구도별 요령 네 가지 (좁은 세로 단에 들어가는 길이) */
 const SHOT_TIPS_SHORT: Record<ShotKind, { title: string; text: string }[]> = {
   side: [
     { title: "옆에서 직각으로", text: "공 길 옆 5~10 m. 앞·뒤에서 찍으면 못 재요" },
@@ -183,60 +168,15 @@ const SHOT_TIPS_SHORT: Record<ShotKind, { title: string; text: string }[]> = {
 
 export function ShotTips({ kind }: { kind: ShotKind }) {
   return (
-    <ul className="flex h-full min-h-0 flex-col gap-1.5">
-      {SHOT_TIPS_SHORT[kind].map((t, i) => (
-        <li key={t.title} className="flex min-h-0 flex-1 items-center gap-2 overflow-hidden rounded-xl border border-white/10 bg-black/20 px-2.5 py-1.5">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center self-start rounded-full bg-white/10 text-[11px] font-bold text-white">{i + 1}</span>
+    <ul className="flex h-full min-h-0 flex-col divide-y divide-white/[0.08] rounded-3xl bg-panel px-3.5 py-1">
+      {SHOT_TIPS_SHORT[kind].map((t) => (
+        <li key={t.title} className="flex min-h-0 flex-1 items-center overflow-hidden py-1.5">
           <span className="min-w-0">
-            <span className="block text-[13px] font-bold leading-tight text-white">{t.title}</span>
-            <span className="mt-0.5 block break-keep text-[11px] leading-snug text-gray-400">{t.text}</span>
+            <span className="block text-sm font-bold leading-tight">{t.title}</span>
+            <span className="mt-0.5 block break-keep text-xs leading-snug text-gray-400">{t.text}</span>
           </span>
         </li>
       ))}
     </ul>
-  );
-}
-
-/**
- * 구도 그림 + 요령 네 가지.
- * fit: 스크롤 없는 화면용 — 그림이 남는 높이를 채우고(작아질 수 있음), 요령은 2×2 로 촘촘하게.
- */
-export function ShootingGuide({ kind, compact = false, fit = false }: { kind: ShotKind; compact?: boolean; fit?: boolean }) {
-  if (fit)
-    return (
-      <div className="flex h-full min-h-0 flex-col gap-2">
-        {!compact && (
-          <div className="flex min-h-[72px] flex-1 items-center justify-center">
-            <ShotDiagram kind={kind} className="h-full max-h-[200px] w-full" />
-          </div>
-        )}
-        <ul className="grid shrink-0 grid-cols-2 gap-1.5">
-          {SHOT_TIPS[kind].map((t, i) => (
-            <li key={t.title} className="flex gap-2 rounded-xl border border-white/10 bg-black/20 px-2.5 py-2">
-              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-bold text-white">{i + 1}</span>
-              <span className="min-w-0">
-                <span className="block text-[13px] font-bold leading-tight text-white">{t.title}</span>
-                <span className="mt-0.5 block break-keep text-[11px] leading-snug text-gray-400">{t.text}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
-  return (
-    <div className="flex flex-col gap-3">
-      {!compact && <ShotDiagram kind={kind} className="w-full max-w-[320px] mx-auto" />}
-      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {SHOT_TIPS[kind].map((t, i) => (
-          <li key={t.title} className="flex gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5">
-            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-bold text-white">{i + 1}</span>
-            <span className="min-w-0">
-              <span className="block text-sm font-bold text-white">{t.title}</span>
-              <span className="block break-keep text-xs leading-snug text-gray-400">{t.text}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

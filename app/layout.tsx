@@ -1,12 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono } from "next/font/google";
+import { Anton, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { HAND_BOOT_SCRIPT } from "@/lib/hand";
 import { HandAsk } from "@/components/thumb/HandAsk";
 
 /**
  * 글꼴: 본문·한글은 Pretendard (CDN 의 동적 서브셋 — 화면에 쓰인 글자 조각만 받아 휴대폰 데이터가 적다),
- * 숫자·코드 표시는 JetBrains Mono, 홈 영문 제목은 Anton (app/page.tsx).
+ * 속도 숫자와 홈 제목은 Anton(전광판, font-num), 관리자 화면의 코드·숫자는 JetBrains Mono.
  */
 const PRETENDARD = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css";
 
@@ -14,6 +14,8 @@ const jetbrainsMono = JetBrains_Mono({
   variable: "--font-mono",
   subsets: ["latin"],
 });
+
+const anton = Anton({ weight: "400", subsets: ["latin"], variable: "--font-anton", display: "swap" });
 
 export const metadata: Metadata = {
   title: "킥도사 Kick Guru - 프리킥·구속 측정",
@@ -38,7 +40,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0a0a0a",
+  themeColor: "#0b1410",
 };
 
 export default function RootLayout({
@@ -47,9 +49,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ko" data-hand="right" suppressHydrationWarning>
+    <html lang="ko" data-hand="right" className={anton.variable} suppressHydrationWarning>
       <head>
-        {/* 저장된 손(왼엄지/오른엄지)을 그리기 전에 붙여 깜박임 없게 */}
+        {/* 저장된 손(왼엄지/오른엄지)과 로그인 표시를 그리기 전에 붙여 깜박임 없게 */}
         <script dangerouslySetInnerHTML={{ __html: HAND_BOOT_SCRIPT }} />
         <link rel="preconnect" href="https://cdn.jsdelivr.net" crossOrigin="anonymous" />
         <link rel="stylesheet" href={PRETENDARD} crossOrigin="anonymous" />

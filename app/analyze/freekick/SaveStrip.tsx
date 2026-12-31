@@ -22,16 +22,16 @@ export function SaveStrip({
 }) {
   if (state === "guest")
     return ask === null ? null : (
-      <div className="shrink-0 rounded-2xl border border-white/10 bg-white/[0.05] px-3 py-2">
+      <div className="shrink-0 rounded-2xl bg-panel px-3 py-2">
         <p className="break-keep text-[13px] leading-snug text-gray-200">
-          이 폰의 최고 기록 <b className="text-[var(--color-neon-green)]">{ask} km/h</b>를 계정에 저장할까요?
+          이 폰의 최고 기록 <b className="text-chalk">{ask} km/h</b>를 계정에 저장할까요?
           {!isBest && <span className="text-gray-400"> 이번 기록은 옮겨지지 않아요.</span>}
         </p>
         <div className="mt-1.5 flex gap-2 lefty:flex-row-reverse">
-          <button type="button" onClick={onLater} className={`${small} flex-1 border border-white/20 text-gray-200`}>
+          <button type="button" onClick={onLater} className={`${small} flex-1 bg-white/[0.09] text-gray-200`}>
             나중에
           </button>
-          <Link href="/me" className={`${small} flex-[1.6] bg-white text-black`}>
+          <Link href="/me" className={`${small} flex-[1.6] bg-chalk text-pitch`}>
             내 기록에 저장
           </Link>
         </div>
@@ -41,7 +41,7 @@ export function SaveStrip({
   if (state === "saving" || state === "saved")
     return (
       <p role="status" className="flex shrink-0 items-center gap-1.5 text-[13px] text-gray-300 lefty:flex-row-reverse">
-        {state === "saving" ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} className="text-[var(--color-neon-green)]" />}
+        {state === "saving" ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} className="text-ok" />}
         {state === "saving" ? "내 기록에 저장하는 중" : "내 기록에 저장됨"}
       </p>
     );
@@ -56,12 +56,12 @@ export function SaveStrip({
             : "내 기록에 저장하지 못했어요."}
       </p>
       {state === "failed" && (
-        <button type="button" onClick={onRetry} className={`${small} shrink-0 border border-white/20 text-white`}>
+        <button type="button" onClick={onRetry} className={`${small} shrink-0 bg-white/[0.12] text-chalk`}>
           다시 저장
         </button>
       )}
       {state === "login" && (
-        <Link href="/me" className={`${small} shrink-0 border border-white/20 text-white`}>
+        <Link href="/me" className={`${small} shrink-0 bg-white/[0.12] text-chalk`}>
           로그인
         </Link>
       )}

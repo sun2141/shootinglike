@@ -42,10 +42,10 @@ export function RearGuideDiagram({ className = "" }: { className?: string }) {
   return (
     <div className={`flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 ${className}`}>
       <div className="flex w-full items-center justify-between gap-2">
-        <p className="min-w-0 break-keep text-[11px] leading-snug text-gray-400">
-          <span className="font-bold text-[#FFB020]">차는 사람</span> 반대쪽 뒤에 폰을 두세요
+        <p className="min-w-0 break-keep text-[13px] leading-snug text-gray-300">
+          <span className="font-bold text-chalk">차는 사람</span> 반대쪽 뒤에 폰을 두세요
         </p>
-        <div className="grid shrink-0 grid-cols-2 gap-0.5 rounded-full border border-white/15 bg-white/5 p-0.5" role="tablist" aria-label="차는 발">
+        <div className="grid shrink-0 grid-cols-2 gap-0.5 rounded-full bg-white/[0.06] p-0.5" role="tablist" aria-label="차는 발">
           {(["right", "left"] as const).map((f) => (
             <button
               key={f}
@@ -53,7 +53,7 @@ export function RearGuideDiagram({ className = "" }: { className?: string }) {
               role="tab"
               aria-selected={foot === f}
               onClick={() => pick(f)}
-              className={`min-h-8 rounded-full px-2.5 text-xs ${foot === f ? "bg-white font-bold text-black" : "text-gray-300"}`}
+              className={`min-h-8 rounded-full px-2.5 text-xs ${foot === f ? "bg-chalk font-bold text-pitch" : "text-gray-300"}`}
             >
               {f === "right" ? "오른발" : "왼발"}
             </button>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronRight, Trophy } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 import { getPrisma } from "@/lib/prisma";
@@ -44,15 +44,10 @@ export default async function LeaderboardPage() {
     <ThumbScreen
       back={{ label: "홈", href: "/" }}
       top={
-        <div className="flex items-center gap-3 lefty:flex-row-reverse">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--color-neon-blue)]/20 text-[var(--color-neon-blue)]">
-            <Trophy size={22} />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold">구속 순위</h1>
-            <p className="text-sm text-gray-400">중력 검산을 통과한 측정만 올라가요.</p>
-          </div>
-        </div>
+        <>
+          <h1 className="text-[26px] font-bold leading-tight">구속 순위</h1>
+          <p className="mt-1 text-sm text-gray-400">중력 검산을 통과한 측정만 올라가요.</p>
+        </>
       }
       dock={
         <Link href="/start" className={btnPrimary}>
@@ -64,20 +59,20 @@ export default async function LeaderboardPage() {
         <SwipeDeck labels={pages.map((p, i) => `${i * PER_PAGE + 1}–${i * PER_PAGE + p.length}위`)}>
           {pages.map((page, pi) => (
             <DeckCard key={pi} className="gap-0 p-0">
-              <ol className="flex h-full flex-col divide-y divide-white/5">
+              <ol className="flex h-full flex-col divide-y divide-white/[0.07]">
                 {page.map((a, j) => {
                   const i = pi * PER_PAGE + j + 1;
                   return (
-                    <li key={a.id} className="flex min-h-0 flex-1 items-center gap-3 px-4">
+                    <li key={a.id} className="flex min-h-0 flex-1 items-center gap-3 px-5">
                       <span
-                        className={`w-9 shrink-0 font-mono text-lg font-bold ${i === 1 ? 'text-yellow-400' : i === 2 ? 'text-gray-300' : i === 3 ? 'text-amber-600' : 'text-gray-500'}`}
+                        className={`w-7 shrink-0 font-num text-xl tabular-nums ${i === 1 ? 'text-ball' : i <= 3 ? 'text-chalk' : 'text-gray-500'}`}
                       >
-                        #{i}
+                        {i}
                       </span>
-                      <span className="min-w-0 flex-1 truncate font-medium">{a.user?.nickname || 'Unknown Player'}</span>
-                      <span className="shrink-0 text-right">
-                        <span className="block font-mono text-[15px] font-bold leading-tight text-[var(--color-neon-green)]">{a.estimatedSpeedKmh} km/h</span>
-                        <span className="block font-mono text-[11px] text-[var(--color-neon-blue)]">폼 {a.formScore}</span>
+                      <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{a.user?.nickname || '이름 없음'}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-gray-400">자세 {a.formScore}</span>
+                      <span className="w-[5.2rem] shrink-0 text-right text-[17px] font-bold tabular-nums">
+                        {a.estimatedSpeedKmh} <span className="text-xs font-normal text-gray-400">km/h</span>
                       </span>
                     </li>
                   );

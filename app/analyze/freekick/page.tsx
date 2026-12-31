@@ -16,6 +16,8 @@ import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, EyeOff, ImageIc
 import { GoalMap } from "@/components/GoalMap";
 import { ShotTips } from "@/components/ShootingGuide";
 import { RearGuideDiagram } from "@/components/RearGuideDiagram";
+import { QuickRow } from "@/components/QuickRow";
+import { useBest, useMember } from "@/components/useMember";
 import { AdviceLine } from "@/components/AdviceLine";
 import { ThumbScreen, DockRow, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 import { FitBox } from "@/components/thumb/FitBox";
@@ -120,6 +122,11 @@ export default function FreekickPage() {
   };
 
   const [phase, setPhase] = useState<Phase>("pick");
+  // 회원에게는 볼 때마다 같은 촬영 안내를 접어 두고, 누르면 펼친다
+  const member = useMember();
+  const myBest = useBest();
+  const [guideOpen, setGuideOpen] = useState(false);
+  const showGuide = member === null || guideOpen;
   const [url, setUrl] = useState<string | null>(null);
   const [duration, setDuration] = useState(0);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -1013,7 +1020,7 @@ export default function FreekickPage() {
   const crossbar = GOALS[goalKind].h;
 
   /* ── 결과: 값은 세로로 (엄지 반대편 단), 버튼은 엄지 쪽 단 ── */
-  const statCls = "flex min-h-0 flex-col justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/30 px-3 py-2";
+  const statCls = "flex min-h-0 flex-col justify-center overflow-hidden rounded-2xl bg-panel px-3.5 py-2";
   let resultSide: React.ReactNode = null;
   if (phase === "result" && result) {
     if (result.grade === "failed")
@@ -1034,7 +1041,7 @@ export default function FreekickPage() {
         <div className="relative flex h-full min-h-0 flex-col gap-1.5">
           {/* 참고: 아래 칸에서 위로 펼쳐 속도 칸까지 덮는다 (불투명, 길면 스크롤) */}
           {showNote && (
-            <div className="note-up absolute inset-0 z-20 flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#141414] shadow-2xl">
+            <div className="note-up absolute inset-0 z-20 flex flex-col overflow-hidden rounded-2xl bg-[#1f2e26]">
               <div className="flex shrink-0 items-center justify-between px-3 pt-2 lefty:flex-row-reverse">
                 <p className="text-sm font-bold">참고</p>
                 <button type="button" onClick={() => setShowNote(false)} className="-mr-1 flex h-10 w-10 items-center justify-center rounded-full bg-white/10" aria-label="닫기">
@@ -1086,44 +1093,44 @@ export default function FreekickPage() {
             </div>
           )}
           <div className={`${statCls} flex-[1.7]`}>
-            <span className="flex items-center gap-1.5 text-[11px] text-gray-400">
+            <span className="flex items-center gap-1.5 text-xs text-gray-400">
               속도
-              <span className={`rounded-full px-1.5 py-px text-[10px] font-bold ${result.grade === "measured" ? "bg-[var(--color-neon-green)] text-black" : "bg-white/15 text-white"}`}>
+              <span className={`rounded-full px-1.5 py-px text-[11px] font-bold ${result.grade === "measured" ? "bg-ok text-pitch" : "bg-white/15 text-chalk"}`}>
                 {result.grade === "measured" ? "측정" : result.grade === "rough" ? "대략" : "추정"}
               </span>
               {best?.isNew && (
-                <span className="flex items-center gap-0.5 rounded-full bg-[var(--color-neon-green)] px-1.5 py-px text-[10px] font-bold text-black">
+                <span className="flex items-center gap-0.5 rounded-full bg-ball px-1.5 py-px text-[11px] font-bold text-pitch">
                   <Trophy size={10} /> 최고
                 </span>
               )}
             </span>
             <span className="flex items-baseline gap-1">
               {result.grade === "rough" && <span className="text-lg font-bold text-gray-300">약</span>}
-              <span className={`text-5xl font-black leading-none ${result.grade === "rough" ? "text-white" : "text-[var(--color-neon-green)]"}`}>{result.speedKmh?.toFixed(0)}</span>
+              <span className={"font-num text-[clamp(2.8rem,7.6dvh,4.4rem)] leading-[1.05]"}>{result.speedKmh?.toFixed(0)}</span>
               <span className="text-sm text-gray-300">km/h</span>
             </span>
             {result.speedRange && (
-              <span className={`mt-0.5 ${result.grade === "rough" ? "text-[13px] font-semibold text-gray-200" : "text-[11px] text-gray-500"}`}>
+              <span className={`mt-0.5 ${result.grade === "rough" ? "text-[13px] font-semibold text-gray-200" : "text-xs text-gray-400"}`}>
                 {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h
               </span>
             )}
           </div>
           <div className={`${statCls} flex-1`}>
-            <span className="text-[11px] text-gray-400">골라인까지 거리{result.noGoal ? " · 골대가 안 보임" : ""}</span>
-            <span className="text-xl font-bold">{result.distanceM !== null ? `${result.distanceM.toFixed(1)} m` : "-"}</span>
+            <span className="text-xs text-gray-400">골라인까지 거리{result.noGoal ? " · 골대가 안 보임" : ""}</span>
+            <span className="text-[22px] font-bold tabular-nums">{result.distanceM !== null ? `${result.distanceM.toFixed(1)} m` : "-"}</span>
           </div>
           <div className={`${statCls} flex-1`}>
-            <span className="text-[11px] text-gray-400">골라인 높이{result.elevDeg !== null ? ` · 발사각 ${result.elevDeg.toFixed(0)}°` : ""}</span>
-            <span className="text-xl font-bold">
+            <span className="text-xs text-gray-400">골라인 높이{result.elevDeg !== null ? ` · 발사각 ${result.elevDeg.toFixed(0)}°` : ""}</span>
+            <span className="text-[22px] font-bold tabular-nums">
               {cross ? `${cross.z.toFixed(1)} m` : "-"}
               {cross && (
-                <span className="ml-1 text-[11px] font-normal text-gray-400">
+                <span className="ml-1 text-xs font-normal text-gray-400">
                   {result.crossSeen === false ? "예상" : cross.z > crossbar ? "크로스바 위" : Math.abs(cross.x) > GOALS[goalKind].w / 2 ? "골대 옆" : "골대 안"}
                 </span>
               )}
             </span>
           </div>
-          <button type="button" onClick={() => setShowNote(true)} className="flex min-h-0 flex-[0.8] items-center justify-between rounded-2xl border border-white/10 bg-black/30 px-3 py-2 text-left active:scale-[0.98] lefty:flex-row-reverse">
+          <button type="button" onClick={() => setShowNote(true)} className="flex min-h-0 flex-[0.8] items-center justify-between rounded-2xl bg-panel px-3.5 py-2 text-left active:scale-[0.98] lefty:flex-row-reverse">
             <span className="text-[13px] text-gray-300">참고{result.reasons.length ? ` ${result.reasons.length}` : ""}</span>
             <Info size={16} className="text-gray-400" />
           </button>
@@ -1150,9 +1157,15 @@ export default function FreekickPage() {
   if (phase === "pick")
     top = (
       <div key="t-pick" className="diag-in">
-        <h1 className="text-2xl font-bold">프리킥 측정</h1>
+        <h1 className="text-[26px] font-bold leading-tight">프리킥 측정</h1>
         <p className="mt-1 break-keep text-sm text-gray-400">
-          공 뒤 대각선 · <span className="text-[var(--color-neon-green)]">베타</span> — 영상은 이 폰 안에서만 분석되고 어디에도 올라가지 않아요
+          공 뒤 대각선에서 찍은 영상 · 베타
+          {member === null && (
+            <>
+              <br />
+              영상은 이 폰 안에서만 분석해요. 어디에도 올라가지 않아요.
+            </>
+          )}
         </p>
       </div>
     );
@@ -1160,13 +1173,13 @@ export default function FreekickPage() {
     top = (
       <div className="w-full">
         {/* 단계 표시: 장면 → 골대 → 공 → 확인 */}
-        <ol className="mb-2 grid grid-cols-4 gap-1 text-center text-[11px]">
+        <ol className="mb-2 grid grid-cols-4 gap-1 text-center text-xs">
           {STAGES.map((st, i) => (
             <li
               key={st.id}
-              className={`rounded-lg py-1 ${i === stageIdx ? "bg-[var(--color-neon-green)] font-bold text-black" : i < stageIdx ? "bg-white/15 text-white" : "bg-white/5 text-gray-500"}`}
+              className={`rounded-lg py-1 ${i === stageIdx ? "bg-chalk font-bold text-pitch" : i < stageIdx ? "bg-white/15 text-chalk" : "bg-white/[0.06] text-gray-400"}`}
             >
-              {i + 1}. {st.label}
+              {st.label}
             </li>
           ))}
         </ol>
@@ -1174,8 +1187,8 @@ export default function FreekickPage() {
           {stage === "scene" && (
             <>
               <p className="break-keep">
-                <strong className="text-[var(--color-neon-green)]">공이 바닥에 멈춰 있고 아직 차기 전</strong>인 장면이면 돼요. 차기 직전 장면은 앱이 알아서 맞춰요.
-                <span className="text-gray-400"> 골대가 잘 보일수록 좋아요.</span>
+                <strong className="text-ball">공이 바닥에 멈춰 있고 아직 차기 전</strong>인 장면이면 돼요. 차기 직전 장면은 앱이 알아서 맞춰요.
+                {!member && <span className="text-gray-400"> 골대가 잘 보일수록 좋아요.</span>}
               </p>
               <AdviceLine look={look} advice={look ? adviceOf(look, capture && { fps: capture.container.fps, focal35mm: capture.focal35mm, reencoded: capture.reencoded }) : null} fps={capture?.container.fps} />
             </>
@@ -1199,9 +1212,9 @@ export default function FreekickPage() {
                 {goalN < 4 ? (
                   <>
                     <p className="break-keep">
-                      영상에서 <strong className={stepMode === "edge" ? "text-[#FFD400]" : "text-[var(--color-neon-green)]"}>{goalText}</strong>을(를) 눌러 주세요
+                      영상에서 <strong className={stepMode === "edge" ? "text-[#FFD400]" : "text-ball"}>{goalText}</strong>을(를) 눌러 주세요
                     </p>
-                    <p className="mt-0.5 break-keep text-[11px] leading-snug text-gray-500">
+                    <p className={member ? "hidden" : "mt-0.5 break-keep text-xs leading-snug text-gray-400"}>
                       {view.z > 1.01
                         ? "톡 누르면 점이 찍혀요. 빈 곳을 끌면 화면이 움직여요. 찍은 점은 눌러서 천천히 옮겨요."
                         : "흰 파이프 한가운데. 누른 채 움직이면 점이 천천히 따라와요 — 확대 창을 보고 맞추세요."}
@@ -1209,12 +1222,12 @@ export default function FreekickPage() {
                   </>
                 ) : autoGoal === "ask" ? (
                   <p className="break-keep">
-                    골대를 이렇게 찾았어요. <strong className="text-[var(--color-neon-green)]">초록 선이 골대와 겹치나요?</strong>
+                    골대를 이렇게 찾았어요. <strong className="text-ok">초록 선이 골대와 겹치나요?</strong>
                     <span className="mt-0.5 block text-[11px] leading-snug text-gray-500">조금 어긋난 점은 눌러서 천천히 옮길 수 있어요.</span>
                   </p>
                 ) : goalOk ? (
                   <p className="break-keep">
-                    초록 점을 눌러 <strong className="text-[var(--color-neon-green)]">골대 모서리에 맞춰</strong> 주세요. 점은 손가락보다 천천히 움직여요.
+                    초록 점을 눌러 <strong className="text-ok">골대 모서리에 맞춰</strong> 주세요. 점은 손가락보다 천천히 움직여요.
                   </p>
                 ) : (
                   <p className="break-keep text-yellow-200">{GOAL_TOO_LITTLE}</p>
@@ -1223,7 +1236,7 @@ export default function FreekickPage() {
             </div>
           )}
           {stage === "ball" && (autoGoal === "sure" || autoGoal === "ok") && (
-            <p className="mb-1 flex items-center gap-1.5 break-keep text-xs text-[var(--color-neon-green)] lefty:flex-row-reverse">
+            <p className="mb-1 flex items-center gap-1.5 break-keep text-xs text-ok lefty:flex-row-reverse">
               <CheckCircle2 size={14} className="shrink-0" />
               골대는 자동으로 맞췄어요 (초록 선) · 틀리면 &lsquo;골대 고치기&rsquo;
             </p>
@@ -1231,11 +1244,11 @@ export default function FreekickPage() {
           {stage === "ball" &&
             (pts.length < 5 ? (
               <p className="break-keep">
-                영상에서 <strong className="text-[var(--color-neon-blue)]">멈춰 있는 공의 한가운데</strong>를 눌러 주세요.
+                영상에서 <strong className="text-sky">멈춰 있는 공의 한가운데</strong>를 눌러 주세요.
               </p>
             ) : (
               <p className="break-keep">
-                <strong className="text-[var(--color-neon-blue)]">파란 원</strong>이 공 테두리에 딱 맞나요? 안 맞으면 아래 막대로 크기를 맞춰 주세요.
+                <strong className="text-sky">파란 원</strong>이 공 테두리에 딱 맞나요? 안 맞으면 아래 막대로 크기를 맞춰 주세요.
               </p>
             ))}
           {stage === "check" && (
@@ -1257,11 +1270,11 @@ export default function FreekickPage() {
     top = (
       <div className="w-full">
         <h1 className="flex items-center gap-2 text-xl font-bold lefty:flex-row-reverse">
-          <Loader2 size={18} className="animate-spin text-[var(--color-neon-green)]" />
+          <Loader2 size={18} className="animate-spin text-ball" />
           {progress.stage || "준비 중"}
         </h1>
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-white/10">
-          <div className="h-full bg-[var(--color-neon-green)] transition-all" style={{ width: `${Math.round(progress.p * 100)}%` }} />
+          <div className="h-full bg-ball transition-all" style={{ width: `${Math.round(progress.p * 100)}%` }} />
         </div>
         <p className="mt-1.5 text-xs text-gray-500">영상을 천천히 재생하며 공을 따라가요. 화면을 끄지 말고 기다려 주세요.</p>
       </div>
@@ -1269,7 +1282,7 @@ export default function FreekickPage() {
   else
     top = (
       <div key="t-result" className="diag-in">
-        <h1 className="text-2xl font-bold">{result?.grade === "failed" ? "측정하지 못했어요" : "프리킥 결과"}</h1>
+        <h1 className="text-[26px] font-bold leading-tight">{result?.grade === "failed" ? "측정하지 못했어요" : "프리킥 결과"}</h1>
         {field && <FieldLine practice={!!field.s.practice} kick={field.k} unit={field.s.unit} app={result?.grade === "failed" ? null : (result?.speedKmh ?? null)} alt={alt} progress={progress.p} />}
         <p className={field && result?.grade !== "failed" ? "hidden" : "mt-1 break-keep text-sm text-gray-400"}>
           {result?.grade === "failed"
@@ -1299,7 +1312,7 @@ export default function FreekickPage() {
           <br />
           촬영하기
         </span>
-        <span className="text-[11px] font-medium leading-snug opacity-70">촬영은 60fps 로 맞추고</span>
+        {showGuide && <span className="text-xs font-medium leading-snug opacity-80">촬영은 60fps로</span>}
       </>,
     );
   else if (phase === "mark" && stage === "scene")
@@ -1312,7 +1325,7 @@ export default function FreekickPage() {
           step={0.01}
           value={tapTime}
           onChange={(e) => seekTo(Number(e.target.value))}
-          className="h-8 w-full accent-[var(--color-neon-green)]"
+          className="h-8 w-full accent-ball"
           aria-label="장면 고르기"
         />
         <div className="flex items-center gap-2">
@@ -1324,7 +1337,7 @@ export default function FreekickPage() {
           >
             <ChevronLeft size={16} /> 한 장면
           </button>
-          <span className="flex-1 text-center font-mono text-xs text-gray-400">{tapTime.toFixed(2)}초</span>
+          <span className="flex-1 text-center text-[13px] tabular-nums text-gray-400">{tapTime.toFixed(2)}초</span>
           <button
             type="button"
             onClick={() => seekTo(Math.min(duration, tapTime + FRAME_STEP))}
@@ -1394,7 +1407,7 @@ export default function FreekickPage() {
             모서리가 보여요 — 모서리를 찍을게요
           </button>
         )}
-        <ZoomRow z={view.z} onIn={() => stepZoom(1)} onOut={() => stepZoom(-1)} />
+        <ZoomRow hint={!member} z={view.z} onIn={() => stepZoom(1)} onOut={() => stepZoom(-1)} />
         {noGoal ? (
           <DockRow>
             <button type="button" onClick={manualGoal} className={btnSecondary}>
@@ -1454,12 +1467,12 @@ export default function FreekickPage() {
               step={0.01}
               value={ballScale}
               onChange={(e) => setBallScale(Number(e.target.value))}
-              className="h-8 w-full accent-[var(--color-neon-blue)]"
+              className="h-8 w-full accent-sky"
               aria-label="공 원 크기 맞추기"
             />
           </label>
         )}
-        <ZoomRow z={view.z} onIn={() => stepZoom(1)} onOut={() => stepZoom(-1)} />
+        <ZoomRow hint={!member} z={view.z} onIn={() => stepZoom(1)} onOut={() => stepZoom(-1)} />
         <DockRow>
           {pts.length >= 5 ? (
             <button type="button" onClick={undo} className={btnSecondary}>
@@ -1485,10 +1498,10 @@ export default function FreekickPage() {
             <select
               value={goalKind}
               onChange={(e) => setGoalKind(e.target.value as GoalKind)}
-              className="h-11 rounded-xl border border-white/20 bg-white/10 px-2 text-sm font-bold text-white"
+              className="h-11 rounded-xl bg-white/[0.09] px-3 text-base font-bold text-chalk"
             >
               {(Object.keys(GOALS) as GoalKind[]).map((k) => (
-                <option key={k} value={k} className="bg-black">
+                <option key={k} value={k} className="bg-pitch">
                   {GOAL_LABEL[k]}
                 </option>
               ))}
@@ -1499,10 +1512,10 @@ export default function FreekickPage() {
             <select
               value={ballId}
               onChange={(e) => setBallId(e.target.value as (typeof BALLS)[number]["id"])}
-              className="h-11 rounded-xl border border-white/20 bg-white/10 px-2 text-sm font-bold text-white"
+              className="h-11 rounded-xl bg-white/[0.09] px-3 text-base font-bold text-chalk"
             >
               {BALLS.map((b) => (
-                <option key={b.id} value={b.id} className="bg-black">
+                <option key={b.id} value={b.id} className="bg-pitch">
                   {b.label}
                 </option>
               ))}
@@ -1584,11 +1597,13 @@ export default function FreekickPage() {
   return (
     <ThumbScreen
       className={phase === "mark" ? "no-callout" : undefined}
-      back={field ? { label: fieldHome(field.s.practice).back, href: `/admin/field/${field.s.id}` } : { label: "측정 고르기", href: "/start" }}
+      back={field ? { label: fieldHome(field.s.practice).back, href: `/admin/field/${field.s.id}` } : member ? { label: "홈", href: "/" } : { label: "측정 고르기", href: "/start" }}
       extra={
         phase === "mark"
-          ? otherVideo("flex h-11 items-center rounded-full px-2 text-xs text-gray-500 underline", "다른 영상")
-          : phase === "pick"
+          ? otherVideo("flex h-11 items-center rounded-full px-2 text-xs text-gray-400 underline", "다른 영상")
+          : phase === "pick" && member && guideOpen
+            ? <button type="button" onClick={() => setGuideOpen(false)} className="flex h-11 items-center rounded-full px-2 text-xs text-gray-400 underline">안내 접기</button>
+          : phase === "pick" && member === null
             ? <Link href="/phone-check" className="flex h-11 items-center rounded-full px-2 text-xs text-gray-400 underline">내 폰 확인</Link>
             : undefined
       }
@@ -1599,11 +1614,28 @@ export default function FreekickPage() {
         </>
       }
       dock={dock}
-      side={phase === "pick" ? <ShotTips kind="rear" /> : phase === "result" ? resultSide : undefined}
+      side={phase === "pick" ? (showGuide ? <ShotTips kind="rear" /> : member ? (
+        <div className="flex flex-col gap-2">
+          <QuickRow title="찍는 방법" onClick={() => setGuideOpen(true)} />
+          <QuickRow title="내 폰 확인" href="/phone-check" />
+          <QuickRow title="옆에서 찍은 슛" href="/analyze" />
+        </div>
+      ) : <div />) : phase === "result" ? resultSide : undefined}
     >
       {phase === "pick" && (
         <div key="m-pick" className="diag-in flex min-h-0 flex-1 flex-col">
-          <RearGuideDiagram />
+          {showGuide ? <RearGuideDiagram /> : member && (
+            <div className="flex min-h-0 flex-1 flex-col justify-center lefty:items-end">
+              {!myBest && <p className="text-[28px] font-bold leading-tight tracking-tight">첫 프리킥을 재 볼까요?</p>}
+              {myBest && <p className="text-sm text-gray-400">넘어야 할 기록</p>}
+              {myBest && (
+                <p className="mt-1 font-num text-[clamp(5rem,18dvh,9.5rem)] leading-none tabular-nums">
+                  {myBest}
+                  <span className="ml-2 font-sans text-xl font-bold text-gray-400">km/h</span>
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1613,7 +1645,7 @@ export default function FreekickPage() {
         <FitBox
           aspect={size ? size.width / size.height : 16 / 9}
           className={phase === "result" ? "hidden" : phase === "mark" ? "-mx-4 w-[calc(100%+2rem)]" : ""}
-          boxClassName={phase === "mark" ? "bg-black" : "rounded-xl border border-white/10 bg-black"}
+          boxClassName={phase === "mark" ? "bg-black" : "rounded-2xl bg-black"}
         >
           <div ref={boxRef} className="no-callout absolute inset-0 overflow-hidden" onContextMenu={(e) => e.preventDefault()}>
           <div
@@ -1702,7 +1734,7 @@ function FieldLine({ practice, kick, unit, app, alt, progress }: { practice: boo
         {practice && <span className="mr-1.5 rounded bg-[#ffc53d] px-1.5 py-0.5 text-xs font-bold text-black">연습</span>}
         스피드건 {kick.gun === null ? "못 읽음" : `${Math.round(kick.gun / k)} ${unit === "mph" ? "mph" : "km/h"}`}
         {e !== null && (
-          <b className={Math.abs(e) <= 0.07 ? "text-[var(--color-neon-green)]" : "text-[#ffc53d]"}>
+          <b className={Math.abs(e) <= 0.07 ? "text-ok" : "text-[#ffc53d]"}>
             , 앱이 {Math.abs(e * 100).toFixed(1)}% {e >= 0 ? "빠르게" : "느리게"}
           </b>
         )}
@@ -1715,14 +1747,14 @@ function FieldLine({ practice, kick, unit, app, alt, progress }: { practice: boo
 }
 
 /** 영상 확대 버튼 (한 손으로도 쓰게 엄지 구석에) */
-function ZoomRow({ z, onIn, onOut }: { z: number; onIn: () => void; onOut: () => void }) {
+function ZoomRow({ hint, z, onIn, onOut }: { hint: boolean; z: number; onIn: () => void; onOut: () => void }) {
   return (
     <div className="flex items-center gap-2 lefty:flex-row-reverse">
-      <span className="flex-1 break-keep text-[11px] leading-snug text-gray-500">영상이 작으면 키워 보세요 (두 손가락으로도 돼요)</span>
+      <span className="flex-1 break-keep text-xs leading-snug text-gray-400">{hint && "영상이 작으면 키워 보세요 (두 손가락으로도 돼요)"}</span>
       <button type="button" onClick={onOut} disabled={z <= 1.01} className={`${btnSecondary} min-h-11 px-3`} aria-label="영상 작게">
         <ZoomOut size={18} />
       </button>
-      <span className="w-8 text-center font-mono text-xs text-gray-300">{z.toFixed(z % 1 ? 1 : 0)}×</span>
+      <span className="w-8 text-center text-[13px] tabular-nums text-gray-300">{z.toFixed(z % 1 ? 1 : 0)}×</span>
       <button type="button" onClick={onIn} disabled={z >= ZOOMS[ZOOMS.length - 1] - 0.01} className={`${btnSecondary} min-h-11 px-3`} aria-label="영상 크게">
         <ZoomIn size={18} />
       </button>

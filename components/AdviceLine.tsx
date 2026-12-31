@@ -12,7 +12,7 @@ export function AdviceLine({ look, advice, fps }: { look: Look | null | undefine
   if (!advice) return null;
   if (advice.level === "ok")
     return (
-      <p className="mt-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--color-neon-green)] lefty:flex-row-reverse">
+      <p className="mt-1.5 flex items-center gap-1.5 text-[13px] font-bold text-ok lefty:flex-row-reverse">
         <CheckCircle2 size={15} className="shrink-0" /> {advice.title}
         {fps ? ` · ${Math.round(fps)}fps` : ""}
       </p>

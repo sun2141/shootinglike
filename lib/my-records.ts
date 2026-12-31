@@ -50,6 +50,7 @@ function writeLocalBest(id: string, b: LocalBest) {
   try {
     localStorage.setItem(bestKey(id), JSON.stringify(b));
   } catch {}
+  memberListeners.forEach((l) => l());
 }
 
 /** 로그인한 회원 id (이 기기에서 마지막으로 확인한 것) */
@@ -66,6 +67,25 @@ export function setMemberMark(id: string | null) {
     if (id) localStorage.setItem(MEMBER_KEY, id);
     else localStorage.removeItem(MEMBER_KEY);
   } catch {}
+  if (id) document.documentElement.dataset.member = "1";
+  else delete document.documentElement.dataset.member;
+  memberListeners.forEach((l) => l());
+}
+
+const memberListeners = new Set<() => void>();
+export function subscribeMember(cb: () => void) {
+  memberListeners.add(cb);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== MEMBER_KEY && e.key !== null) return;
+    if (memberMark()) document.documentElement.dataset.member = "1";
+    else delete document.documentElement.dataset.member;
+    cb();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    memberListeners.delete(cb);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 export const newRecordKey = () => `fk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

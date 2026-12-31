@@ -28,7 +28,7 @@ export default function AdminChip({ className = "" }: { className?: string }) {
   return (
     <Link
       href="/admin"
-      className={`flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-[#0E3A1C]/40 bg-[#0E3A1C] px-3 text-xs font-bold text-white transition-transform active:scale-95 ${className}`}
+      className={`flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-white/[0.08] px-3 text-xs font-bold text-chalk transition-transform active:scale-95 ${className}`}
     >
       <ShieldCheck size={15} />
       관리자

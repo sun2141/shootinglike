@@ -202,11 +202,11 @@ export function PhoneCheck() {
             <span className="break-keep">{PROBLEM[problem]}</span>
           </div>
         )}
-        <h1 className="text-2xl font-bold">내 폰 확인</h1>
+        <h1 className="text-[26px] font-bold leading-tight">내 폰 확인</h1>
         <p className="mt-1 break-keep text-sm text-gray-400">
           {saved ? (
             <>
-              <span className="text-[var(--color-neon-green)]">화각 {fovDeg(saved.ratio).toFixed(0)}°로 재 뒀어요</span>
+              <span className="text-chalk">화각 {fovDeg(saved.ratio).toFixed(0)}°로 재 뒀어요</span>
               {saved.model ? ` (${saved.model})` : ""}. 폰이나 촬영 설정을 바꿨을 때만 다시 재면 돼요.
             </>
           ) : (
@@ -219,11 +219,11 @@ export function PhoneCheck() {
     top = (
       <div className="w-full">
         <h1 className="flex items-center gap-2 text-xl font-bold lefty:flex-row-reverse">
-          <Loader2 size={18} className="animate-spin text-[var(--color-neon-green)]" />
+          <Loader2 size={18} className="animate-spin text-ball" />
           {phase === "paper" ? "종이로 화각을 재는 중" : "샘플 킥으로 확인하는 중"}
         </h1>
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-white/10">
-          <div className="h-full bg-[var(--color-neon-green)] transition-all" style={{ width: `${Math.round(p * 100)}%` }} />
+          <div className="h-full bg-ball transition-all" style={{ width: `${Math.round(p * 100)}%` }} />
         </div>
         <p className="mt-1.5 text-xs text-gray-400">
           {phase === "paper" ? `종이를 찾은 장면 ${found}개. ` : "속도를 아는 영상을 이 폰에서 재 보고 있어요. "}화면을 끄지 말고 기다려 주세요.
@@ -233,7 +233,7 @@ export function PhoneCheck() {
   else
     top = (
       <div className="diag-in">
-        <h1 className="text-2xl font-bold">{allGood ? "이 폰에서 계산이 맞아요" : "이 폰에서 차이가 나요"}</h1>
+        <h1 className="text-[26px] font-bold leading-tight">{allGood ? "이 폰에서 계산이 맞아요" : "이 폰에서 차이가 나요"}</h1>
         <p className="mt-1 break-keep text-sm text-gray-400">
           {!allGood
             ? "샘플 킥의 속도가 정답과 달라요. 아래 ‘확인 결과 복사’로 알려 주시면 고칠 수 있어요."
@@ -257,13 +257,12 @@ export function PhoneCheck() {
       top={top}
       side={
         phase === "intro" ? (
-          <ul className="flex h-full min-h-0 flex-col gap-1.5">
-            {TIPS.map((t, i) => (
-              <li key={t.title} className="flex min-h-0 flex-1 items-center gap-2 overflow-hidden rounded-xl border border-white/10 bg-black/20 px-2.5 py-1.5">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center self-start rounded-full bg-white/10 text-[11px] font-bold text-white">{i + 1}</span>
+          <ul className="flex h-full min-h-0 flex-col divide-y divide-white/[0.08] rounded-3xl bg-panel px-3.5 py-1">
+            {TIPS.map((t) => (
+              <li key={t.title} className="flex min-h-0 flex-1 items-center overflow-hidden py-1.5">
                 <span className="min-w-0">
-                  <span className="block break-keep text-[13px] font-bold leading-tight text-white">{t.title}</span>
-                  <span className="mt-0.5 block break-keep text-[11px] leading-snug text-gray-400">{t.text}</span>
+                  <span className="block break-keep text-sm font-bold leading-tight">{t.title}</span>
+                  <span className="mt-0.5 block break-keep text-xs leading-snug text-gray-400">{t.text}</span>
                 </span>
               </li>
             ))}
@@ -293,7 +292,7 @@ export function PhoneCheck() {
             {!fresh && !saved ? (
               pick(btnPrimary, "A4 영상으로 화각 재기")
             ) : (
-              <Link href="/analyze/freekick" className={`${btnPrimary} justify-between`}>
+              <Link href="/analyze/freekick" className={btnPrimary}>
                 내 프리킥 재기
                 <ChevronRight size={20} />
               </Link>
@@ -342,8 +341,8 @@ export function PhoneCheck() {
 
 function Row({ ok, title, value, note }: { ok: boolean; title: string; value: string; note: string }) {
   return (
-    <li className="flex items-center gap-3 rounded-2xl border border-white/10 bg-black/30 px-3 py-2.5">
-      {ok ? <CheckCircle2 size={20} className="shrink-0 text-[var(--color-neon-green)]" /> : <AlertTriangle size={20} className="shrink-0 text-yellow-300" />}
+    <li className="flex items-center gap-3 rounded-2xl bg-panel px-4 py-3">
+      {ok ? <CheckCircle2 size={20} className="shrink-0 text-ok" /> : <AlertTriangle size={20} className="shrink-0 text-yellow-300" />}
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-bold">{title}</span>
         <span className="block text-[11px] text-gray-400">{note}</span>
@@ -358,7 +357,7 @@ function PaperDiagram() {
   const phone = (x: number, y: number, r: number, o: number) => (
     <g transform={`translate(${x} ${y}) rotate(${r})`} opacity={o}>
       <rect x={-19} y={-10} width={38} height={20} rx={4} fill="#111" stroke="#fff" strokeWidth={2} />
-      <circle cx={12} cy={0} r={3} fill="#00ff87" />
+      <circle cx={12} cy={0} r={3} fill="var(--color-ball)" />
     </g>
   );
   return (
@@ -369,8 +368,8 @@ function PaperDiagram() {
         <text x={164} y={125} textAnchor="middle" fontSize={15} fontWeight={700} fill="#222">
           A4
         </text>
-        <path d="M44 78 C70 22 250 22 276 78" fill="none" stroke="#00ff87" strokeWidth={2.5} strokeDasharray="6 6" />
-        <path d="M268 66 L277 80 L262 78" fill="none" stroke="#00ff87" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M44 78 C70 22 250 22 276 78" fill="none" stroke="var(--color-ball)" strokeWidth={2.5} strokeDasharray="6 6" />
+        <path d="M268 66 L277 80 L262 78" fill="none" stroke="var(--color-ball)" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
         {phone(44, 82, 28, 0.55)}
         {phone(160, 36, 0, 1)}
         {phone(278, 88, -28, 0.55)}

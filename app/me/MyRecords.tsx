@@ -101,7 +101,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
 
   if (isPending)
     return (
-      <ThumbScreen back={back} top={<h1 className="text-2xl font-bold">내 기록</h1>}>
+      <ThumbScreen back={back} top={<h1 className="text-[26px] font-bold leading-tight">내 기록</h1>}>
         <div className="flex flex-1 items-center justify-center text-gray-400">
           <Loader2 className="animate-spin" />
         </div>
@@ -115,7 +115,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
         back={back}
         top={
           <>
-            <h1 className="text-2xl font-bold">내 기록</h1>
+            <h1 className="text-[26px] font-bold leading-tight">내 기록</h1>
             <p className="mt-1 break-keep text-sm text-gray-400">
               가입하지 않아도 다 쓸 수 있어요.
               <br />
@@ -141,7 +141,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
               {providers.includes("naver") && process.env.NEXT_PUBLIC_NAVER_REVIEW === "1" && (
                 <p className="text-center text-xs text-gray-300">네이버는 검수 전이라 등록자와 테스트 멤버만 이용할 수 있어요.</p>
               )}
-              <p className="break-keep px-1 text-center text-[11px] leading-snug text-gray-500 lefty:text-center">
+              <p className="break-keep px-1 text-center text-xs leading-snug text-gray-400">
                 별명과 프로필 사진만 받아요. 이메일·전화번호는 받지 않아요. ·{" "}
                 <Link href="/privacy" className="underline">
                   개인정보 처리방침
@@ -149,7 +149,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
               </p>
             </>
           ) : (
-            <p className="rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-center text-sm text-gray-400">로그인은 준비 중이에요.</p>
+            <p className="rounded-2xl bg-white/[0.06] px-4 py-3 text-center text-sm text-gray-400">로그인은 준비 중이에요.</p>
           )
         }
       >
@@ -170,13 +170,13 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
       back={back}
       top={
         <>
-          <h1 className="text-2xl font-bold">내 기록</h1>
+          <h1 className="text-[26px] font-bold leading-tight">내 기록</h1>
           <div className="mt-1 flex items-center gap-2 text-sm text-gray-300">
             {user.image?.startsWith("https://") && (
               <Image src={user.image} alt="" width={32} height={32} unoptimized referrerPolicy="no-referrer"
                 className="size-8 shrink-0 rounded-full object-cover" onError={(e) => { e.currentTarget.hidden = true; }} />
             )}
-            <p className="min-w-0 break-words">{user.name}님 · 기록이 서버에 저장돼요</p>
+            <p className="min-w-0 break-words">{user.name}님</p>
           </div>
         </>
       }
@@ -219,7 +219,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
           </>
         ) : (
           <>
-            <Link href="/analyze/freekick" className={`${btnPrimary} justify-between`}>
+            <Link href="/analyze/freekick" className={btnPrimary}>
               {data && !data.stats.count ? "첫 프리킥 재기" : "프리킥 재기"}
               <ChevronRight size={20} />
             </Link>
@@ -241,9 +241,8 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
         {data ? <ProgressCard data={data} /> : failedUser === user.id ? (
           <p role="alert" className="text-sm text-orange-200">기록을 불러오지 못했어요. 연결을 확인한 뒤 <button className="underline" onClick={() => window.location.reload()}>다시 시도</button></p>
         ) : <Loader2 aria-label="기록 불러오는 중" className="animate-spin" />}
-        {data && data.records.length > 0 && <p className="px-1 text-xs text-gray-400">기록을 누르면 공유하거나 지울 수 있어요.</p>}
         {data && data.records.length > 0 && (
-          <ul aria-label="최근 기록 최대 50개" className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-white/[0.03] px-3">
+          <ul aria-label="최근 기록 최대 50개" className="divide-y divide-white/[0.08] overflow-hidden rounded-3xl bg-panel px-4">
             {data.records.map((r) => (
               <li key={r.id}>
                 <button
@@ -253,15 +252,16 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
                     setAskDelete(false);
                     setPicked({ rec: r, mode: "menu" });
                   }}
-                  className={`-mx-3 flex min-h-11 w-[calc(100%+1.5rem)] items-center justify-between gap-3 px-3 text-left text-sm ${picked?.rec.id === r.id ? "bg-white/10" : ""}`}
+                  className={`-mx-4 flex min-h-12 w-[calc(100%+2rem)] items-center gap-3 px-4 text-left text-sm ${picked?.rec.id === r.id ? "bg-white/10" : ""}`}
                 >
-                <span className="text-gray-400">
+                <span className="min-w-0 flex-1 text-gray-300">
                   {fmtDate(r.measuredAt)}
-                  {r.source === "device-best" && <span className="ml-1.5 text-[11px] text-gray-500">가입 전 기록</span>}
+                  {r.source === "device-best" && <span className="ml-1.5 text-xs text-gray-500">가입 전 기록</span>}
                 </span>
-                <span className="font-mono font-bold">
+                <span className="text-[17px] font-bold tabular-nums">
                   {Math.round(r.speedKmh)} <span className="text-xs font-normal text-gray-400">km/h</span>
                 </span>
+                <ChevronRight size={16} className="shrink-0 text-gray-500" />
                 </button>
               </li>
             ))}
@@ -274,17 +274,17 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
 
 function BestCard({ label, kmh, empty, loading }: { label: string; kmh: number | null; empty: string; loading?: boolean }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-4">
-      <div className="text-xs text-gray-400">{label}</div>
+    <div className="rounded-3xl bg-panel px-5 py-5">
+      <div className="text-sm text-gray-400">{label}</div>
       {loading ? (
         <Loader2 className="mt-2 animate-spin text-gray-500" />
       ) : kmh ? (
-        <div className="mt-1 font-mono text-4xl font-bold text-[var(--color-neon-green)]">
+        <div className="mt-1 font-num text-7xl leading-none">
           {kmh}
-          <span className="ml-1 text-base font-normal text-gray-400">km/h</span>
+          <span className="ml-2 font-sans text-base font-normal text-gray-400">km/h</span>
         </div>
       ) : (
-        <div className="mt-1 text-sm text-gray-300">{empty}</div>
+        <div className="mt-1 text-[17px] font-bold">{empty}</div>
       )}
     </div>
   );
