@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ChevronRight, ImageIcon, Loader2 } from "lucide-react";
+import { TipsList } from "@/components/TipsList";
 import { ThumbScreen, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 import { readCaptureInfo } from "@/lib/capture-info";
 import { videoUrlFor } from "@/lib/ios-video";
@@ -223,7 +224,7 @@ export function PhoneCheck() {
           {phase === "paper" ? "종이로 화각을 재는 중" : "샘플 킥으로 확인하는 중"}
         </h1>
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-white/10">
-          <div className="h-full bg-ball transition-all" style={{ width: `${Math.round(p * 100)}%` }} />
+          <div className="h-full gold-fill transition-all" style={{ width: `${Math.round(p * 100)}%` }} />
         </div>
         <p className="mt-1.5 text-xs text-gray-400">
           {phase === "paper" ? `종이를 찾은 장면 ${found}개. ` : "속도를 아는 영상을 이 폰에서 재 보고 있어요. "}화면을 끄지 말고 기다려 주세요.
@@ -255,32 +256,15 @@ export function PhoneCheck() {
     <ThumbScreen
       back={{ label: "프리킥 측정", href: "/analyze/freekick" }}
       top={top}
-      side={
-        phase === "intro" ? (
-          <ul className="flex h-full min-h-0 flex-col divide-y divide-white/[0.08] rounded-3xl bg-panel px-3.5 py-1">
-            {TIPS.map((t) => (
-              <li key={t.title} className="flex min-h-0 flex-1 items-center overflow-hidden py-1.5">
-                <span className="min-w-0">
-                  <span className="block break-keep text-sm font-bold leading-tight">{t.title}</span>
-                  <span className="mt-0.5 block break-keep text-xs leading-snug text-gray-400">{t.text}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : undefined
-      }
+      snug={phase === "intro"}
       dock={
         phase === "intro" ? (
           <>
             {pick(
               btnTall,
               <>
-                <ImageIcon size={26} />
-                <span className="leading-tight">
-                  A4 영상
-                  <br />
-                  고르기
-                </span>
+                <ImageIcon size={22} />
+                <span className="leading-tight">A4 영상 고르기</span>
               </>,
             )}
             <button type="button" onClick={() => void runSamples()} className={`${btnSecondary} break-keep leading-tight`}>
@@ -313,7 +297,12 @@ export function PhoneCheck() {
         ) : undefined
       }
     >
-      {phase === "intro" && <PaperDiagram />}
+      {phase === "intro" && (
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <PaperDiagram />
+          <TipsList tips={TIPS} />
+        </div>
+      )}
       {/* 읽는 영상은 화면에 있어야 폰이 장면을 풀어 준다 — 안 보이게 작게 둔다 */}
       <video ref={videoRef} muted playsInline preload="auto" className="pointer-events-none absolute h-px w-px opacity-0" aria-hidden />
       <div className={busy ? "flex min-h-0 flex-1 items-center justify-center" : "hidden"}>
@@ -341,7 +330,7 @@ export function PhoneCheck() {
 
 function Row({ ok, title, value, note }: { ok: boolean; title: string; value: string; note: string }) {
   return (
-    <li className="flex items-center gap-3 rounded-2xl bg-panel px-4 py-3">
+    <li className="flex items-center gap-3 panel rounded-2xl px-4 py-3">
       {ok ? <CheckCircle2 size={20} className="shrink-0 text-ok" /> : <AlertTriangle size={20} className="shrink-0 text-yellow-300" />}
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-bold">{title}</span>
@@ -362,7 +351,7 @@ function PaperDiagram() {
   );
   return (
     <div className="diag-in flex min-h-0 flex-1 items-center justify-center">
-      <svg viewBox="0 0 320 170" className="h-full max-h-[220px] w-full" role="img" aria-label="바닥에 놓은 A4 종이를 비스듬히 보며 옆으로 도는 그림">
+      <svg viewBox="0 0 320 170" className="h-full w-full" role="img" aria-label="바닥에 놓은 A4 종이를 비스듬히 보며 옆으로 도는 그림">
         <ellipse cx={160} cy={122} rx={140} ry={40} fill="#fff" opacity={0.06} />
         <path d="M128 104 L200 104 L216 134 L112 134 Z" fill="#f5f5f5" />
         <text x={164} y={125} textAnchor="middle" fontSize={15} fontWeight={700} fill="#222">

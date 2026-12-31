@@ -1,15 +1,7 @@
 /**
  * 한손 화면 틀 — 스크롤 없이 한 화면(100dvh).
- *
- *   ┌──────────────┐   위(top): 반대편 위 구석 = '골대' 자리. 제목·안내·결과처럼 보기만 하는 것.
- *   │ 골대 ◥       │   가운데(children): 남는 높이를 다 쓴다 (영상·그림·넘기는 카드).
- *   │      ↗       │   아래(dock): 엄지 구석. 누르는 것은 모두 여기.
- *   │   [버튼][버튼]│   ← 버튼은 화면 아래에서 40~45% 높이 (엄지가 가장 편한 가운데쯤)
- *   │       (받침)  │   그 아래는 엄지 받침 빈자리
- *   │  뒤로 · 손    │   맨 아래 줄: 뒤로 · 손 바꾸기.
- *   └──────────────┘
- * side 를 주면 아래쪽(화면의 52%)을 세로 2단으로 나눈다: 엄지 반대편 단 = side(안내 블럭 세로 배열),
- * 엄지 쪽 단 = dock(세로로 긴 주 버튼 btnTall). 긴 버튼의 가운데가 화면 아래 약 42% 높이에 온다.
+ *   위(top) 제목·안내, 가운데(children) 남는 높이, 아래(dock) 누르는 것, 맨 아래 띠: 뒤로 · 손 바꾸기.
+ * dock 은 화면 아래쪽 1/3 에서 시작한다. 가운데에 넣을 것이 많은 화면은 snug 로 dock 높이만큼만 쓴다.
  * 오른엄지가 기본, 왼엄지면 lefty: 로 좌우가 뒤집힌다.
  */
 import Link from "next/link";
@@ -23,7 +15,7 @@ export function ThumbScreen({
   top,
   children,
   dock,
-  side,
+  snug,
   back,
   extra,
   className,
@@ -31,8 +23,8 @@ export function ThumbScreen({
   top?: React.ReactNode;
   children?: React.ReactNode;
   dock?: React.ReactNode;
-  /** 아래 2단 배치: 엄지 반대편 단에 놓을 보기용 내용 (dock 은 엄지 쪽 단) */
-  side?: React.ReactNode;
+  /** dock 아래 빈자리 없이 가운데를 넓게 */
+  snug?: boolean;
   back?: Back;
   /** 맨 아래 줄 안쪽에 붙는 작은 보조 동작 */
   extra?: React.ReactNode;
@@ -41,49 +33,52 @@ export function ThumbScreen({
   return (
     <div
       className={cn(
-        "kick-ui relative mx-auto flex h-dvh w-full max-w-xl flex-col overflow-hidden px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-[max(14px,env(safe-area-inset-top))]",
+        "kick-ui relative mx-auto flex night h-dvh w-full max-w-xl flex-col overflow-hidden px-4 pt-[max(14px,env(safe-area-inset-top))]",
         className,
       )}
     >
       {top && <header className="relative z-10 flex shrink-0 flex-col items-start pb-3 text-left lefty:items-end lefty:text-right">{top}</header>}
       <main className="relative z-10 flex min-h-0 flex-1 flex-col">{children}</main>
-      {/* 아래 영역의 높이로 버튼 높이를 정한다: 버튼 윗면이 화면 아래에서 약 45% (2단이면 52%) */}
-      <footer className={cn("relative z-10 flex shrink-0 flex-col items-stretch gap-2 pt-3", side ? "h-[52dvh]" : "min-h-[45dvh]")}>
-        {side ? (
-          <div className="flex min-h-0 flex-1 gap-2.5 lefty:flex-row-reverse">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">{side}</div>
-            <div className="flex w-[42%] max-w-[13rem] shrink-0 flex-col gap-2">{dock}</div>
-          </div>
-        ) : (
-          <>
-            {dock && <div className="flex w-full max-w-[22.5rem] flex-col gap-2 self-end lefty:self-start">{dock}</div>}
-            {/* 엄지 받침: 버튼을 가운데쯤으로 올려 두는 빈자리 */}
-            <div className="min-h-0 flex-1" aria-hidden />
-          </>
-        )}
-        <div className="flex shrink-0 items-center justify-end gap-2 lefty:flex-row-reverse">
+      <footer className={cn("relative z-10 flex shrink-0 flex-col items-stretch pt-3", !snug && "min-h-[38dvh]")}>
+        {dock && <div className="flex w-full flex-col gap-2.5">{dock}</div>}
+        <div className="min-h-3 flex-1" aria-hidden />
+        <BottomBar>
           {extra}
           {back && <BackButton back={back} />}
           <HandToggle />
-        </div>
+        </BottomBar>
       </footer>
+    </div>
+  );
+}
+
+/** 맨 아래 띠: 화면 폭을 다 쓰고 위에 가는 선 */
+export function BottomBar({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div
+      className={cn(
+        "-mx-4 flex shrink-0 items-center justify-end gap-2 border-t border-[#b2d8c2]/15 bg-[#123a2a]/55 px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5 lefty:flex-row-reverse",
+        className,
+      )}
+    >
+      {children}
     </div>
   );
 }
 
 function BackButton({ back }: { back: Back }) {
   const cls =
-    "flex h-11 items-center gap-1 rounded-full bg-white/[0.08] pl-2 pr-3.5 text-sm text-gray-200 transition-transform active:scale-95";
+    "flex h-11 items-center gap-1 panel rounded-full pl-2 pr-3.5 text-sm text-gray-200 transition-transform active:scale-95";
   if (back.href)
     return (
       <Link href={back.href} className={cls}>
-        <ChevronLeft size={18} />
+        <ChevronLeft size={18} className="text-ball" />
         {back.label}
       </Link>
     );
   return (
     <button type="button" onClick={back.onClick} className={cls}>
-      <ChevronLeft size={18} />
+      <ChevronLeft size={18} className="text-ball" />
       {back.label}
     </button>
   );
@@ -91,13 +86,13 @@ function BackButton({ back }: { back: Back }) {
 
 /* ── 엄지 독 버튼 ── */
 const base =
-  "flex min-h-12 items-center justify-center gap-2 rounded-2xl px-4 py-3 text-[15px] font-bold transition-transform active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
-export const btnPrimary = `${base} bg-ball text-pitch`;
-export const btnSecondary = `${base} bg-white/[0.09] text-chalk`;
+  "flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 py-3 text-[15px] font-bold transition-transform active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
+export const btnPrimary = `${base} gold-fill`;
+export const btnSecondary = `${base} panel text-chalk`;
 export const btnLight = `${base} bg-chalk text-pitch`;
-/** 2단 배치용 세로로 긴 주 버튼 (화면 높이의 약 22%) */
+/** 화면에 하나뿐인 큰 주 버튼 (영상 고르기, 자랑하기) */
 export const btnTall =
-  "flex h-[22dvh] min-h-[120px] w-full shrink-0 flex-col items-center justify-center gap-1.5 rounded-3xl bg-ball px-3 text-center text-xl font-extrabold tracking-tight text-pitch transition-transform active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
+  "gold-fill flex min-h-[clamp(54px,7.6dvh,66px)] w-full shrink-0 items-center justify-center gap-2.5 rounded-xl px-4 py-2 text-center text-lg font-extrabold tracking-tight transition-transform active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
 
 /**
  * 버튼 두 개 한 줄: 주 버튼이 엄지 쪽(오른엄지면 오른쪽).

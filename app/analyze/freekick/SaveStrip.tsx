@@ -22,16 +22,16 @@ export function SaveStrip({
 }) {
   if (state === "guest")
     return ask === null ? null : (
-      <div className="shrink-0 rounded-2xl bg-panel px-3 py-2">
+      <div className="shrink-0 rounded-2xl panel px-3 py-2">
         <p className="break-keep text-[13px] leading-snug text-gray-200">
-          이 폰의 최고 기록 <b className="text-chalk">{ask} km/h</b>를 계정에 저장할까요?
+          이 폰의 최고 기록 <b className="text-ball">{ask} km/h</b>를 계정에 저장할까요?
           {!isBest && <span className="text-gray-400"> 이번 기록은 옮겨지지 않아요.</span>}
         </p>
         <div className="mt-1.5 flex gap-2 lefty:flex-row-reverse">
           <button type="button" onClick={onLater} className={`${small} flex-1 bg-white/[0.09] text-gray-200`}>
             나중에
           </button>
-          <Link href="/me" className={`${small} flex-[1.6] bg-chalk text-pitch`}>
+          <Link href="/me" className={`${small} flex-[1.6] bg-ball/20 text-ball`}>
             내 기록에 저장
           </Link>
         </div>

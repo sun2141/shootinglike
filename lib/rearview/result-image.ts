@@ -1,5 +1,5 @@
 /**
- * 프리킥 결과 그림 — 장면 위에 계산한 골대(분홍)·잡은 공(초록 점)·계산한 공 궤적(주황).
+ * 프리킥 결과 그림 — 장면 위에 계산한 골대(분홍)·잡은 공(흰 점)·계산한 공 궤적(금색).
  * 장면 전체를 그리면 궤적이 작게 보여서, 공 ~ 골대 ~ 궤적이 들어가는 곳만 잘라 크게 그린다.
  * 같은 그림을 공유 이미지(1080×1350)에도 쓴다.
  */
@@ -105,8 +105,9 @@ export function drawResult(
       // 어두운 테두리를 먼저 깔아 풀밭·하늘 어디서나 보이게
       const path = flightPath(res).filter((s) => cam.depth(s.P) > 0.1).map((s) => T(cam.proj(s.P)));
       for (const [w, c] of [
-        [4.2 * u, 'rgba(0,0,0,0.55)'],
-        [2.4 * u, '#ffa500'],
+        [7 * u, 'rgba(255,211,77,0.28)'],
+        [3.8 * u, 'rgba(0,0,0,0.45)'],
+        [2.4 * u, '#ffd34d'],
       ] as const) {
         ctx.strokeStyle = c;
         ctx.lineWidth = w;
@@ -120,11 +121,11 @@ export function drawResult(
     const q = T([p.u, p.v]);
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.beginPath();
-    ctx.arc(q[0], q[1], 2.6 * u, 0, Math.PI * 2);
+    ctx.arc(q[0], q[1], 1.5 * u, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#39FF14';
+    ctx.fillStyle = '#fffbe9';
     ctx.beginPath();
-    ctx.arc(q[0], q[1], 1.8 * u, 0, Math.PI * 2);
+    ctx.arc(q[0], q[1], 1 * u, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -147,14 +148,14 @@ export async function shareImage(scene: CanvasImageSource, res: RearviewResult, 
   c.height = 1350;
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('canvas');
-  ctx.fillStyle = '#0b1410';
+  ctx.fillStyle = '#04140e';
   ctx.fillRect(0, 0, c.width, c.height);
   const img: Box = [0, 0, 1080, 810];
   drawResult(ctx, scene, res, goalKind, resultCrop(res, goalKind, W, H, img[2] / img[3]), img);
   // 아래로 어두워지는 띠
   const g = ctx.createLinearGradient(0, 640, 0, 810);
-  g.addColorStop(0, 'rgba(11,20,16,0)');
-  g.addColorStop(1, '#0b1410');
+  g.addColorStop(0, 'rgba(4,20,14,0)');
+  g.addColorStop(1, '#04140e');
   ctx.fillStyle = g;
   ctx.fillRect(0, 640, 1080, 170);
 
@@ -165,13 +166,17 @@ export async function shareImage(scene: CanvasImageSource, res: RearviewResult, 
     ctx.font = font(800, 40);
     const t = '내 최고 기록';
     const tw = ctx.measureText(t).width;
-    ctx.fillStyle = '#ff7d45';
+    ctx.fillStyle = '#f0c75e';
     roundRect(ctx, L, 830, tw + 48, 64, 32);
     ctx.fill();
-    ctx.fillStyle = '#0b1410';
+    ctx.fillStyle = '#04140e';
     ctx.fillText(t, L + 24, 876);
   }
-  ctx.fillStyle = '#f4f1e8';
+  const gold = ctx.createLinearGradient(0, 930, 0, 1115);
+  gold.addColorStop(0, '#fbeaa4');
+  gold.addColorStop(0.5, '#ecc356');
+  gold.addColorStop(1, '#c99327');
+  ctx.fillStyle = gold;
   ctx.font = font(900, 240);
   const sp = String(Math.round(info.speed));
   let sx = L;

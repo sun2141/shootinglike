@@ -65,7 +65,7 @@ export default async function LeaderboardPage() {
                   return (
                     <li key={a.id} className="flex min-h-0 flex-1 items-center gap-3 px-5">
                       <span
-                        className={`w-7 shrink-0 font-num text-xl tabular-nums ${i === 1 ? 'text-ball' : i <= 3 ? 'text-chalk' : 'text-gray-500'}`}
+                        className={`w-7 shrink-0 font-num text-xl tabular-nums ${i <= 3 ? 'gold-text' : 'text-gray-500'}`}
                       >
                         {i}
                       </span>

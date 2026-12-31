@@ -22,7 +22,7 @@ export function HandAsk() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="hand-ask-title"
-      className="kick-ui fixed inset-0 z-50 flex flex-col justify-between bg-pitch px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))]"
+      className="kick-ui fixed inset-0 z-50 flex flex-col night justify-between px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))]"
     >
       <div className="mx-auto w-full max-w-xl text-center">
         <h2 id="hand-ask-title" className="mt-6 text-[28px] font-bold tracking-tight">
@@ -37,8 +37,8 @@ export function HandAsk() {
 
       {/* 대각선 두 줄: 각 엄지 구석 → 반대편 위 */}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none mx-auto min-h-0 w-full max-w-xl flex-1 opacity-40" aria-hidden>
-        <path d="M88 96 Q70 40 14 6" stroke="var(--color-chalk)" strokeWidth="1.5" strokeDasharray="4 6" fill="none" vectorEffect="non-scaling-stroke" />
-        <path d="M12 96 Q30 40 86 6" stroke="var(--color-chalk)" strokeWidth="1.5" strokeDasharray="4 6" fill="none" vectorEffect="non-scaling-stroke" />
+        <path d="M88 96 Q70 40 14 6" stroke="var(--color-ball)" strokeWidth="1.5" strokeDasharray="4 6" fill="none" vectorEffect="non-scaling-stroke" />
+        <path d="M12 96 Q30 40 86 6" stroke="var(--color-ball)" strokeWidth="1.5" strokeDasharray="4 6" fill="none" vectorEffect="non-scaling-stroke" />
       </svg>
 
       {/* 두 버튼은 화면 아래에서 40% 안팎 높이 — 엄지가 가장 편한 가운데쯤 */}
@@ -46,7 +46,7 @@ export function HandAsk() {
         <button
           type="button"
           onClick={() => pick("left")}
-          className="flex h-28 w-[46%] flex-col items-start justify-end rounded-3xl bg-chalk text-pitch p-4 text-left active:scale-95"
+          className="flex h-28 w-[46%] flex-col items-start justify-end gold-fill rounded-2xl p-4 text-left active:scale-95"
         >
           <span className="text-xl font-extrabold">왼엄지</span>
           <span className="text-[13px] opacity-70">왼손으로 쥐어요</span>
@@ -54,7 +54,7 @@ export function HandAsk() {
         <button
           type="button"
           onClick={() => pick("right")}
-          className="flex h-28 w-[46%] flex-col items-end justify-end rounded-3xl bg-chalk text-pitch p-4 text-right active:scale-95"
+          className="flex h-28 w-[46%] flex-col items-end justify-end gold-fill rounded-2xl p-4 text-right active:scale-95"
         >
           <span className="text-xl font-extrabold">오른엄지</span>
           <span className="text-[13px] opacity-70">오른손으로 쥐어요</span>

@@ -3,6 +3,8 @@
 /* 한손 조작: <html data-hand="left|right"> (app/layout.tsx 의 첫 스크립트가 그리기 전에 넣는다).
    기본은 오른엄지 — 왼엄지일 때만 lefty: 로 뒤집는다. */
 @custom-variant lefty (&:where([data-hand="left"], [data-hand="left"] *));
+/* 세로가 짧은 폰 (사파리 주소창이 보일 때 포함) */
+@custom-variant short (@media (max-height: 720px));
 /* 이 기기에서 로그인한 회원 (lib/hand.ts 의 첫 스크립트와 setMemberMark 가 붙인다) */
 @custom-variant member (&:where([data-member], [data-member] *));
 
@@ -14,13 +16,12 @@
   --color-dark-card: #141414;
   --color-dark-border: #262626;
   
-  /* 사용자 화면: 밤 경기장. 넓은 면은 pitch·turf, 글자는 chalk, 강조는 ball 하나만.
+  /* 사용자 화면: 조명 켜진 밤 경기장. 넓은 면은 pitch, 글자는 chalk, 강조는 금색(ball) 하나만.
+     금색 면은 gold-fill, 큰 숫자·제목은 gold-text, 카드는 panel.
      ok 는 '됐다', sky 는 폰·공 원 표시. (neon-* 는 관리자 화면이 쓴다) */
-  --color-pitch: #0b1410;
-  --color-turf: #13261c;
-  --color-panel: #17231d;
+  --color-pitch: #04140e;
   --color-chalk: #f4f1e8;
-  --color-ball: #ff7d45;
+  --color-ball: #f0c75e;
   --color-ok: #86e3a5;
   --color-sky: #86c5ff;
 
@@ -33,7 +34,7 @@
 
 @layer base {
   :root {
-    --background: #0b1410;
+    --background: #04140e;
     --foreground: #f4f1e8;
     --primary: #39FF14;
     --card: #141414;
@@ -147,12 +148,33 @@
   }
 }
 
+@utility gold-fill {
+  color: #14261c;
+  background: linear-gradient(168deg, #fdeea6 0%, #eec65a 38%, #d9a22e 72%, #c98f22 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), inset 0 -1px 0 rgb(122 80 8 / 0.45), 0 4px 18px rgb(233 186 73 / 0.22);
+}
+@utility gold-text {
+  color: #f0c75e;
+  background: linear-gradient(180deg, #fbeaa4 0%, #ecc356 52%, #c99327 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+@utility panel {
+  background: linear-gradient(160deg, rgb(104 158 132 / 0.24), rgb(52 100 78 / 0.16));
+  border: 1px solid rgb(178 216 194 / 0.17);
+}
+/* 화면 바탕: 위가 밝은 초록, 아래로 갈수록 어둡다 */
+@utility night {
+  background: linear-gradient(178deg, #0d3b2a 0%, #072519 34%, #04140e 78%);
+}
+
 /* 사용자 화면의 회색: 잔디 바탕에 맞춘 톤. 작은 글씨도 읽히게 기본보다 밝다 */
 .kick-ui {
-  --color-gray-200: #e0e4dd;
-  --color-gray-300: #c6cec7;
-  --color-gray-400: #a5b0a8;
-  --color-gray-500: #8b978f;
+  --color-gray-200: #e0e7e1;
+  --color-gray-300: #c6d3ca;
+  --color-gray-400: #a4b6ab;
+  --color-gray-500: #8a9d92;
 }
 .kick-ui h1 { letter-spacing: -0.02em; }
 .kick-ui :is(a, button, label, input, select):focus-visible {

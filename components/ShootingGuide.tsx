@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { TipsList } from "./TipsList";
 
 /**
  * 촬영 구도 안내 (측정 고르기 화면 · 구속 측정 · 프리킥 측정 공용).
@@ -66,25 +67,26 @@ function SoccerBall({ cx, cy, r }: { cx: number; cy: number; r: number }) {
  */
 export function ShotDiagram({ kind, foot = "right", className = "" }: { kind: ShotKind; foot?: KickFoot; className?: string }) {
   const clip = `rear-${useId().replace(/:/g, "")}`;
-  const grass = "#1b3527";
-  const line = "rgba(255,255,255,0.55)";
-  const path = "var(--color-ball)";
-  const phone = "var(--color-sky)";
-  const body = "#f4f1e8";
-  const kickFoot = "#f4f1e8";
+  const chalk = "#f4f1e8";
+  const path = "#ffd35c";
+  const pitchLine = { stroke: "#e7cf83", strokeOpacity: 0.5, strokeWidth: 1, fill: "none" };
   if (kind === "side")
     return (
       <svg viewBox="0 0 200 120" className={className} role="img" aria-label="공이 가는 길 옆에서 직각으로 찍는 배치">
-        <rect x="0" y="0" width="200" height="120" rx="10" fill={grass} />
+        {/* 경기장: 멀어질수록 좁아지는 바닥 */}
+        <path d="M26 14 H174 L198 116 H2 Z" fill="#12573b" fillOpacity="0.5" />
+        <path d="M26 14 H174 L198 116 H2 Z M100 14 V116" {...pitchLine} />
+        <ellipse cx="100" cy="62" rx="27" ry="17" {...pitchLine} />
         {/* 공이 왼쪽에서 오른쪽으로, 폰은 아래에서 직각으로 본다 */}
-        <SoccerBall cx={30} cy={48} r={6.5} />
-        <path d="M42 48 H168" stroke={path} strokeWidth="3" strokeDasharray="7 5" fill="none" />
-        <path d="M168 40 L182 48 L168 56 Z" fill={path} />
-        <path d="M100 98 L52 58 M100 98 L148 58" stroke={phone} strokeOpacity="0.5" strokeWidth="1.5" fill="none" />
-        <rect x="92" y="96" width="16" height="10" rx="2" fill={phone} />
-        <path d="M100 90 V66" stroke={phone} strokeWidth="2" />
-        <path d="M95 70 L100 62 L105 70" stroke={phone} strokeWidth="2" fill="none" />
-        <text x="112" y="86" fill={line} fontSize="10">90°</text>
+        <polygon points="100,99 50,54 150,54" fill={path} fillOpacity="0.16" />
+        <path d="M100 99 L50 54 M100 99 L150 54" stroke={path} strokeOpacity="0.8" strokeWidth="1" strokeDasharray="3 2.5" fill="none" />
+        <SoccerBall cx={32} cy={48} r={6.5} />
+        <path d="M43 48 H164" stroke={path} strokeOpacity="0.25" strokeWidth="6" strokeLinecap="round" fill="none" />
+        <path d="M43 48 H164" stroke={path} strokeWidth="2.4" strokeDasharray="7 5" fill="none" />
+        <path d="M163 41.5 L175 48 L163 54.5 Z" fill={path} />
+        <rect x="91" y="97" width="18" height="11" rx="2.4" fill="#0b2c1f" stroke={chalk} strokeWidth="1.3" />
+        <path d="M100 91 V68 M95.5 72.5 L100 67 L104.5 72.5" stroke={chalk} strokeWidth="1.6" fill="none" />
+        <text x="111" y="87" fill={chalk} fontSize="9">90°</text>
       </svg>
     );
   // 오른발잡이 기준 좌표. 왼발잡이는 그림(g)을 좌우로 뒤집고, 글자는 뒤집히지 않게 x 만 옮긴다.
@@ -109,48 +111,46 @@ export function ShotDiagram({ kind, foot = "right", className = "" }: { kind: Sh
       }
     >
       <clipPath id={clip}>
-        <rect width="200" height="140" rx="10" />
+        <rect width="200" height="140" />
       </clipPath>
       <g clipPath={`url(#${clip})`}>
-        <rect width="200" height="140" fill={grass} />
+        {/* 경기장: 멀어질수록 좁아지는 바닥 */}
+        <path d="M28 14 H172 L196 140 H4 Z" fill="#12573b" fillOpacity="0.5" />
+        <path d="M28 14 H172 L196 140 H4 Z M60 14 L55 50 H145 L140 14 M80 14 L78 28 H122 L120 14 M84 50 Q100 64 116 50" {...pitchLine} />
+        <ellipse cx="100" cy="140" rx="34" ry="20" {...pitchLine} />
         <g transform={m ? "translate(200 0) scale(-1 1)" : undefined}>
           {/* 폰이 찍는 범위 */}
-          <polygon points={`160,126 ${ray(-70)} ${ray(-12)}`} fill={phone} fillOpacity="0.13" />
-          <path d={`M160 126 L${ray(-70)} M160 126 L${ray(-12)}`} stroke={phone} strokeOpacity="0.6" strokeWidth="1.2" strokeDasharray="4 3" fill="none" />
-          {/* 골라인 · 골대 */}
-          <path d="M30 14 H170" stroke={line} strokeWidth="1.5" />
-          <rect x="80" y="8" width="40" height="7" fill="none" stroke="#fff" strokeWidth="3" />
+          <polygon points={`160,126 ${ray(-70)} ${ray(-12)}`} fill={path} fillOpacity="0.15" />
+          <path d={`M160 126 L${ray(-70)} M160 126 L${ray(-12)}`} stroke={path} strokeOpacity="0.85" strokeWidth="1.1" strokeDasharray="4 3" fill="none" />
+          {/* 골대 */}
+          <path d="M83 14 V4 H117 V14" fill="#f4f1e8" fillOpacity="0.12" stroke={chalk} strokeWidth="2" strokeLinejoin="round" />
           {/* 차는 사람: 공 왼쪽 뒤에서 달려와(점선) 오른발로 찬다 — 위에서 본 어깨·머리·차는 발 (디딤발은 헷갈려 그리지 않음) */}
-          <path d="M66 138 L104 104" stroke={body} strokeOpacity="0.7" strokeWidth="2" strokeDasharray="3 3" fill="none" />
+          <path d="M66 138 L104 104" stroke={path} strokeOpacity="0.8" strokeWidth="1.6" strokeDasharray="3 3" fill="none" />
           <g transform="translate(114 92) scale(1.25) translate(-114 -92)">
-            <ellipse cx="112" cy="97" rx="9" ry="4.5" fill={body} transform="rotate(46 112 97)" />
-            <circle cx="112" cy="97" r="3.6" fill="#3a2600" />
-            <ellipse cx="121" cy="95" rx="4.2" ry="2.3" fill={kickFoot} stroke="#3a2600" strokeWidth="0.6" transform="rotate(-44 121 95)" />
+            <ellipse cx="112" cy="97" rx="9" ry="4.5" fill="#d8b04a" stroke="#fbeaa4" strokeWidth="0.8" transform="rotate(46 112 97)" />
+            <circle cx="112" cy="97" r="3.6" fill="#0b2c1f" stroke="#fbeaa4" strokeWidth="0.7" />
+            <ellipse cx="121" cy="95" rx="4.2" ry="2.3" fill={chalk} stroke="#0b2c1f" strokeWidth="0.6" transform="rotate(-44 121 95)" />
           </g>
-          <path d="M127 95 Q130 92 129.4 88.6" stroke={kickFoot} strokeWidth="1.4" fill="none" />
-          <path d="M127.2 89 L129.4 86.2 L131.4 89.6 Z" fill={kickFoot} />
           {/* 공과 날아가는 길 */}
+          <path d="M125 72 Q113 46 102 22" stroke={path} strokeOpacity="0.25" strokeWidth="7" strokeLinecap="round" fill="none" />
+          <path d="M125 72 Q113 46 102 22" stroke={path} strokeWidth="2.4" strokeDasharray="7 5" fill="none" />
+          <circle cx="100" cy="17" r="7" fill={path} opacity="0.3" />
+          <circle cx="100" cy="17" r="3.6" fill={path} />
           <SoccerBall cx={129} cy={80} r={6.5} />
-          <path d="M125 72 Q113 46 102 24" stroke={path} strokeWidth="3" strokeDasharray="7 5" fill="none" />
-          <path d="M95 28 L100 15 L107 27 Z" fill={path} />
           {/* 폰 */}
-          <rect x="152" y="121" width="16" height="10" rx="2" fill={phone} transform="rotate(-48 160 126)" />
+          <rect x="152" y="121" width="16" height="10" rx="2" fill="#0b2c1f" stroke={chalk} strokeWidth="1.3" transform="rotate(-48 160 126)" />
         </g>
       </g>
-      <g fontSize="7.5">
-        <text x={X(76)} y="15" textAnchor={anchor("end")} fill="rgba(255,255,255,0.7)">골대</text>
-        <text x={X(144)} y="136" textAnchor={anchor("end")} fill={phone} fontWeight="bold">폰</text>
-        <text x={X(128)} y="106" textAnchor={anchor("start")} fill={kickFoot} fontWeight="bold">{kick}로 킥</text>
+      <g fontSize="7.5" fill={chalk}>
+        <text x={X(78)} y="11" textAnchor={anchor("end")}>골대</text>
+        <text x={X(144)} y="136" textAnchor={anchor("end")} fontWeight="bold">폰</text>
+        <text x={X(130)} y="106" textAnchor={anchor("start")} fill={path} fontWeight="bold">{kick}로 킥</text>
       </g>
     </svg>
   );
 }
 
-/**
- * 요령 네 가지를 세로로 — 측정 화면 아래 2단 배치의 엄지 반대편 단.
- * 블럭들이 단 높이를 나눠 채운다.
- */
-/** 구도별 요령 네 가지 (좁은 세로 단에 들어가는 길이) */
+/** 구도별 요령 네 가지 (한두 줄에 들어가는 길이) */
 const SHOT_TIPS_SHORT: Record<ShotKind, { title: string; text: string }[]> = {
   side: [
     { title: "옆에서 직각으로", text: "공 길 옆 5~10 m. 앞·뒤에서 찍으면 못 재요" },
@@ -167,16 +167,5 @@ const SHOT_TIPS_SHORT: Record<ShotKind, { title: string; text: string }[]> = {
 };
 
 export function ShotTips({ kind }: { kind: ShotKind }) {
-  return (
-    <ul className="flex h-full min-h-0 flex-col divide-y divide-white/[0.08] rounded-3xl bg-panel px-3.5 py-1">
-      {SHOT_TIPS_SHORT[kind].map((t) => (
-        <li key={t.title} className="flex min-h-0 flex-1 items-center overflow-hidden py-1.5">
-          <span className="min-w-0">
-            <span className="block text-sm font-bold leading-tight">{t.title}</span>
-            <span className="mt-0.5 block break-keep text-xs leading-snug text-gray-400">{t.text}</span>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
+  return <TipsList tips={SHOT_TIPS_SHORT[kind]} />;
 }

@@ -7,7 +7,7 @@ export function HomeBest() {
   const best = useBest();
   if (!best)
     return (
-      <p className="break-keep text-[clamp(1.7rem,4.6dvh,2.4rem)] font-extrabold leading-tight tracking-tight">
+      <p className="gold-text break-keep text-[clamp(1.7rem,4.6dvh,2.4rem)] font-extrabold leading-tight tracking-tight">
         첫 프리킥을
         <br />
         재 볼까요?
@@ -15,10 +15,10 @@ export function HomeBest() {
     );
   return (
     <>
-      <p className="text-sm text-[#b9c6bd]">내 최고 기록</p>
-      <p className="mt-1 font-num text-[clamp(5rem,17dvh,9.5rem)] leading-[1.02] tabular-nums">
-        {best}
-        <span className="ml-2 font-sans text-xl font-bold text-[#b9c6bd]">km/h</span>
+      <p className="text-sm text-gray-300">내 최고 기록</p>
+      <p className="mt-1 font-num text-[clamp(4.6rem,17dvh,9rem)] leading-[1.15]">
+        <span className="gold-text">{best}</span>
+        <span className="ml-2 font-sans text-xl font-bold text-gray-300">km/h</span>
       </p>
     </>
   );

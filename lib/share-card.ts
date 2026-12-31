@@ -25,10 +25,8 @@ export function cardText(r: CardRecord, o: CardOptions): CardText {
 
 const font = (w: number, px: number) => `${w} ${px}px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`;
 /* 앱 화면과 같은 밤 경기장 색 (app/globals.css) */
-const PITCH = "#13261c";
-const STRIPE = "#162b20";
 const CHALK = "#f4f1e8";
-const BALL = "#ff7d45";
+const BALL = "#f0c75e";
 
 /** 1080×1350 PNG */
 export function drawCard(t: CardText): Promise<Blob> {
@@ -38,10 +36,12 @@ export function drawCard(t: CardText): Promise<Blob> {
   const ctx = c.getContext("2d");
   if (!ctx) return Promise.reject(new Error("canvas"));
   const L = 84;
-  ctx.fillStyle = PITCH;
+  const night = ctx.createLinearGradient(0, 0, 0, 1350);
+  night.addColorStop(0, "#0d3b2a");
+  night.addColorStop(0.4, "#072519");
+  night.addColorStop(1, "#04140e");
+  ctx.fillStyle = night;
   ctx.fillRect(0, 0, 1080, 1350);
-  ctx.fillStyle = STRIPE;
-  for (let y = 135; y < 1350; y += 270) ctx.fillRect(0, y, 1080, 135);
   // 골대와 휘어 들어가는 공
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -82,7 +82,11 @@ export function drawCard(t: CardText): Promise<Blob> {
   ctx.font = font(800, 56);
   ctx.fillText(t.nickname ? `${t.nickname}의 ${what}` : what, L, 160);
 
-  ctx.fillStyle = CHALK;
+  const gold = ctx.createLinearGradient(0, 740, 0, 965);
+  gold.addColorStop(0, "#fbeaa4");
+  gold.addColorStop(0.5, "#ecc356");
+  gold.addColorStop(1, "#c99327");
+  ctx.fillStyle = gold;
   ctx.font = font(900, 300);
   ctx.fillText(t.speed, L - 10, 960);
   const w = ctx.measureText(t.speed).width;

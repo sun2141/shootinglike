@@ -132,7 +132,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
                   type="button"
                   disabled={!!busy}
                   onClick={() => signIn(p)}
-                  className={`flex min-h-12 items-center justify-center gap-2.5 rounded-2xl px-4 py-3 text-[15px] font-bold transition-transform active:scale-[0.97] disabled:opacity-60 ${PROVIDER[p].cls}`}
+                  className={`flex min-h-12 items-center justify-center gap-2.5 rounded-xl px-4 py-3 text-[15px] font-bold transition-transform active:scale-[0.97] disabled:opacity-60 ${PROVIDER[p].cls}`}
                 >
                   {busy === p ? <Loader2 size={18} className="animate-spin" /> : PROVIDER[p].icon}
                   {PROVIDER[p].label}
@@ -149,7 +149,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
               </p>
             </>
           ) : (
-            <p className="rounded-2xl bg-white/[0.06] px-4 py-3 text-center text-sm text-gray-400">로그인은 준비 중이에요.</p>
+            <p className="rounded-2xl panel px-4 py-3 text-center text-sm text-gray-400">로그인은 준비 중이에요.</p>
           )
         }
       >
@@ -242,7 +242,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
           <p role="alert" className="text-sm text-orange-200">기록을 불러오지 못했어요. 연결을 확인한 뒤 <button className="underline" onClick={() => window.location.reload()}>다시 시도</button></p>
         ) : <Loader2 aria-label="기록 불러오는 중" className="animate-spin" />}
         {data && data.records.length > 0 && (
-          <ul aria-label="최근 기록 최대 50개" className="divide-y divide-white/[0.08] overflow-hidden rounded-3xl bg-panel px-4">
+          <ul aria-label="최근 기록 최대 50개" className="divide-y divide-white/10 overflow-hidden panel rounded-2xl px-4">
             {data.records.map((r) => (
               <li key={r.id}>
                 <button
@@ -261,7 +261,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
                 <span className="text-[17px] font-bold tabular-nums">
                   {Math.round(r.speedKmh)} <span className="text-xs font-normal text-gray-400">km/h</span>
                 </span>
-                <ChevronRight size={16} className="shrink-0 text-gray-500" />
+                <ChevronRight size={16} className="shrink-0 text-ball" />
                 </button>
               </li>
             ))}
@@ -274,13 +274,13 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
 
 function BestCard({ label, kmh, empty, loading }: { label: string; kmh: number | null; empty: string; loading?: boolean }) {
   return (
-    <div className="rounded-3xl bg-panel px-5 py-5">
+    <div className="panel rounded-2xl px-5 py-5">
       <div className="text-sm text-gray-400">{label}</div>
       {loading ? (
         <Loader2 className="mt-2 animate-spin text-gray-500" />
       ) : kmh ? (
-        <div className="mt-1 font-num text-7xl leading-none">
-          {kmh}
+        <div className="mt-1 font-num text-7xl leading-tight">
+          <span className="gold-text">{kmh}</span>
           <span className="ml-2 font-sans text-base font-normal text-gray-400">km/h</span>
         </div>
       ) : (

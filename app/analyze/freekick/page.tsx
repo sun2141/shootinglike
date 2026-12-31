@@ -1019,13 +1019,13 @@ export default function FreekickPage() {
   const cross = result?.goalCross;
   const crossbar = GOALS[goalKind].h;
 
-  /* ── 결과: 값은 세로로 (엄지 반대편 단), 버튼은 엄지 쪽 단 ── */
-  const statCls = "flex min-h-0 flex-col justify-center overflow-hidden rounded-2xl bg-panel px-3.5 py-2";
+  /* ── 결과: 그림 아래에 속도를 크게, 나머지 값은 카드로 ── */
+  const statCls = "panel flex min-w-0 flex-col justify-center rounded-xl px-3 py-2";
   let resultSide: React.ReactNode = null;
   if (phase === "result" && result) {
     if (result.grade === "failed")
       resultSide = (
-        <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto rounded-2xl border border-yellow-300/30 bg-yellow-300/10 p-3 text-sm text-yellow-100">
+        <div className="flex max-h-[34dvh] shrink-0 flex-col gap-2 overflow-y-auto rounded-2xl border border-yellow-300/30 bg-yellow-300/10 p-3 text-sm text-yellow-100">
           <p className="font-bold">이유</p>
           <ul className="list-disc space-y-1 pl-4 text-[13px]">
             {result.reasons.map((r) => (
@@ -1038,10 +1038,10 @@ export default function FreekickPage() {
       );
     else
       resultSide = (
-        <div className="relative flex h-full min-h-0 flex-col gap-1.5">
+        <div className="relative grid shrink-0 grid-cols-2 gap-2">
           {/* 참고: 아래 칸에서 위로 펼쳐 속도 칸까지 덮는다 (불투명, 길면 스크롤) */}
           {showNote && (
-            <div className="note-up absolute inset-0 z-20 flex flex-col overflow-hidden rounded-2xl bg-[#1f2e26]">
+            <div className="note-up absolute inset-x-0 bottom-0 z-20 h-[max(100%,17rem)] flex flex-col overflow-hidden rounded-2xl bg-[#0f3425]">
               <div className="flex shrink-0 items-center justify-between px-3 pt-2 lefty:flex-row-reverse">
                 <p className="text-sm font-bold">참고</p>
                 <button type="button" onClick={() => setShowNote(false)} className="-mr-1 flex h-10 w-10 items-center justify-center rounded-full bg-white/10" aria-label="닫기">
@@ -1071,8 +1071,8 @@ export default function FreekickPage() {
                 )}
                 <p className="mt-2 break-keep text-xs leading-relaxed text-gray-400">
                   {result.noGoal
-                    ? "그림의 주황 선은 계산한 공 궤적 — 영상 속 공(초록 점)과 잘 겹칠수록 믿을 만해요."
-                    : "그림의 분홍 선은 계산한 골대, 주황 선은 계산한 공 궤적 — 영상 속 골대·공과 잘 겹칠수록 믿을 만해요."}
+                    ? "그림의 금색 선은 계산한 공 궤적 — 영상 속 공(흰 점)과 잘 겹칠수록 믿을 만해요."
+                    : "그림의 분홍 선은 계산한 골대, 금색 선은 계산한 공 궤적 — 영상 속 골대·공과 잘 겹칠수록 믿을 만해요."}
                 </p>
                 {captureLabel(capture) && <p className="mt-1 text-xs text-gray-500">촬영: {captureLabel(capture)}</p>}
                 {diag && (
@@ -1092,22 +1092,22 @@ export default function FreekickPage() {
               </div>
             </div>
           )}
-          <div className={`${statCls} flex-[1.7]`}>
-            <span className="flex items-center gap-1.5 text-xs text-gray-400">
+          <div className="col-span-full flex flex-col short:col-span-1 short:row-span-2">
+            <span className="flex items-center gap-1.5 text-[13px] text-gray-300">
               속도
               <span className={`rounded-full px-1.5 py-px text-[11px] font-bold ${result.grade === "measured" ? "bg-ok text-pitch" : "bg-white/15 text-chalk"}`}>
                 {result.grade === "measured" ? "측정" : result.grade === "rough" ? "대략" : "추정"}
               </span>
               {best?.isNew && (
-                <span className="flex items-center gap-0.5 rounded-full bg-ball px-1.5 py-px text-[11px] font-bold text-pitch">
+                <span className="flex items-center gap-0.5 rounded-full gold-fill px-1.5 py-px text-[11px] font-bold">
                   <Trophy size={10} /> 최고
                 </span>
               )}
             </span>
             <span className="flex items-baseline gap-1">
               {result.grade === "rough" && <span className="text-lg font-bold text-gray-300">약</span>}
-              <span className={"font-num text-[clamp(2.8rem,7.6dvh,4.4rem)] leading-[1.05]"}>{result.speedKmh?.toFixed(0)}</span>
-              <span className="text-sm text-gray-300">km/h</span>
+              <span className="gold-text font-num text-[clamp(3.2rem,10.5dvh,6rem)] leading-[1.12]">{result.speedKmh?.toFixed(0)}</span>
+              <span className="text-lg text-gray-200">km/h</span>
             </span>
             {result.speedRange && (
               <span className={`mt-0.5 ${result.grade === "rough" ? "text-[13px] font-semibold text-gray-200" : "text-xs text-gray-400"}`}>
@@ -1115,13 +1115,13 @@ export default function FreekickPage() {
               </span>
             )}
           </div>
-          <div className={`${statCls} flex-1`}>
+          <div className={statCls}>
             <span className="text-xs text-gray-400">골라인까지 거리{result.noGoal ? " · 골대가 안 보임" : ""}</span>
-            <span className="text-[22px] font-bold tabular-nums">{result.distanceM !== null ? `${result.distanceM.toFixed(1)} m` : "-"}</span>
+            <span className="text-lg font-bold tabular-nums text-ball">{result.distanceM !== null ? `${result.distanceM.toFixed(1)} m` : "-"}</span>
           </div>
-          <div className={`${statCls} flex-1`}>
+          <div className={statCls}>
             <span className="text-xs text-gray-400">골라인 높이{result.elevDeg !== null ? ` · 발사각 ${result.elevDeg.toFixed(0)}°` : ""}</span>
-            <span className="text-[22px] font-bold tabular-nums">
+            <span className="text-lg font-bold tabular-nums text-ball">
               {cross ? `${cross.z.toFixed(1)} m` : "-"}
               {cross && (
                 <span className="ml-1 text-xs font-normal text-gray-400">
@@ -1130,7 +1130,7 @@ export default function FreekickPage() {
               )}
             </span>
           </div>
-          <button type="button" onClick={() => setShowNote(true)} className="flex min-h-0 flex-[0.8] items-center justify-between rounded-2xl bg-panel px-3.5 py-2 text-left active:scale-[0.98] lefty:flex-row-reverse">
+          <button type="button" onClick={() => setShowNote(true)} className="panel col-span-2 flex min-h-11 items-center justify-between rounded-xl px-3 py-2 text-left active:scale-[0.98] lefty:flex-row-reverse">
             <span className="text-[13px] text-gray-300">참고{result.reasons.length ? ` ${result.reasons.length}` : ""}</span>
             <Info size={16} className="text-gray-400" />
           </button>
@@ -1177,7 +1177,7 @@ export default function FreekickPage() {
           {STAGES.map((st, i) => (
             <li
               key={st.id}
-              className={`rounded-lg py-1 ${i === stageIdx ? "bg-chalk font-bold text-pitch" : i < stageIdx ? "bg-white/15 text-chalk" : "bg-white/[0.06] text-gray-400"}`}
+              className={`rounded-lg py-1 ${i === stageIdx ? "gold-fill font-bold" : i < stageIdx ? "bg-ball/15 text-ball" : "bg-white/[0.06] text-gray-400"}`}
             >
               {st.label}
             </li>
@@ -1274,7 +1274,7 @@ export default function FreekickPage() {
           {progress.stage || "준비 중"}
         </h1>
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-white/10">
-          <div className="h-full bg-ball transition-all" style={{ width: `${Math.round(progress.p * 100)}%` }} />
+          <div className="h-full gold-fill transition-all" style={{ width: `${Math.round(progress.p * 100)}%` }} />
         </div>
         <p className="mt-1.5 text-xs text-gray-500">영상을 천천히 재생하며 공을 따라가요. 화면을 끄지 말고 기다려 주세요.</p>
       </div>
@@ -1306,13 +1306,11 @@ export default function FreekickPage() {
     dock = otherVideo(
       btnTall,
       <>
-        <ImageIcon size={26} />
+        <ImageIcon size={21} />
         <span className="leading-tight">
-          영상 고르기
-          <br />
-          촬영하기
+          영상 고르기 촬영하기
+          {showGuide && <span className="block text-xs font-medium opacity-80">촬영은 60fps로</span>}
         </span>
-        {showGuide && <span className="text-xs font-medium leading-snug opacity-80">촬영은 60fps로</span>}
       </>,
     );
   else if (phase === "mark" && stage === "scene")
@@ -1554,11 +1552,11 @@ export default function FreekickPage() {
             }}
             className={btnTall}
           >
-            <ChevronRight size={26} /> 다음 킥 재기
+            <ChevronRight size={21} /> 다음 킥 재기
           </button>
         ) : (
           <Link href={`/admin/field/${field.s.id}`} className={btnTall}>
-            <CheckCircle2 size={26} /> 비교 보기
+            <CheckCircle2 size={21} /> 비교 보기
           </Link>
         )}
         {!failed && !result?.noGoal && alt === null && (
@@ -1574,20 +1572,22 @@ export default function FreekickPage() {
   } else if (phase === "result")
     dock =
       result && result.grade !== "failed" ? (
-        <>
-          <button type="button" onClick={share} disabled={sharing} className={btnTall}>
-            {sharing ? <Loader2 size={26} className="animate-spin" /> : <Share2 size={26} />}
+        <div className="flex flex-col gap-2.5 short:flex-row short:lefty:flex-row-reverse">
+          <button type="button" onClick={share} disabled={sharing} className={`${btnTall} short:order-last short:w-auto short:flex-[1.3] short:px-2 short:text-base`}>
+            {sharing ? <Loader2 size={21} className="animate-spin" /> : <Share2 size={21} />}
             자랑하기
           </button>
-          <button type="button" onClick={reset} className={btnSecondary}>
-            <RotateCcw size={16} /> 점 고치기
-          </button>
-          {otherVideo(btnSecondary, "다른 영상")}
-        </>
+          <div className="grid grid-cols-2 gap-2.5 short:flex-[2]">
+            <button type="button" onClick={reset} className={`${btnSecondary} px-2 short:whitespace-nowrap short:text-sm`}>
+              <RotateCcw size={16} className="short:hidden" /> 점 고치기
+            </button>
+            {otherVideo(`${btnSecondary} px-2 short:whitespace-nowrap short:text-sm`, "다른 영상")}
+          </div>
+        </div>
       ) : (
         <>
           <button type="button" onClick={reset} className={btnTall}>
-            <RotateCcw size={26} />
+            <RotateCcw size={21} />
             점 고치기
           </button>
           {otherVideo(btnSecondary, "다른 영상")}
@@ -1614,27 +1614,33 @@ export default function FreekickPage() {
         </>
       }
       dock={dock}
-      side={phase === "pick" ? (showGuide ? <ShotTips kind="rear" /> : member ? (
-        <div className="flex flex-col gap-2">
-          <QuickRow title="찍는 방법" onClick={() => setGuideOpen(true)} />
-          <QuickRow title="내 폰 확인" href="/phone-check" />
-          <QuickRow title="옆에서 찍은 슛" href="/analyze" />
-        </div>
-      ) : <div />) : phase === "result" ? resultSide : undefined}
+      snug={phase === "pick" || phase === "result"}
     >
       {phase === "pick" && (
-        <div key="m-pick" className="diag-in flex min-h-0 flex-1 flex-col">
-          {showGuide ? <RearGuideDiagram /> : member && (
+        <div key="m-pick" className="diag-in flex min-h-0 flex-1 flex-col gap-3">
+          {showGuide ? (
+            <>
+              <RearGuideDiagram />
+              <ShotTips kind="rear" />
+            </>
+          ) : member && (
+            <>
             <div className="flex min-h-0 flex-1 flex-col justify-center lefty:items-end">
               {!myBest && <p className="text-[28px] font-bold leading-tight tracking-tight">첫 프리킥을 재 볼까요?</p>}
               {myBest && <p className="text-sm text-gray-400">넘어야 할 기록</p>}
               {myBest && (
-                <p className="mt-1 font-num text-[clamp(5rem,18dvh,9.5rem)] leading-none tabular-nums">
-                  {myBest}
+                <p className="mt-1 font-num text-[clamp(5rem,20dvh,10rem)] leading-tight">
+                  <span className="gold-text">{myBest}</span>
                   <span className="ml-2 font-sans text-xl font-bold text-gray-400">km/h</span>
                 </p>
               )}
             </div>
+            <div className="flex shrink-0 flex-col gap-2">
+              <QuickRow title="찍는 방법" onClick={() => setGuideOpen(true)} />
+              <QuickRow title="내 폰 확인" href="/phone-check" />
+              <QuickRow title="옆에서 찍은 슛" href="/analyze" />
+            </div>
+            </>
           )}
         </div>
       )}
@@ -1702,7 +1708,7 @@ export default function FreekickPage() {
                     <span className="text-[#ff3df5]">■</span>골대{" "}
                   </>
                 )}
-                <span className="ml-1 text-[#ffa500]">━</span>공 궤적
+                <span className="ml-1 text-[#ffd34d]">━</span>공 궤적
               </div>
             )}
           </div>
@@ -1719,6 +1725,7 @@ export default function FreekickPage() {
             }}
           />
         )}
+        {phase === "result" && resultSide}
       </div>
     </ThumbScreen>
   );

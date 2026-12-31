@@ -15,12 +15,12 @@ export function HandToggle({ className }: { className?: string }) {
       onClick={() => saveHand(next)}
       aria-label={`${next === "left" ? "왼엄지" : "오른엄지"}로 바꾸기`}
       className={cn(
-        "flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-transform active:scale-95",
-        "border-transparent bg-white/[0.08] text-gray-200",
+        "flex h-11 shrink-0 items-center gap-1.5 panel rounded-full px-3 text-xs font-bold transition-transform active:scale-95",
+        "text-gray-200",
         className,
       )}
     >
-      <ArrowLeftRight size={15} />
+      <ArrowLeftRight size={15} className="text-ball" />
       <span suppressHydrationWarning>{hand === "left" ? "왼엄지" : "오른엄지"}</span>
     </button>
   );

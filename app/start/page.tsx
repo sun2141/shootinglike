@@ -10,7 +10,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { SHOT, ShotDiagram, ShotTips, type ShotKind } from "@/components/ShootingGuide";
 import { RearGuideDiagram } from "@/components/RearGuideDiagram";
-import { ThumbScreen, btnLight, btnTall } from "@/components/thumb/ThumbScreen";
+import { ThumbScreen, btnPrimary, btnTall } from "@/components/thumb/ThumbScreen";
 
 const KINDS: ShotKind[] = ["side", "rear"];
 
@@ -26,7 +26,7 @@ export default function StartPage() {
   const [guideIdx, setGuideIdx] = useState(0);
   const guideKind = KINDS[guideIdx] ?? "side";
 
-  // 찍는 방법: 구속·프리킥 측정 첫 화면과 같은 틀 — 위 구도 그림, 아래 2단(요령 세로 배열 + 긴 버튼)
+  // 찍는 방법: 구속·프리킥 측정 첫 화면과 같은 틀 — 위 구도 그림과 요령, 아래 주 버튼
   if (mode === "guide")
     return (
       <ThumbScreen
@@ -39,19 +39,17 @@ export default function StartPage() {
             </p>
           </div>
         }
-        side={<ShotTips kind={guideKind} />}
+        snug
         dock={
           <>
             <Link href={SHOT[guideKind].href} className={btnTall}>
               <span className="leading-tight">
-                찍었으면
-                <br />
-                {SHOT[guideKind].measure}
+                찍었으면 {SHOT[guideKind].measure}
               </span>
-              <ChevronRight size={24} />
+              <ChevronRight size={20} />
             </Link>
             {/* 두 구도 바꿔 보기 — 엄지 쪽 단 안 */}
-            <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/[0.06] p-1" role="tablist">
+            <div className="grid grid-cols-2 gap-1 panel rounded-xl p-1" role="tablist">
               {KINDS.map((k, i) => (
                 <button
                   key={k}
@@ -59,7 +57,7 @@ export default function StartPage() {
                   role="tab"
                   aria-selected={guideIdx === i}
                   onClick={() => setGuideIdx(i)}
-                  className={`min-h-10 rounded-xl px-1 text-xs leading-tight ${guideIdx === i ? "bg-chalk font-bold text-pitch" : "text-gray-300"}`}
+                  className={`min-h-10 rounded-lg px-1 text-sm leading-tight ${guideIdx === i ? "bg-ball/20 font-bold text-ball" : "text-gray-300"}`}
                 >
                   {k === "side" ? "옆에서" : "대각선"}
                 </button>
@@ -68,8 +66,9 @@ export default function StartPage() {
           </>
         }
       >
-        <div key={`gm-${guideKind}`} className="diag-in flex min-h-0 flex-1 items-center justify-center">
-          {guideKind === "rear" ? <RearGuideDiagram /> : <ShotDiagram kind={guideKind} className="h-full max-h-[220px] w-full" />}
+        <div key={`gm-${guideKind}`} className="diag-in flex min-h-0 flex-1 flex-col gap-3">
+          {guideKind === "rear" ? <RearGuideDiagram /> : <ShotDiagram kind={guideKind} className="min-h-0 w-full flex-1" />}
+          <ShotTips kind={guideKind} />
         </div>
       </ThumbScreen>
     );
@@ -86,7 +85,7 @@ export default function StartPage() {
       dock={
         <>
           {KINDS.map((k) => (
-            <Link key={k} href={SHOT[k].href} className={`${btnLight} !justify-between px-5`}>
+            <Link key={k} href={SHOT[k].href} className={`${btnPrimary} !justify-between px-5`}>
               <span className="text-left leading-tight">
                 {SHOT[k].title}
                 <span className="block text-xs font-medium opacity-70">{SHOT[k].measure}</span>
@@ -106,7 +105,7 @@ export default function StartPage() {
           <Link
             key={k}
             href={SHOT[k].href}
-            className="flex min-h-0 flex-col gap-2.5 transition-opacity active:opacity-70"
+            className="flex panel min-h-0 flex-col gap-2.5 rounded-2xl p-3 transition-transform active:scale-[0.98]"
           >
             <ShotDiagram kind={k} className="w-full" />
             <div className="px-0.5">

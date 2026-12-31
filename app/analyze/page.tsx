@@ -34,7 +34,7 @@ import { useMember } from "@/components/useMember";
 import { ShotDiagram, ShotTips } from "@/components/ShootingGuide";
 import { FpsBadge } from "@/components/FpsBadge";
 import { readCaptureInfo } from "@/lib/capture-info";
-import { ThumbScreen, DockRow, btnLight, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
+import { ThumbScreen, DockRow, btnPrimary, btnSecondary, btnTall } from "@/components/thumb/ThumbScreen";
 import { DeckCard, SwipeDeck } from "@/components/thumb/SwipeDeck";
 import { chunk } from "@/lib/chunk";
 import { FitBox } from "@/components/thumb/FitBox";
@@ -580,7 +580,7 @@ export default function AnalyzePage() {
           ) : (
             <>
               <div className="flex items-baseline gap-2">
-                <span className="font-num text-8xl leading-none">{analysisResult.estimatedSpeedKmh}</span>
+                <span className="gold-text font-num text-8xl leading-tight">{analysisResult.estimatedSpeedKmh}</span>
                 <span className="text-lg font-bold text-gray-300">km/h</span>
               </div>
               {uncertainty && (
@@ -657,7 +657,7 @@ export default function AnalyzePage() {
         <DeckCard className="relative justify-center gap-4 text-center">
           <div>
             <div className="text-sm text-gray-400">자세 점수</div>
-            <div className="font-num text-7xl leading-tight">{analysisResult.formResult.score}</div>
+            <div className="gold-text font-num text-7xl leading-tight">{analysisResult.formResult.score}</div>
             <div className="text-sm font-bold text-gray-300">100점 만점</div>
             <div className="mt-1 text-xs text-gray-500">차는 자세를 본 점수예요</div>
           </div>
@@ -710,7 +710,7 @@ export default function AnalyzePage() {
         분석 중 {analysisProgress}%
       </h1>
       <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-white/10">
-        <div className="h-full bg-ball transition-all" style={{ width: `${analysisProgress}%` }} />
+        <div className="h-full gold-fill transition-all" style={{ width: `${analysisProgress}%` }} />
       </div>
       <p className="mt-1.5 text-xs text-gray-500">화면을 끄지 말고 기다려 주세요</p>
     </div>
@@ -729,19 +729,18 @@ export default function AnalyzePage() {
     <>
       <label className={`${btnTall} cursor-pointer`}>
         <input type="file" accept="video/*" className="hidden" onChange={handleFileUpload} />
-        <ImageIcon size={26} />
+        <ImageIcon size={21} />
         <span className="leading-tight">
-          영상 고르기
-          <br />
-          촬영하기
+          영상 고르기 촬영하기
+          {showGuide && <span className="block text-xs font-medium opacity-80">촬영은 60fps로</span>}
         </span>
-        {showGuide && <span className="text-xs font-medium leading-snug opacity-80">촬영은 60fps로</span>}
       </label>
-      {member === null && <button
+      {member === null && <div className="grid grid-cols-2 gap-2.5">
+      <button
         type="button"
         onClick={() => setSettingsOpen((o) => !o)}
         aria-pressed={settingsOpen}
-        className="flex min-h-10 w-full items-center gap-1.5 rounded-2xl bg-white/[0.06] px-3 py-1.5 text-left text-xs leading-snug text-gray-300"
+        className="flex min-h-10 w-full items-center gap-1.5 panel rounded-xl px-3 py-1.5 text-left text-xs leading-snug text-gray-300"
       >
         <Settings2 size={14} className="shrink-0" />
         <span className="min-w-0 break-keep">
@@ -756,16 +755,17 @@ export default function AnalyzePage() {
             </>
           )}
         </span>
-      </button>}
-      {member === null && <Link
+      </button>
+      <Link
         href="/analyze/freekick"
-        className="flex w-full items-center justify-between gap-1 rounded-2xl bg-white/[0.06] px-3 py-1.5 text-xs leading-snug"
+        className="flex w-full items-center justify-between gap-1 panel rounded-xl px-3 py-1.5 text-xs leading-snug"
       >
         <span className="min-w-0 break-keep text-gray-300">
           공 뒤 대각선? <strong className="text-chalk">프리킥 측정</strong>
         </span>
         <ChevronRight size={14} className="shrink-0 text-gray-400" />
-      </Link>}
+      </Link>
+      </div>}
     </>
   ) : analysisResult ? (
     <DockRow>
@@ -778,7 +778,7 @@ export default function AnalyzePage() {
         {isSharing ? <Loader2 size={18} className="animate-spin" /> : <Share2 size={18} />}
         공유
       </button>
-      <button onClick={reloadForAnotherVideo} disabled={isPersistingAnalysis} className={btnLight}>
+      <button onClick={reloadForAnotherVideo} disabled={isPersistingAnalysis} className={btnPrimary}>
         {isPersistingAnalysis ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />}
         {isPersistingAnalysis ? "결과 저장 중" : "다른 영상 분석"}
       </button>
@@ -804,16 +804,7 @@ export default function AnalyzePage() {
   return (
     <>
       <ThumbScreen back={member ? { label: "홈", href: "/" } : { label: "측정 고르기", href: "/start" }}
-        extra={!videoUrl && member && guideOpen ? <button type="button" onClick={() => setGuideOpen(false)} className="flex h-11 items-center rounded-full px-2 text-xs text-gray-400 underline">안내 접기</button> : undefined} top={top} dock={dock} side={videoUrl ? undefined : showGuide ? <ShotTips kind="side" /> : (
-        <div className="flex flex-col gap-2">
-          {member && (
-            <>
-              <QuickRow title="찍는 방법" onClick={() => setGuideOpen(true)} />
-              <QuickRow title="프리킥 재기" href="/analyze/freekick" />
-            </>
-          )}
-        </div>
-      )}>
+        extra={!videoUrl && member && guideOpen ? <button type="button" onClick={() => setGuideOpen(false)} className="flex h-11 items-center rounded-full px-2 text-xs text-gray-400 underline">안내 접기</button> : undefined} top={top} dock={dock} snug={!videoUrl}>
         {!videoUrl ? (
           <div key={showSettings ? "m-settings" : "m-guide"} className="diag-in flex min-h-0 flex-1 flex-col gap-2">
             {modelError && (
@@ -824,8 +815,8 @@ export default function AnalyzePage() {
             )}
             {showSettings ? (
               /* 꼭 필요하지 않은 입력: 공 규격(기본 5호)·키(자세 분석용) */
-              <div className="flex min-h-0 flex-1 flex-col justify-center gap-2">
-                <label className="flex items-center justify-between gap-4 rounded-2xl bg-panel px-4 py-3">
+              <div className="flex min-h-0 flex-1 flex-col justify-center gap-2 overflow-y-auto">
+                <label className="flex items-center justify-between gap-4 panel rounded-xl px-4 py-3">
                   <span className="text-sm font-bold text-white">차는 사람 키</span>
                   <span className="flex items-center gap-2">
                     <input
@@ -845,7 +836,7 @@ export default function AnalyzePage() {
                   </span>
                 </label>
                 {/* The ball is a ruler of known size, so the height is optional. */}
-                <label className="flex items-center justify-between gap-4 rounded-2xl bg-panel px-4 py-3">
+                <label className="flex items-center justify-between gap-4 panel rounded-xl px-4 py-3">
                   <span className="text-sm font-bold text-white">공 규격</span>
                   <select
                     value={ballSizeId}
@@ -865,7 +856,7 @@ export default function AnalyzePage() {
                   확인해요. 키는 자세 분석에만 쓰여 구속에는 영향이 없어요.
                 </p>
                 {DATASET_UPLOAD_ENABLED && (
-                  <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-panel px-4 py-3">
+                  <label className="flex cursor-pointer items-start gap-3 panel rounded-xl px-4 py-3">
                     <input
                       type="checkbox"
                       className="mt-0.5 h-5 w-5 cursor-pointer accent-ball"
@@ -880,8 +871,17 @@ export default function AnalyzePage() {
                 )}
               </div>
             ) : (
-              <div className="flex min-h-0 flex-1 items-center justify-center">
-                {showGuide && <ShotDiagram kind="side" className="h-full max-h-[220px] w-full" />}
+              showGuide && (
+                <>
+                  <ShotDiagram kind="side" className="min-h-0 w-full flex-1" />
+                  <ShotTips kind="side" />
+                </>
+              )
+            )}
+            {member && !guideOpen && (
+              <div className="flex shrink-0 flex-col gap-2">
+                <QuickRow title="찍는 방법" onClick={() => setGuideOpen(true)} />
+                <QuickRow title="프리킥 재기" href="/analyze/freekick" />
               </div>
             )}
           </div>
@@ -931,7 +931,7 @@ export default function AnalyzePage() {
               )}
 
               {impactDetected && !analysisResult && (
-                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-ball px-5 py-1.5 text-sm font-bold text-pitch">
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap gold-fill rounded-full px-5 py-1.5 text-sm font-bold text-pitch">
                   킥 순간을 찾았어요
                 </div>
               )}
