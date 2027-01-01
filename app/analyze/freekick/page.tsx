@@ -108,6 +108,7 @@ export default function FreekickPage() {
   const [sharing, setSharing] = useState(false);
   const phaseRef = useRef<Phase>("pick");
   // 회원이면 다른 기기에서 세운 최고 기록도 '내 최고' 비교에 쓰도록 폰 기록을 맞춘다
+  const attempt = useRef<{ clientKey: string; measuredAt: number; prior: string | null } | null>(null);
   const openedAs = useRef<string | null>(null);
   useEffect(() => {
     openedAs.current = memberMark();
@@ -248,6 +249,7 @@ export default function FreekickPage() {
       setError("300MB 이하의 짧은 영상을 골라 주세요 (킥 앞뒤 몇 초면 충분합니다).");
       return;
     }
+    attempt.current = null;
     setError(null);
     setResult(null);
     setCapture(null);
@@ -858,18 +860,24 @@ export default function FreekickPage() {
       setAlt(null);
       setSaving(null);
       if (field) setBest(null); // 현장 기록은 다른 사람의 킥일 수 있어 내 최고 기록에 넣지 않는다
-      else if (r.grade !== "failed" && r.grade !== "rough" && r.speedKmh) {
+      else if (r.grade !== "failed" && r.grade !== "rough" && r.speedKmh && r.speedKmh > 20 && r.speedKmh < 160) {
+        const kick = attempt.current ??= { clientKey: newRecordKey(), measuredAt: Date.now(), prior: null };
         let prev: number | null = null;
         try {
           const key = bestKey(openedAs.current);
-          prev = Number(JSON.parse(localStorage.getItem(key) ?? "null")?.kmh) || null;
-          if (!prev || r.speedKmh > prev) localStorage.setItem(key, JSON.stringify({ kmh: Math.round(r.speedKmh), at: Date.now() }));
+          const raw = localStorage.getItem(key);
+          // 점을 고쳐 속도가 낮아지면 이 킥 직전의 최고 기록과 다시 비교한다.
+          if (JSON.parse(raw ?? "null")?.clientKey !== kick.clientKey) kick.prior = raw;
+          prev = Number(JSON.parse(kick.prior ?? "null")?.kmh) || null;
+          if (!prev || Math.round(r.speedKmh) > prev) {
+            localStorage.setItem(key, JSON.stringify({ kmh: Math.round(r.speedKmh), at: kick.measuredAt, clientKey: kick.clientKey }));
+          } else if (kick.prior) localStorage.setItem(key, kick.prior);
         } catch {}
         setBest({ prev, isNew: !prev || Math.round(r.speedKmh) > prev });
         // 회원이면 서버 '내 기록'에도 (비회원은 아무것도 보내지 않음)
         const top = Math.max(prev ?? 0, Math.round(r.speedKmh));
         void save(
-          { speedKmh: r.speedKmh, speedRange: r.speedRange, distanceM: r.distanceM, elevDeg: r.elevDeg, grade: r.grade, clientKey: newRecordKey(), measuredAt: Date.now() },
+          { speedKmh: r.speedKmh, speedRange: r.speedRange, distanceM: r.distanceM, elevDeg: r.elevDeg, grade: r.grade, clientKey: kick.clientKey, measuredAt: kick.measuredAt },
           !openedAs.current && askToSave(top) ? top : null,
         );
       } else setBest(null);
@@ -1059,7 +1067,7 @@ export default function FreekickPage() {
             </span>
             {result.speedRange && (
               <span className={`mt-0.5 ${result.grade === "rough" ? "text-[13px] font-semibold text-gray-200" : "text-xs text-gray-400"}`}>
-                {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h
+                예상 범위 {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h
               </span>
             )}
           </div>
@@ -1296,6 +1304,8 @@ export default function FreekickPage() {
             ? "아래 이유를 보고 점을 고치거나 다시 찍어 주세요"
             : result?.grade === "rough"
               ? `${result.reasons[0] ?? "대략 계산했어요"} (최고 기록에는 넣지 않아요)`
+            : !field && !best
+              ? "속도가 기록 범위를 벗어나 저장하지 않았어요"
             : best?.isNew
               ? best.prev
                 ? `내 최고 기록이에요! (전 ${best.prev} km/h)`
@@ -1585,7 +1595,7 @@ export default function FreekickPage() {
             자랑하기
           </button>
           <div className="grid grid-cols-2 gap-2.5 short:flex-[2]">
-            <button type="button" onClick={reset} className={`${btnSecondary} px-2 short:whitespace-nowrap short:text-sm`}>
+            <button type="button" disabled={saving?.state === "saving"} onClick={reset} className={`${btnSecondary} px-2 short:whitespace-nowrap short:text-sm`}>
               <RotateCcw size={16} className="short:hidden" /> 점 고치기
             </button>
             {otherVideo(`${btnSecondary} px-2 short:whitespace-nowrap short:text-sm`, "다른 영상")}

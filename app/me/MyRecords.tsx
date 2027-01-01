@@ -138,9 +138,6 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
                   {PROVIDER[p].label}
                 </button>
               ))}
-              {providers.includes("naver") && process.env.NEXT_PUBLIC_NAVER_REVIEW === "1" && (
-                <p className="text-center text-xs text-gray-300">네이버는 검수 전이라 등록자와 테스트 멤버만 이용할 수 있어요.</p>
-              )}
               <p className="break-keep px-1 text-center text-xs leading-snug text-gray-400">
                 별명과 프로필 사진만 받아요. 이메일·전화번호는 받지 않아요. ·{" "}
                 <Link href="/privacy" className="underline">
@@ -197,6 +194,7 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
                 >
                 <span className="min-w-0 flex-1 text-gray-300">
                   {fmtDate(r.measuredAt)}
+                  {(r.grade === "measured" || r.grade === "estimated") && <span className="ml-1.5 text-xs text-gray-300">{r.grade === "measured" ? "측정" : "추정"}</span>}
                   {r.source === "device-best" && <span className="ml-1.5 text-xs text-gray-500">가입 전 기록</span>}
                 </span>
                 <span className="text-[17px] font-bold tabular-nums">
