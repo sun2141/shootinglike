@@ -628,6 +628,8 @@ export interface TrackerSetup {
   restDepthM?: number;
   /** 앞서 공인 줄 알고 따라갔다가 놓친 것(차는 사람의 흰 양말 등)의 자취 — 날아가기 시작하는 공을 찾을 때 뺀다 */
   avoid?: TrackPoint[];
+  /** 공까지 이보다 가까우면 폰 바로 앞 공으로 본다 (m). 비우면 NEAR_M */
+  nearM?: number;
   /**
    * 앞서 잡은 점들로 t 초에 공이 보일 자리와 지름 (px)을 3D 궤적으로 내다본다. 넘겨주면 공이 차는 사람의 팔·다리 뒤로
    * 들어가도 다시 나올 때까지 (HIDDEN_MAX) 그 자리에서 기다리고, 온전히 보이는 둥근 공만 점으로 받는다.
@@ -635,6 +637,8 @@ export interface TrackerSetup {
   foresee?: (pts: TrackPoint[], t: number) => { u: number; v: number; d: number } | null;
 }
 
+/** 폰 바로 앞 공으로 보는 거리 (m) */
+export const NEAR_M = 4;
 /** 가려진 공을 기다리는 시간 (초) */
 const HIDDEN_MAX = 0.4;
 
@@ -903,7 +907,7 @@ export class BallTracker {
   /** 폰 바로 앞 공 — 날아가는 동안 화면 크기·속도가 크게 바뀐다 */
   private get near(): boolean {
     const z = this.setup.restDepthM;
-    return !!z && z < 4;
+    return !!z && z < (this.setup.nearM ?? NEAR_M);
   }
 
   private sizeOk(b: Blob): boolean {

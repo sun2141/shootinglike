@@ -35,6 +35,8 @@ type Case = {
   goalKind?: "adult" | "youth";
   truth?: { speedKmh?: number; speedRange?: [number, number]; source?: string };
   baseline?: { grade: string; speedKmh: number | null; date: string };
+  /** 공이 벽(더미)에 맞아 재면 안 되는 영상: 그 이유로 실패해야 통과 */
+  wall?: boolean;
   note?: string;
 };
 
@@ -104,7 +106,10 @@ for (const c of cases) {
     const sp = r.speedKmh;
     const te = truthErr(c, sp);
     const base = c.baseline;
-    if (r.grade !== "failed" && sp != null) {
+    if (c.wall) {
+      status = r.wall && r.grade === "failed" ? "통과" : "회귀";
+      line = r.wall ? r.reasons[0] : `벽에 맞은 것을 찾지 못함 (${sp?.toFixed(1) ?? r.reasons[0]})`;
+    } else if (r.grade !== "failed" && sp != null) {
       const d = base?.speedKmh ? pct(sp, base.speedKmh) : 0;
       status = Math.abs(d) <= 3 ? "통과" : "바뀜";
       line =
@@ -115,7 +120,7 @@ for (const c of cases) {
       status = base && base.grade !== "failed" ? "회귀" : "실패";
       line = `측정 실패: ${r.reasons.join("; ")}${base ? ` · 기준값 ${base.grade === "failed" ? "실패" : base.speedKmh?.toFixed(1)}` : ""}`;
     }
-    if (update) c.baseline = { grade: r.grade, speedKmh: sp == null ? null : +sp.toFixed(1), date: today };
+    if (update && !c.wall) c.baseline = { grade: r.grade, speedKmh: sp == null ? null : +sp.toFixed(1), date: today };
   } catch (e) {
     line = `오류: ${(e as Error).message.split("\n")[0]}`;
     status = c.baseline && c.baseline.grade !== "failed" ? "회귀" : "실패";

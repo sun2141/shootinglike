@@ -17,7 +17,8 @@ import { fitArrival } from './arrival';
 import { SPEED_METHOD, type HitAt, type Methods, type MethodSpeed, type SpeedMethod } from './method';
 import { fitFlight, positionAt, speedSpread, refitSpeed, type FitResult } from './physics';
 import { SteadySource } from './stabilize';
-import { BallTracker, brightness, centerOf, KickFinder, LOW_RES_FLOOR, maxChroma, outerRim, type GrayImage, type TrackPoint } from './track';
+import { WallWatch } from './wall';
+import { BallTracker, brightness, centerOf, KickFinder, LOW_RES_FLOOR, NEAR_M, maxChroma, outerRim, type GrayImage, type TrackPoint } from './track';
 
 export interface FrameAccess {
   /** 영상 시각(초) */
@@ -115,6 +116,8 @@ export interface RearviewResult {
    * 결과 그림은 이 장면 위에 그려야 맞는다.
    */
   anchor?: { t: number; shift: [number, number] };
+  /** 공이 벽(더미)에 맞은 순간과, 맞기 전에 공을 본 장면 수. 맞은 뒤의 점은 계산에서 뺐다 */
+  wall?: { t: number; seen: number } | null;
 }
 
 function now(): number {
@@ -253,7 +256,8 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
     const third = await anchorAt(tA);
     if (third.grade !== 'failed' || second.grade === 'failed') second = third;
   }
-  if (second.grade !== 'failed') return second;
+  // 벽에 맞아 못 재는 킥은 다른 장면으로 다시 재도 마찬가지다
+  if (second.grade !== 'failed' || second.wall) return second;
   // 3) 안 되면 사용자가 고른 장면 그대로
   const first = await analyzeOnce(steady ?? src, inp, steady);
   if (first.grade !== 'failed') return first;
@@ -262,6 +266,10 @@ export async function analyzeRearview(src: FrameSource, inp: RearviewInput): Pro
 
 /** 궤적을 맞추는 데 필요한 가장 적은 점 수 */
 const MIN_TRACK = 10;
+/** 골라인까지 거리의 이 비율보다 멀리서 맞아야 벽으로 본다 (arrival.ts 의 FAR 와 같다) */
+const WALL_MIN = 0.35;
+/** 여기까지는 폰 바로 앞 공일 수도 있다 (m) — 화각이 25% 틀려도 들어온다 */
+const NEAR_ALSO = 5;
 /** 공 윤곽의 크기가 궤적의 거리에서 보일 크기와 맞는 점만 (크기를 못 잰 점은 그대로 둔다) */
 function rightSize(cam: Cam, fit: FitResult, track: TrackPoint[], ballM: number): TrackPoint[] {
   const ratio = track.map((p) => (p.center ? (2 * p.center[2] * cam.depth(positionAt(fit, p.t))) / (cam.f * ballM) : null));
@@ -536,7 +544,9 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
     const [u, v] = calib.cam.proj(P);
     return { u, v, d: (calib.cam.f * inp.ballM) / calib.cam.depth(P) };
   };
-  const runTrack = async (quality: 'full' | 'slow' | 'exact', avoid: TrackPoint[] = [], hidden = false) => {
+  // 벽(더미)이 공에 맞아 움직이는지 — 처음 따라갈 때 읽는 그림으로 함께 본다
+  let watch: WallWatch | null = null;
+  const runTrack = async (quality: 'full' | 'slow' | 'exact', avoid: TrackPoint[] = [], hidden = false, nearM?: number) => {
     // 킥 순간 추정은 몇 프레임 늦을 수 있어 조금 앞에서부터 찾는다
     const tracker = new BallTracker({
       rest: inp.ball,
@@ -549,10 +559,13 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
       bright,
       chroma,
       avoid,
+      nearM,
       foresee: hidden ? foresee : undefined,
     });
     let shift: [number, number] = [0, 0];
     let maxMotion = 0;
+    const eye = watch ? null : new WallWatch(rx0, ry0, rw, rh);
+    watch ??= eye;
     const stats = await src.scan(
       Math.max(inp.tapTime, tStart - 0.25),
       Math.min(src.duration, tStart + 3.2),
@@ -565,7 +578,9 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
         }
         const sx = Math.round(shift[0] / ts);
         const sy = Math.round(shift[1] / ts);
-        tracker.push({ t: f.t, data: f.region(rx0 + sx, ry0 + sy, rw, rh), width: rw, height: rh, ox: rx0, oy: ry0 });
+        const data = f.region(rx0 + sx, ry0 + sy, rw, rh);
+        eye?.push(f.t, data);
+        tracker.push({ t: f.t, data, width: rw, height: rh, ox: rx0, oy: ry0 });
       },
       (p) => inp.onProgress?.(quality === 'full' ? '공 따라가는 중' : '공 따라가는 중 (천천히 다시)', p),
     );
@@ -587,8 +602,11 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
   // 공 중심 오차는 해상도를 낮춰도 1~2px 아래로 줄지 않는다 — 저해상도에선 허용치를 바닥값에서 멈춘다
   const sNoise = Math.max(s, LOW_RES_FLOOR);
   const smooth = noGoal ? NO_GOAL_ROUGH : ROUGH;
+  let wall: { t: number } | null = null;
+  /** 벽에 맞기 전의 점만 */
+  const clean = (pts: TrackPoint[]) => (wall ? pts.filter((p) => p.t < wall!.t - 1e-3) : pts);
   const flight = (tr: BallTracker) => {
-    let track = tr.result();
+    let track = clean(tr.result());
     // 골대가 없으면 폰 기울기도 궤적과 함께 맞춘다 — 그때의 카메라와, 기울기를 모르는 만큼의 속도 범위
     let cam = calib.cam;
     let tilt: [number, number] | null = null;
@@ -627,7 +645,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
   const bestPart = () => {
     const found: { run: typeof run; track: TrackPoint[]; fit: FitResult; sd: number }[] = [];
     for (const r of tries) {
-      const pts = r.tracker.pts;
+      const pts = clean(r.tracker.pts);
       const round = pts.filter((p) => p.center).map(centerOf);
       for (const all of [pts, round])
         for (let n = all.length; n >= ROUGH_TRACK; n = Math.min(n - 1, Math.floor(n * 0.85))) {
@@ -649,7 +667,15 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
     return { ...best, sd: Math.max(best.sd, off) };
   };
   tries.push(run);
-  let fl = flight(run.tracker);
+  // 벽에 맞았으면 맞기 전까지만 쓴다. 골대 가까이에서 바뀐 것은 벽이 아니라 골망이 출렁인 것이다
+  const look = () => {
+    wall = (watch as WallWatch | null)?.hit(run.tracker.pts) ?? null;
+    const f = flight(run.tracker);
+    if (!wall || noGoal || !f.fit || positionAt(f.fit, wall.t)[1] <= WALL_MIN * P0[1]) return f;
+    wall = null;
+    return flight(run.tracker);
+  };
+  let fl = look();
   const firstTry = { run, fl };
   const wrong = () => fl.why.length > 0 || !fl.fit || (run.tracker.reason === '공을 놓침' && tooShort(fl.fit));
   // 골라인에 한참 못 미쳐 끊겼으면 차는 사람에게 가린 것일 수 있다 — 다시 나올 때까지 기다리며 따라가 보고, 더 길고 매끄러우면 그쪽을 쓴다
@@ -664,16 +690,25 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
       fl = f2;
     }
   }
+  // 렌즈 화각을 짐작으로 쓰므로 폰 바로 앞 공이 조금 멀리 있는 것으로 계산될 수 있다 — 바로 앞 공으로 보고도 따라가 본다
+  const z0 = calib.cam.depth(P0);
+  if (!wall && wrong() && z0 >= NEAR_M && z0 < NEAR_ALSO) {
+    const before = { run, fl };
+    run = await runTrack('full', [], false, NEAR_ALSO);
+    tries.push(run);
+    fl = look();
+    if (wrong() && !wall) ({ run, fl } = before);
+  }
   // 그래도 공의 비행으로 볼 수 없으면, 공이 아니라 공 옆을 지나는 차는 사람의 양말·신발·손을 따라간 것이다
   // (공 뒤에서 찍으면 다리가 공 앞을 지난다). 그 자취를 빼고 다시 찾는다
   const avoid: TrackPoint[] = [];
-  for (let k = 0; k < 3 && wrong() && run.tracker.pts.length; k++) {
+  for (let k = 0; k < 3 && !wall && wrong() && run.tracker.pts.length; k++) {
     avoid.push(...run.tracker.pts);
     run = await runTrack('full', avoid);
     tries.push(run);
-    fl = flight(run.tracker);
+    fl = look();
   }
-  if (wrong()) ({ run, fl } = firstTry);
+  if (wrong() && !wall) ({ run, fl } = firstTry);
   // 끝까지 온전한 비행을 못 얻었으면 깨끗한 토막으로 대략이라도 계산한다
   let part: ReturnType<typeof bestPart> = null;
   if (wrong() || !fl.fit || tooShort(fl.fit)) {
@@ -703,6 +738,12 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
   timings.droppedPct = Math.round(run.stats.dropped * 100);
   const { track, fit } = fl;
   const debug = { tStart, raw: tracker.pts, stop: tracker.reason };
+  const struck = wall as { t: number } | null;
+  const hitWall = struck && { t: struck.t, seen: clean(tracker.pts).length };
+  if (hitWall && (!fit || fl.why.length)) {
+    reasons.length = 0;
+    return fail(`공이 벽에 맞아 잴 수 없어요. 맞기 전에 공을 찾은 장면이 ${hitWall.seen}장뿐이에요. 벽을 넘긴 킥으로 재 주세요`, { calib, track, cameraMotionPx: maxMotion, distanceM, debug, wall: hitWall });
+  }
   if (!fit) {
     return fail(`공을 충분히 따라가지 못했습니다 (${track.length}점${tracker.reason ? `, ${tracker.reason}` : ''}). 삼각대로 고정하고 공이 가려지지 않게 찍어 주세요.`, {
       calib,
@@ -762,13 +803,14 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
     grade = 'rough';
     reasons.unshift(partial && !noGoal && SPREAD * sd <= ROUGH_MIN ? '골대가 조금만 보여서 대략 계산했어요' : '공이 잠깐만 보여서 대략 계산했어요. 공이 차는 사람에게 가리지 않게 옆으로 조금 비켜서 찍으면 정확해져요');
   }
+  if (!hard && hitWall) reasons.push('공이 벽에 맞아서 맞기 전까지만 계산했어요');
   if (!hard && noGoal) reasons.push('골대 없이 공 크기로 계산했어요. 골대가 다 보이면 골라인 높이와 거리도 나와요');
   if (!hard && partial && !noGoal && !isRough) reasons.push('골대 일부만 보여 범위가 넓습니다 — 골대 전체가 보이면 더 정확해집니다');
   if (!hard && !noGoal && fit.goalCross && track[track.length - 1].t < fit.goalCross.t - 0.12)
     reasons.push('공을 골대 앞까지만 따라가서 골라인 높이는 앞 구간으로 내다본 값이에요');
 
   // 6) 다른 방법: 공이 골망·골대에 닿은 순간까지 써서 (골대를 모르면 할 수 없다). 등급은 위에서 정한 그대로
-  const hit = hard || noGoal ? null : fitArrival(fl.cam, fit, tracker.pts, inp.goalKind, inp.ballM, sNoise, range, inp.hit ?? null);
+  const hit = hard || noGoal || hitWall ? null : fitArrival(fl.cam, fit, tracker.pts, inp.goalKind, inp.ballM, sNoise, range, inp.hit ?? null);
   const asSpeed = (f: FitResult): MethodSpeed => ({ kmh: f.speedKmh, lo: (range[0] / speed) * f.speedKmh, hi: (range[1] / speed) * f.speedKmh, elevDeg: f.elevDeg });
   const byHit = !!hit && (inp.method ?? SPEED_METHOD) === 'arrival';
   const out = byHit ? hit.fit : fit;
@@ -783,6 +825,7 @@ async function analyzeOnce(src: FrameSource, inp: RearviewInput, steady: SteadyS
   return {
     grade,
     reasons,
+    wall: hitWall,
     speedKmh: grade === 'failed' ? null : main.kmh,
     speedRange: grade === 'failed' ? null : [main.lo, main.hi],
     methods: grade === 'failed' ? null : methods,
