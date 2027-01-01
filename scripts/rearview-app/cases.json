@@ -718,6 +718,97 @@
         "speedKmh": 65.9,
         "date": "2026-12-24"
       }
+    },
+    {
+      "id": "wall-haksung1",
+      "video": "cases/videos/haksung-kick1.mp4",
+      "tags": [
+        "wall",
+        "near",
+        "handheld",
+        "fps30"
+      ],
+      "tap": 0.05,
+      "goal": {
+        "pts": [
+          [
+            1008,
+            560
+          ],
+          [
+            1399,
+            562
+          ],
+          [
+            1401,
+            424
+          ],
+          [
+            1008,
+            421
+          ]
+        ],
+        "modes": [
+          "corner",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        1004,
+        818,
+        83
+      ],
+      "wall": true,
+      "note": "찬 뒤 7장 만에 가운데 더미에 맞는다 (36번째 장면에서 더미가 꺾임). 전에는 맞은 뒤까지 써서 92 km/h"
+    },
+    {
+      "id": "over-wall-haksung2",
+      "video": "cases/videos/haksung-kick2.mp4",
+      "tags": [
+        "near",
+        "handheld",
+        "fps30"
+      ],
+      "tap": 0.05,
+      "goal": {
+        "pts": [
+          [
+            864,
+            520
+          ],
+          [
+            1251,
+            519
+          ],
+          [
+            1254,
+            382
+          ],
+          [
+            864,
+            379
+          ]
+        ],
+        "modes": [
+          "corner",
+          "corner",
+          "corner",
+          "corner"
+        ]
+      },
+      "ball": [
+        849,
+        925,
+        116
+      ],
+      "baseline": {
+        "grade": "estimated",
+        "speedKmh": 88.0,
+        "date": "2027-01-01"
+      },
+      "note": "같은 더미 벽을 안 맞고 지나간다 — 벽에 맞은 것으로 보면 안 된다"
     }
   ]
 }

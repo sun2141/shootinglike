@@ -105,9 +105,12 @@ async function run(job: Job) {
     const goal = job.goal ?? (g?.sure ? auto : null) ?? job.given ?? auto;
     const sure = !!job.goal || !!g?.sure;
     const withGoal = goal ? await measure(b, goal) : null;
+    // 벽에 맞아 못 재는 킥은 골대 없이 재도 마찬가지다 (앱과 같은 판정)
+    if (withGoal?.wall && !ok(withGoal)) return { error: withGoal.reasons[0], stage: "wall", ball: b };
     // 다른 방법으로 한 번 더: 골대를 쓰지 않고
     const without = await measure(b, null);
     last = withGoal && sure ? withGoal : without;
+    if (!goal && without.wall && !ok(without)) return { error: without.reasons[0], stage: "wall", ball: b };
     const agree = ok(withGoal) && ok(without) ? near(flightKmh(withGoal), without.speedKmh) : null;
     let pick: RearviewResult | null = null;
     let how = "";

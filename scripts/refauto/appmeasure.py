@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "virtual-lab"))
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "refauto" / "measure-kick.mts"
-RULE = "2"                      # 이 파일·measure-kick.mts 의 판정 규칙이 바뀌면 올린다 → 전부 다시 잰다
+RULE = "3"                      # 이 파일·measure-kick.mts 의 판정 규칙이 바뀌면 올린다 → 전부 다시 잰다
 BEFORE_S, AFTER_S = 2.2, 3.6    # 잘라 낼 구간 (킥 앞뒤, 초)
 BUDGET_S = 240                  # 한 번 실행에 쓰는 시간 (launchd 가 5분마다 부른다)
 MARK = "앱 측정"                 # 이유 문장 앞머리
@@ -290,6 +290,8 @@ def store(v, k, r, info, code, out):
         app["error"] = r["error"]
         if k["status"] in OPEN:
             k["notes"].append(f"{MARK}: {r['error']}")
+        elif r.get("stage") == "wall":                     # 사람이 확정한 값은 그대로 두되, 믿기 어렵다고 알려 준다
+            k["notes"].append(f"{MARK}: {r['error']} — 확정한 값을 다시 확인하세요")
         return False
     app.update(speed_kmh=r["speedKmh"], range=r["speedRange"], grade=r["grade"], how=r["goalHow"], no_goal_kmh=r["noGoalKmh"], again_kmh=r["againKmh"], methods=methods_of(r, info["t0"]))
     s0 = (k.get("fit") or {}).get("speed_kmh")
