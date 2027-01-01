@@ -166,6 +166,7 @@ export function KickRecorder({ onRecorded, onCancel }: Props) {
   // 스크롤 없는 한 화면: 위 = 찍기 전 확인, 가운데 = 카메라, 엄지 구석 = 촬영 버튼
   return (
     <ThumbScreen
+      upper="full"
       back={{ label: "취소", onClick: cancel }}
       top={
         <>

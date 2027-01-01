@@ -804,7 +804,18 @@ export default function AnalyzePage() {
   return (
     <>
       <ThumbScreen back={member ? { label: "홈", href: "/" } : { label: "측정 고르기", href: "/start" }}
-        extra={!videoUrl && member && guideOpen ? <button type="button" onClick={() => setGuideOpen(false)} className="flex h-11 items-center rounded-full px-2 text-xs text-gray-400 underline">안내 접기</button> : undefined} top={top} dock={dock} snug={!videoUrl}>
+        extra={!videoUrl && member && guideOpen ? <button type="button" onClick={() => setGuideOpen(false)} className="flex h-11 items-center rounded-full px-2 text-xs text-gray-400 underline">안내 접기</button> : undefined} top={top} dock={dock}
+        below={
+          !videoUrl &&
+          (member && !guideOpen ? (
+            <div className="flex flex-col gap-2">
+              <QuickRow title="찍는 방법" onClick={() => setGuideOpen(true)} />
+              <QuickRow title="프리킥 재기" href="/analyze/freekick" />
+            </div>
+          ) : (
+            showGuide && !showSettings && <ShotTips kind="side" />
+          ))
+        }>
         {!videoUrl ? (
           <div key={showSettings ? "m-settings" : "m-guide"} className="diag-in flex min-h-0 flex-1 flex-col gap-2">
             {modelError && (
@@ -872,25 +883,16 @@ export default function AnalyzePage() {
               </div>
             ) : (
               showGuide && (
-                <>
-                  <ShotDiagram kind="side" className="min-h-0 w-full flex-1" />
-                  <ShotTips kind="side" />
-                </>
+                <ShotDiagram kind="side" className="min-h-0 w-full flex-1" />
               )
-            )}
-            {member && !guideOpen && (
-              <div className="flex shrink-0 flex-col gap-2">
-                <QuickRow title="찍는 방법" onClick={() => setGuideOpen(true)} />
-                <QuickRow title="프리킥 재기" href="/analyze/freekick" />
-              </div>
             )}
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-3">
-            {/* 영상은 단계가 바뀌어도 같은 요소 — 결과가 나오면 높이만 줄인다 (그려 둔 궤적 유지) */}
+            {/* 영상은 단계가 바뀌어도 같은 요소 — 결과가 나오면 버튼 줄(60px) 아래로 내린다 (그려 둔 궤적 유지) */}
             <FitBox
               aspect={videoPreviewAspectRatio}
-              className={analysisResult ? "h-[34%] flex-none" : ""}
+              className={analysisResult ? "absolute inset-x-0 top-[calc(100%+72px)] h-[calc(50dvh-72px-78px-env(safe-area-inset-bottom))] flex-none" : ""}
               boxClassName="rounded-2xl bg-black"
             >
               <video

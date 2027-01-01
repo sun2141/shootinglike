@@ -180,6 +180,36 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
           </div>
         </>
       }
+      below={
+        data && data.records.length > 0 && (
+          <div className="relative min-h-24 flex-1">
+          <ul aria-label="최근 기록 최대 50개" className="absolute inset-x-0 top-0 max-h-full divide-y divide-white/10 overflow-y-auto overscroll-contain panel rounded-2xl px-4">
+            {data.records.map((r) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  aria-pressed={picked?.rec.id === r.id}
+                  onClick={() => {
+                    setAskDelete(false);
+                    setPicked({ rec: r, mode: "menu" });
+                  }}
+                  className={`-mx-4 flex min-h-12 w-[calc(100%+2rem)] items-center gap-3 px-4 text-left text-sm ${picked?.rec.id === r.id ? "bg-white/10" : ""}`}
+                >
+                <span className="min-w-0 flex-1 text-gray-300">
+                  {fmtDate(r.measuredAt)}
+                  {r.source === "device-best" && <span className="ml-1.5 text-xs text-gray-500">가입 전 기록</span>}
+                </span>
+                <span className="text-[17px] font-bold tabular-nums">
+                  {Math.round(r.speedKmh)} <span className="text-xs font-normal text-gray-400">km/h</span>
+                </span>
+                <ChevronRight size={16} className="shrink-0 text-ball" />
+                </button>
+              </li>
+            ))}
+          </ul>
+          </div>
+        )
+      }
       dock={
         askDelete ? (
           <>
@@ -241,32 +271,6 @@ export function MyRecords({ providers }: { providers: ProviderId[] }) {
         {data ? <ProgressCard data={data} /> : failedUser === user.id ? (
           <p role="alert" className="text-sm text-orange-200">기록을 불러오지 못했어요. 연결을 확인한 뒤 <button className="underline" onClick={() => window.location.reload()}>다시 시도</button></p>
         ) : <Loader2 aria-label="기록 불러오는 중" className="animate-spin" />}
-        {data && data.records.length > 0 && (
-          <ul aria-label="최근 기록 최대 50개" className="divide-y divide-white/10 overflow-hidden panel rounded-2xl px-4">
-            {data.records.map((r) => (
-              <li key={r.id}>
-                <button
-                  type="button"
-                  aria-pressed={picked?.rec.id === r.id}
-                  onClick={() => {
-                    setAskDelete(false);
-                    setPicked({ rec: r, mode: "menu" });
-                  }}
-                  className={`-mx-4 flex min-h-12 w-[calc(100%+2rem)] items-center gap-3 px-4 text-left text-sm ${picked?.rec.id === r.id ? "bg-white/10" : ""}`}
-                >
-                <span className="min-w-0 flex-1 text-gray-300">
-                  {fmtDate(r.measuredAt)}
-                  {r.source === "device-best" && <span className="ml-1.5 text-xs text-gray-500">가입 전 기록</span>}
-                </span>
-                <span className="text-[17px] font-bold tabular-nums">
-                  {Math.round(r.speedKmh)} <span className="text-xs font-normal text-gray-400">km/h</span>
-                </span>
-                <ChevronRight size={16} className="shrink-0 text-ball" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
     </ThumbScreen>
   );

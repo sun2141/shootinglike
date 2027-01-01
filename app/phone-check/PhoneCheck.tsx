@@ -256,7 +256,7 @@ export function PhoneCheck() {
     <ThumbScreen
       back={{ label: "프리킥 측정", href: "/analyze/freekick" }}
       top={top}
-      snug={phase === "intro"}
+      below={phase === "intro" && <TipsList tips={TIPS} />}
       dock={
         phase === "intro" ? (
           <>
@@ -300,7 +300,6 @@ export function PhoneCheck() {
       {phase === "intro" && (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           <PaperDiagram />
-          <TipsList tips={TIPS} />
         </div>
       )}
       {/* 읽는 영상은 화면에 있어야 폰이 장면을 풀어 준다 — 안 보이게 작게 둔다 */}

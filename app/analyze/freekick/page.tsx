@@ -1019,9 +1019,10 @@ export default function FreekickPage() {
   const cross = result?.goalCross;
   const crossbar = GOALS[goalKind].h;
 
-  /* ── 결과: 그림 아래에 속도를 크게, 나머지 값은 카드로 ── */
+  /* ── 결과: 그림 아래에 속도를 크게, 버튼 아래에 나머지 값을 카드로 ── */
   const statCls = "panel flex min-w-0 flex-col justify-center rounded-xl px-3 py-2";
   let resultSide: React.ReactNode = null;
+  let resultSpeed: React.ReactNode = null;
   if (phase === "result" && result) {
     if (result.grade === "failed")
       resultSide = (
@@ -1036,9 +1037,41 @@ export default function FreekickPage() {
           </ul>
         </div>
       );
-    else
+    else {
+      resultSpeed = (
+        <div className="flex shrink-0 items-end justify-between gap-3">
+          <div className="flex shrink-0 flex-col">
+            <span className="flex items-center gap-1.5 text-[13px] text-gray-300">
+              속도
+              <span className={`rounded-full px-1.5 py-px text-[11px] font-bold ${result.grade === "measured" ? "bg-ok text-pitch" : "bg-white/15 text-chalk"}`}>
+                {result.grade === "measured" ? "측정" : result.grade === "rough" ? "대략" : "추정"}
+              </span>
+              {best?.isNew && (
+                <span className="flex items-center gap-0.5 rounded-full gold-fill px-1.5 py-px text-[11px] font-bold">
+                  <Trophy size={10} /> 최고
+                </span>
+              )}
+            </span>
+            <span className="flex items-baseline gap-1">
+              {result.grade === "rough" && <span className="text-lg font-bold text-gray-300">약</span>}
+              <span className="gold-text font-num text-[clamp(3.2rem,10.5dvh,6rem)] leading-[1.12]">{result.speedKmh?.toFixed(0)}</span>
+              <span className="text-lg text-gray-200">km/h</span>
+            </span>
+            {result.speedRange && (
+              <span className={`mt-0.5 ${result.grade === "rough" ? "text-[13px] font-semibold text-gray-200" : "text-xs text-gray-400"}`}>
+                {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h
+              </span>
+            )}
+          </div>
+          {/* 길게 읽는 설명 — 아래 칸 위로 펼친다 */}
+          <button type="button" onClick={() => setShowNote(true)} className="panel flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 active:scale-[0.98] lefty:flex-row-reverse">
+            <span className="text-[13px] text-gray-300">참고{result.reasons.length ? ` ${result.reasons.length}` : ""}</span>
+            <Info size={16} className="text-gray-400" />
+          </button>
+        </div>
+      );
       resultSide = (
-        <div className="relative grid shrink-0 grid-cols-2 gap-2">
+        <div className="grid shrink-0 grid-cols-2 gap-2">
           {/* 참고: 아래 칸에서 위로 펼쳐 속도 칸까지 덮는다 (불투명, 길면 스크롤) */}
           {showNote && (
             <div className="note-up absolute inset-x-0 bottom-0 z-20 h-[max(100%,17rem)] flex flex-col overflow-hidden rounded-2xl bg-[#0f3425]">
@@ -1092,29 +1125,6 @@ export default function FreekickPage() {
               </div>
             </div>
           )}
-          <div className="col-span-full flex flex-col short:col-span-1 short:row-span-2">
-            <span className="flex items-center gap-1.5 text-[13px] text-gray-300">
-              속도
-              <span className={`rounded-full px-1.5 py-px text-[11px] font-bold ${result.grade === "measured" ? "bg-ok text-pitch" : "bg-white/15 text-chalk"}`}>
-                {result.grade === "measured" ? "측정" : result.grade === "rough" ? "대략" : "추정"}
-              </span>
-              {best?.isNew && (
-                <span className="flex items-center gap-0.5 rounded-full gold-fill px-1.5 py-px text-[11px] font-bold">
-                  <Trophy size={10} /> 최고
-                </span>
-              )}
-            </span>
-            <span className="flex items-baseline gap-1">
-              {result.grade === "rough" && <span className="text-lg font-bold text-gray-300">약</span>}
-              <span className="gold-text font-num text-[clamp(3.2rem,10.5dvh,6rem)] leading-[1.12]">{result.speedKmh?.toFixed(0)}</span>
-              <span className="text-lg text-gray-200">km/h</span>
-            </span>
-            {result.speedRange && (
-              <span className={`mt-0.5 ${result.grade === "rough" ? "text-[13px] font-semibold text-gray-200" : "text-xs text-gray-400"}`}>
-                {result.speedRange[0].toFixed(0)} ~ {result.speedRange[1].toFixed(0)} km/h
-              </span>
-            )}
-          </div>
           <div className={statCls}>
             <span className="text-xs text-gray-400">골라인까지 거리{result.noGoal ? " · 골대가 안 보임" : ""}</span>
             <span className="text-lg font-bold tabular-nums text-ball">{result.distanceM !== null ? `${result.distanceM.toFixed(1)} m` : "-"}</span>
@@ -1130,12 +1140,9 @@ export default function FreekickPage() {
               )}
             </span>
           </div>
-          <button type="button" onClick={() => setShowNote(true)} className="panel col-span-2 flex min-h-11 items-center justify-between rounded-xl px-3 py-2 text-left active:scale-[0.98] lefty:flex-row-reverse">
-            <span className="text-[13px] text-gray-300">참고{result.reasons.length ? ` ${result.reasons.length}` : ""}</span>
-            <Info size={16} className="text-gray-400" />
-          </button>
         </div>
       );
+    }
   }
 
   const otherVideo = (cls: string, text: React.ReactNode) => (
@@ -1614,15 +1621,43 @@ export default function FreekickPage() {
         </>
       }
       dock={dock}
-      snug={phase === "pick" || phase === "result"}
+      upper={phase === "mark" ? (size && size.height > size.width ? "full" : "high") : "mid"}
+      below={
+        phase === "pick" ? (
+          showGuide ? (
+            <ShotTips kind="rear" />
+          ) : (
+            member && (
+            <div className="flex shrink-0 flex-col gap-2">
+              <QuickRow title="찍는 방법" onClick={() => setGuideOpen(true)} />
+              <QuickRow title="내 폰 확인" href="/phone-check" />
+              <QuickRow title="옆에서 찍은 슛" href="/analyze" />
+            </div>
+            )
+          )
+        ) : phase === "result" ? (
+          <div className="relative flex min-h-full flex-col gap-2.5">
+        {!field && saving && (
+          <SaveStrip
+            state={saving.state}
+            ask={saving.ask}
+            isBest={!!best?.isNew}
+            onRetry={() => void save(saving.rec, saving.ask)}
+            onLater={() => {
+              if (saving.ask) saveLater(saving.ask);
+              setSaving({ ...saving, ask: null });
+            }}
+          />
+        )}
+            {resultSide}
+          </div>
+        ) : undefined
+      }
     >
       {phase === "pick" && (
         <div key="m-pick" className="diag-in flex min-h-0 flex-1 flex-col gap-3">
           {showGuide ? (
-            <>
-              <RearGuideDiagram />
-              <ShotTips kind="rear" />
-            </>
+            <RearGuideDiagram />
           ) : member && (
             <>
             <div className="flex min-h-0 flex-1 flex-col justify-center lefty:items-end">
@@ -1634,11 +1669,6 @@ export default function FreekickPage() {
                   <span className="ml-2 font-sans text-xl font-bold text-gray-400">km/h</span>
                 </p>
               )}
-            </div>
-            <div className="flex shrink-0 flex-col gap-2">
-              <QuickRow title="찍는 방법" onClick={() => setGuideOpen(true)} />
-              <QuickRow title="내 폰 확인" href="/phone-check" />
-              <QuickRow title="옆에서 찍은 슛" href="/analyze" />
             </div>
             </>
           )}
@@ -1713,19 +1743,7 @@ export default function FreekickPage() {
             )}
           </div>
         )}
-        {phase === "result" && !field && saving && (
-          <SaveStrip
-            state={saving.state}
-            ask={saving.ask}
-            isBest={!!best?.isNew}
-            onRetry={() => void save(saving.rec, saving.ask)}
-            onLater={() => {
-              if (saving.ask) saveLater(saving.ask);
-              setSaving({ ...saving, ask: null });
-            }}
-          />
-        )}
-        {phase === "result" && resultSide}
+        {phase === "result" && resultSpeed}
       </div>
     </ThumbScreen>
   );

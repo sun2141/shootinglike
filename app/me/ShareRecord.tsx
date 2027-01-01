@@ -63,6 +63,25 @@ export function ShareRecord({ rec, onClose }: { rec: MyRecord; onClose: () => vo
       top={<h1 className="text-[26px] font-bold leading-tight">공유 카드</h1>}
       dock={
         <>
+          {msg && <p role="alert" className="px-1 text-sm text-orange-200">{msg}</p>}
+          {canShare ? (
+            <DockRow>
+              <button type="button" onClick={save} className={btnSecondary}>
+                <Download size={18} /> 저장
+              </button>
+              <button type="button" onClick={() => void share()} className={btnPrimary}>
+                <Share2 size={18} /> 공유하기
+              </button>
+            </DockRow>
+          ) : (
+            <button type="button" disabled={!card} onClick={save} className={btnPrimary}>
+              {card ? <Download size={18} /> : <Loader2 size={18} className="animate-spin" />} 이미지 저장
+            </button>
+          )}
+        </>
+      }
+      below={
+        <div className="flex flex-col gap-2.5">
           <label className="flex items-center gap-3 text-sm text-gray-300">
             <span className="shrink-0">별명 (선택)</span>
             {/* 글자 16px: 아이폰이 입력할 때 화면을 확대하지 않게 */}
@@ -82,22 +101,7 @@ export function ShareRecord({ rec, onClose }: { rec: MyRecord; onClose: () => vo
             </label>
           )}
           <p className="break-keep px-1 text-xs leading-snug text-gray-400">위 그림에 보이는 것만 나가요. 한 번 보낸 이미지는 되돌릴 수 없어요.</p>
-          {msg && <p role="alert" className="px-1 text-sm text-orange-200">{msg}</p>}
-          {canShare ? (
-            <DockRow>
-              <button type="button" onClick={save} className={btnSecondary}>
-                <Download size={18} /> 저장
-              </button>
-              <button type="button" onClick={() => void share()} className={btnPrimary}>
-                <Share2 size={18} /> 공유하기
-              </button>
-            </DockRow>
-          ) : (
-            <button type="button" disabled={!card} onClick={save} className={btnPrimary}>
-              {card ? <Download size={18} /> : <Loader2 size={18} className="animate-spin" />} 이미지 저장
-            </button>
-          )}
-        </>
+        </div>
       }
     >
       <div className="flex min-h-0 flex-1 items-center justify-center">

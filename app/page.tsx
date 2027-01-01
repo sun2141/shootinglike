@@ -10,7 +10,7 @@ import { HomeBest } from './HomeBest';
  * 사용자 화면: 홈 · 측정 고르기(/start: 어디서 찍었나요?) → 구속 측정(/analyze) · 프리킥 측정(/analyze/freekick, 베타) · 리더보드.
  * 관리자 화면(/admin)은 관리자 토큰이 저장된 기기에서만 아래 줄에 '관리자' 버튼으로 보인다 (AdminChip).
  *
- * 위에서부터 제목, 경기장 그림(HeroPitch), 엄지 쪽에 금색 둥근 주 버튼과 보조 버튼 둘, 맨 아래 띠. 스크롤 없이 한 화면.
+ * 위에서부터 제목, 화면 중간 바로 아래에 금색 둥근 주 버튼과 보조 버튼 둘, 경기장 그림(HeroPitch), 맨 아래 띠. 스크롤 없이 한 화면.
  *
  * 비회원: 앱 소개 + '측정 시작'(/start 에서 구도를 고른다) + 찍는 방법.
  * 회원(member:): 소개와 고르기 화면을 건너뛴다 — 내 최고 기록 + 두 측정으로 바로.
@@ -19,7 +19,7 @@ export default function Home() {
   return (
     <div className="kick-ui night flex h-dvh justify-center overflow-hidden text-chalk">
       <div className="relative flex h-full w-full max-w-xl flex-col overflow-hidden px-4 pt-[max(18px,env(safe-area-inset-top))]">
-        <section className="relative z-10 flex shrink-0 flex-col items-center pt-[1.5dvh] text-center">
+        <section className="relative z-10 flex min-h-[47dvh] shrink-0 flex-col items-center pt-[1.5dvh] text-center">
           <p className="flex items-center gap-1.5 rounded-full border border-ball/35 bg-ball/10 px-3.5 py-1.5 text-[13px] font-medium text-[#f3dfa4]">
             <CircleGauge size={15} className="text-ball" />
             중력으로 측정하는 프리킥
@@ -43,10 +43,6 @@ export default function Home() {
           </div>
         </section>
 
-        <div className="relative -mx-4 min-h-0 flex-1 lefty:-scale-x-100">
-          <HeroPitch className="absolute inset-0 h-full w-full overflow-visible" />
-        </div>
-
         {/* 엄지 쪽: 공(주 버튼) + 보조 버튼 둘 */}
         <div className="relative z-10 flex shrink-0 items-center justify-end gap-4 lefty:flex-row-reverse">
           <div className="flex min-w-0 max-w-[220px] flex-1 flex-col gap-3">
@@ -58,7 +54,9 @@ export default function Home() {
           <Main href="/analyze/freekick" title="프리킥 재기" className="hidden member:flex" />
         </div>
 
-        <div className="h-[clamp(14px,6dvh,64px)] shrink-0" aria-hidden />
+        <div className="relative -mx-4 min-h-0 flex-1 lefty:-scale-x-100">
+          <HeroPitch className="absolute inset-0 h-full w-full overflow-visible" />
+        </div>
 
         <BottomBar>
           <AdminChip />

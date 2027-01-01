@@ -39,7 +39,7 @@ export default function StartPage() {
             </p>
           </div>
         }
-        snug
+        below={<ShotTips key={`gt-${guideKind}`} kind={guideKind} />}
         dock={
           <>
             <Link href={SHOT[guideKind].href} className={btnTall}>
@@ -68,7 +68,6 @@ export default function StartPage() {
       >
         <div key={`gm-${guideKind}`} className="diag-in flex min-h-0 flex-1 flex-col gap-3">
           {guideKind === "rear" ? <RearGuideDiagram /> : <ShotDiagram kind={guideKind} className="min-h-0 w-full flex-1" />}
-          <ShotTips kind={guideKind} />
         </div>
       </ThumbScreen>
     );

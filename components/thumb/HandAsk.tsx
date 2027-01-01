@@ -41,8 +41,8 @@ export function HandAsk() {
         <path d="M12 96 Q30 40 86 6" stroke="var(--color-ball)" strokeWidth="1.5" strokeDasharray="4 6" fill="none" vectorEffect="non-scaling-stroke" />
       </svg>
 
-      {/* 두 버튼은 화면 아래에서 40% 안팎 높이 — 엄지가 가장 편한 가운데쯤 */}
-      <div className="mx-auto mb-[30dvh] flex w-full max-w-xl items-end justify-between gap-3">
+      {/* 두 버튼은 화면 중간 바로 아래 — 다른 화면의 주 버튼과 같은 높이 */}
+      <div className="mx-auto mb-[33dvh] flex w-full max-w-xl items-end justify-between gap-3">
         <button
           type="button"
           onClick={() => pick("left")}

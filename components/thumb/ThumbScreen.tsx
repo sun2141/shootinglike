@@ -1,7 +1,8 @@
 /**
  * 한손 화면 틀 — 스크롤 없이 한 화면(100dvh).
- *   위(top) 제목·안내, 가운데(children) 남는 높이, 아래(dock) 누르는 것, 맨 아래 띠: 뒤로 · 손 바꾸기.
- * dock 은 화면 아래쪽 1/3 에서 시작한다. 가운데에 넣을 것이 많은 화면은 snug 로 dock 높이만큼만 쓴다.
+ *   위(top) 제목·안내 + children(보는 것), dock(누르는 것), below(읽는 것·보조), 맨 아래 띠: 뒤로 · 손 바꾸기.
+ * dock 은 화면 중간 바로 아래(위에서 52%)에서 시작한다 — 야외에서 한 손으로 쥔 채 엄지가 편하게 닿는 높이.
+ * 요령·목록처럼 긴 내용은 children 에 몰지 말고 below 에 나눠 넣는다. below 가 길면 위쪽이 줄어든다.
  * 오른엄지가 기본, 왼엄지면 lefty: 로 좌우가 뒤집힌다.
  */
 import Link from "next/link";
@@ -15,7 +16,8 @@ export function ThumbScreen({
   top,
   children,
   dock,
-  snug,
+  below,
+  upper = "mid",
   back,
   extra,
   className,
@@ -23,8 +25,10 @@ export function ThumbScreen({
   top?: React.ReactNode;
   children?: React.ReactNode;
   dock?: React.ReactNode;
-  /** dock 아래 빈자리 없이 가운데를 넓게 */
-  snug?: boolean;
+  /** dock 과 맨 아래 띠 사이에 놓는 것 */
+  below?: React.ReactNode;
+  /** 위쪽 높이: mid 기본 · high 는 dock 줄이 여럿일 때 더 위에서 시작 · full 은 남는 높이를 다 씀 (세로 영상 점 찍기, 카메라) */
+  upper?: "mid" | "high" | "full";
   back?: Back;
   /** 맨 아래 줄 안쪽에 붙는 작은 보조 동작 */
   extra?: React.ReactNode;
@@ -33,21 +37,26 @@ export function ThumbScreen({
   return (
     <div
       className={cn(
-        "kick-ui relative mx-auto flex night h-dvh w-full max-w-xl flex-col overflow-hidden px-4 pt-[max(14px,env(safe-area-inset-top))]",
+        "kick-ui relative mx-auto grid night h-dvh w-full max-w-xl grid-cols-[minmax(0,1fr)] overflow-hidden px-4 pt-[max(14px,env(safe-area-inset-top))]",
+        upper === "full" || !dock
+          ? "grid-rows-[minmax(0,1fr)_auto_auto_auto]"
+          : upper === "high"
+            ? "grid-rows-[minmax(0,45dvh)_auto_1fr_auto] short:grid-rows-[minmax(0,50dvh)_auto_1fr_auto]"
+            : "grid-rows-[minmax(0,50dvh)_auto_1fr_auto]",
         className,
       )}
     >
-      {top && <header className="relative z-10 flex shrink-0 flex-col items-start pb-3 text-left lefty:items-end lefty:text-right">{top}</header>}
-      <main className="relative z-10 flex min-h-0 flex-1 flex-col">{children}</main>
-      <footer className={cn("relative z-10 flex shrink-0 flex-col items-stretch pt-3", !snug && "min-h-[38dvh]")}>
-        {dock && <div className="flex w-full flex-col gap-2.5">{dock}</div>}
-        <div className="min-h-3 flex-1" aria-hidden />
-        <BottomBar>
-          {extra}
-          {back && <BackButton back={back} />}
-          <HandToggle />
-        </BottomBar>
-      </footer>
+      <div className="relative z-10 flex min-h-0 flex-col">
+        {top && <header className="relative z-10 flex shrink-0 flex-col items-start pb-3 text-left lefty:items-end lefty:text-right">{top}</header>}
+        <main className="relative flex min-h-0 flex-1 flex-col">{children}</main>
+      </div>
+      <div className="relative z-10 flex w-full flex-col gap-2.5 pt-3">{dock}</div>
+      <div className="relative z-20 flex flex-col py-2.5">{below}</div>
+      <BottomBar className="relative z-10">
+        {extra}
+        {back && <BackButton back={back} />}
+        <HandToggle />
+      </BottomBar>
     </div>
   );
 }
