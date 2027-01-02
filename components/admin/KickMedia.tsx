@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, Play, RotateCcw } from "lucide-react";
 
 /** 킥 앞뒤 짧은 영상: start + i*step = i 번째 장면의 원본 프레임 번호, fps = 짧은 영상의 초당 장면 수 */
-export type Clip = { imageId: string; start: number; step: number; count: number; fps: number };
+export type Clip = { imageId: string; start: number; step: number; count: number; fps: number; part?: boolean };
 
 const RATES = [
   { v: 1, label: "1배" },
@@ -27,6 +27,7 @@ function startAt(clip: Clip, tKick: number | null) {
 export default function KickMedia({
   alt,
   image,
+  hasImage,
   clip,
   clipUrl,
   tKick,
@@ -34,6 +35,8 @@ export default function KickMedia({
 }: {
   alt: string;
   image: string | null;
+  /** 보여 줄 그림이 있는지 (프리킥을 못 찾은 영상은 없다) */
+  hasImage: boolean;
   clip: Clip | null;
   clipUrl: string | null;
   tKick: number | null;
@@ -95,10 +98,10 @@ export default function KickMedia({
           {image ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={image} alt={alt} className="h-full w-full object-contain" />
-          ) : (
+          ) : hasImage ? (
             <Loader2 className="animate-spin text-gray-600" />
-          )}
-          {clip && (
+          ) : null}
+          {clip ? (
             <button
               type="button"
               onClick={() => void show()}
@@ -106,6 +109,8 @@ export default function KickMedia({
             >
               <Play size={16} fill="currentColor" /> 영상 보기
             </button>
+          ) : (
+            <span className="absolute bottom-2 right-2 rounded-full bg-black/70 px-3 py-1.5 text-xs text-gray-300">영상 아직 없음</span>
           )}
         </div>
       )}
@@ -123,10 +128,10 @@ export default function KickMedia({
             </button>
           ))}
           <button type="button" onClick={replay} disabled={!clipUrl || failed} className="flex h-10 items-center gap-1 rounded-lg border border-white/15 px-2.5 text-gray-300 disabled:opacity-40">
-            <RotateCcw size={13} /> 킥부터
+            <RotateCcw size={13} /> {tKick === null ? "처음부터" : "킥부터"}
           </button>
           <button type="button" onClick={() => setOpen(false)} className="ml-auto h-10 rounded-lg border border-white/15 px-2.5 text-gray-300">
-            궤적 그림
+            {hasImage ? "그림" : "닫기"}
           </button>
         </div>
       )}

@@ -187,14 +187,22 @@ def shot_at(path):
         return None
 
 
+def video_bytes(out, c):
+    p = out / "clips" / c["file"]
+    if not p.exists() or not 0 < p.stat().st_size <= 1_400_000:
+        return None
+    b = p.read_bytes()
+    return {"id": hashlib.sha1(b).hexdigest(), "mime": "video/mp4", "bytes": b, "width": None, "height": None}
+
+
 def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
     f = k.get("fit") or {}
     ov = out / "overlays" / f"{stem}_k{k.get('kick')}.jpg"
     fr = out / "frames" / f"{stem}_k{k.get('kick')}.jpg"
     ov_i = encode(ov) if ov.exists() else None
     fr_i = encode(fr) if fr.exists() else None
-    # 자동 제외·측정 불가 킥은 확인용 짧은 영상·후보 장면을 올리지 않는다 (DB 용량 — 원본은 SD카드에 있고,
-    # 관리자 화면에서 되살리면 다시 계산되며 그때 올라간다). 카드에 보일 첫 장면·궤적 그림만 올린다
+    # 자동 제외·측정 불가 킥은 수정 화면의 후보 장면을 올리지 않는다 (DB 용량 — 되살리면 다시 계산되며 그때 올라간다).
+    # 확인용 짧은 영상은 모두 올린다: 제외한 킥은 clip.py 가 작게 만든다
     slim = k.get("status") in SLIM_STATUSES
     cands = []
     for c in ([] if slim else (k.get("candidates", []) or [])):
@@ -207,12 +215,10 @@ def kick_payload(out, stem, k, imgs, coord_w=None, truth=None):
             imgs.append(i)
     # 확인용 짧은 영상 (수정 화면에서 넘겨 보며 공·골대를 찍는다). 이미지와 같은 표에 mime 만 다르게
     clip_i = None
-    cl = None if slim else (k.get("clip") or None)
+    cl = k.get("clip") or None
     if cl:
-        cp = out / "clips" / cl["file"]
-        if cp.exists() and 0 < cp.stat().st_size <= 1_400_000:
-            b = cp.read_bytes()
-            clip_i = {"id": hashlib.sha1(b).hexdigest(), "mime": "video/mp4", "bytes": b, "width": None, "height": None}
+        clip_i = video_bytes(out, cl)
+        if clip_i:
             imgs.append(clip_i)
     track = k.get("track") or []
     t_end = (f.get("goal_cross") or {}).get("t") or (track[-1][1] if track else None)
@@ -301,6 +307,11 @@ def video_payload(out, fp, v, imgs, truth=None, folder=None):
     src = source_of(v)
     if src:
         info["source"] = src
+    pv = v.get("preview")                          # 킥을 못 찾은 영상의 앞부분
+    pv_i = video_bytes(out, pv) if pv else None
+    if pv_i:
+        imgs.append(pv_i)
+        info["clip"] = {"imageId": pv_i["id"], **{x: pv[x] for x in ("start", "step", "count", "fps", "part")}}
     recs = (truth or {}).get(fp)
     return {
         "id": fp, "file": v["file"], "status": v.get("status", "unknown"), "reason": v.get("reason"),
@@ -313,6 +324,8 @@ def video_payload(out, fp, v, imgs, truth=None, folder=None):
 def digest(v, truth=None):
     keep = {k: v.get(k) for k in ("file", "status", "reason", "meta", "processed_at")}
     keep["kicks"] = [{x: k.get(x) for x in ("kick", "status", "reasons", "fit", "notes", "clip")} for k in v.get("kicks", [])]
+    if v.get("preview"):
+        keep["preview"] = v["preview"]
     keep["payload"] = PAYLOAD
     keep["truth"] = truth
     keep["source"] = bool(source_of(v))

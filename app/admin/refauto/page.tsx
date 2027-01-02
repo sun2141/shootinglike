@@ -41,7 +41,7 @@ type Video = {
   status: string;
   reason: string | null;
   meta: Record<string, unknown> | null;
-  info: { width?: number; height?: number; rotate?: number; source?: Source } | null;
+  info: { width?: number; height?: number; rotate?: number; source?: Source; clip?: Clip | null } | null;
   kicks: Kick[];
 };
 /** 유튜브 수집(scripts/refauto/collect.py)으로 들어온 영상의 출처와 Jev 판단 */
@@ -97,6 +97,8 @@ const TAB_KO: Record<string, string> = {
 /** 묶음 탭: 확정 = 자동 확정 + 수동 확정, 제외 = 직접 제외 + 자동 제외 + 프리킥 아님 */
 const GROUP: Record<string, readonly string[]> = { done: ["A", "manual"], excluded: ["rejected", "auto_excluded", "not_freekick"] };
 const EXCLUDED = new Set(GROUP.excluded);
+/** 제외 목록 순서: 0 있을 법한 속도(자동 제외 기준과 같은 40~160 km/h) · 1 그 밖의 속도 · 2 속도 없음 */
+const speedRank = (k: Kick | null) => (k?.speedKmh == null ? 2 : k.speedKmh >= 40 && k.speedKmh <= 160 ? 0 : 1);
 const hasTruth = (k: Kick | null) => !!k && (!!(k.data?.truth as Truth | undefined) || k.data?.penalty === true);
 type Tab = (typeof TABS)[number];
 
@@ -284,8 +286,9 @@ export default function RefautoAdminPage() {
     if (tab === "truth") return items.filter((i) => hasTruth(i.kick));
     if (tab === "youtube") return items.filter((i) => i.video.info?.source);
     if (tab === "edited") return items.filter((i) => i.kick && lastEdit.has(`${i.video.id}#${i.kick.kick}`));
-    if (GROUP[tab]) return items.filter((i) => GROUP[tab].includes(i.status));
-    return items.filter((i) => i.status === tab);
+    const list = items.filter((i) => (GROUP[tab] ? GROUP[tab].includes(i.status) : i.status === tab));
+    // 제외 목록은 속도가 나온 킥부터, 그중 있을 법한 속도를 더 위로 (파일 순서는 그대로)
+    return EXCLUDED.has(tab) || tab === "excluded" ? [...list].sort((a, b) => speedRank(a.kick) - speedRank(b.kick)) : list;
   }, [items, tab, lastEdit, query]);
   // 휴대폰 데이터·DB 읽기를 아끼려고 카드(이미지)는 12개씩만 띄운다
   const [limit, setLimit] = useState(PAGE);
@@ -472,20 +475,22 @@ export default function RefautoAdminPage() {
             {shown.map((it) => {
               const k = it.kick;
               const img = imageUrl(k?.overlayImageId ?? k?.frameImageId);
-              const clip = (k?.data?.clip as Clip | null | undefined) ?? null;
+              const clip = (k ? (k.data?.clip as Clip | null | undefined) : it.video.info?.clip) ?? null;
               const reasons = k ? (k.reasons ?? []) : [it.video.reason ?? ""];
               return (
                 <div key={`${it.video.id}#${k?.kick ?? 0}`} className="glass-card overflow-hidden flex flex-col">
-                  {k && (
+                  {(k || clip) && (
                     <KickMedia
-                      alt={`${it.video.file} 킥${k.kick}`}
+                      alt={k ? `${it.video.file} 킥${k.kick}` : it.video.file}
                       image={img}
+                      hasImage={!!(k?.overlayImageId ?? k?.frameImageId)}
                       clip={clip}
                       clipUrl={imageUrl(clip?.imageId)}
-                      tKick={typeof k.data?.t_kick === "number" ? k.data.t_kick : null}
+                      tKick={typeof k?.data?.t_kick === "number" ? k.data.t_kick : null}
                       onNeedClip={fetchImage}
                     />
                   )}
+                  {!k && clip?.part && <p className="px-4 pt-2 text-xs text-gray-400">긴 영상이라 앞 20초만 보입니다.</p>}
                   <div className="p-4 flex flex-col gap-2">
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-semibold break-all">

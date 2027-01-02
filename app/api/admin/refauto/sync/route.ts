@@ -109,6 +109,7 @@ export async function POST(req: Request) {
       `delete from "RefautoImage" i where i."createdAt" < now() - interval '1 day' and not exists (
          select 1 from "RefautoKick" k where i.id in (k."overlayImageId", k."frameImageId", k.data->'clip'->>'imageId')
            or coalesce(k."candidateFrames",'[]'::jsonb) @> jsonb_build_array(jsonb_build_object('imageId', i.id)))
+         and not exists (select 1 from "RefautoVideo" v where v.info->'clip'->>'imageId' = i.id)
          and not exists (select 1 from "RefautoState" s where s.key like 'vlab-items:%' and s.value->'images' @> to_jsonb(i.id))`
     )
     .catch(() => 0);

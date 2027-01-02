@@ -19,6 +19,7 @@ import datetime as dt
 import hashlib
 import json
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -178,10 +179,6 @@ def run(folder, redo=False, only=None):
     except Exception:
         traceback.print_exc()
     try:
-        backfill_clips(folder, led, out)
-    except Exception:
-        traceback.print_exc()
-    try:
         import appmeasure                          # 앱의 측정 코드로도 잰다 (측정 불가·확인 필요는 살려 보고, 확정은 견주기만)
         appmeasure.apply(led, folder, out, lambda: save_ledger(out, led))
     except Exception:
@@ -191,6 +188,10 @@ def run(folder, redo=False, only=None):
         n_ex = exclude.apply(led, folder, lib.path_of, pipeline.load_meta, out)
         if n_ex:
             print(f"자동 제외: {n_ex}개 킥 (측정이 안 될 것 같은 킥 — 관리자 화면에서 되돌릴 수 있음)")
+    except Exception:
+        traceback.print_exc()
+    try:
+        backfill_clips(folder, led, out)           # 판정이 다 정해진 뒤 (제외한 킥은 작게 만든다)
     except Exception:
         traceback.print_exc()
     try:
@@ -207,34 +208,57 @@ def run(folder, redo=False, only=None):
     return done
 
 
-def backfill_clips(folder, led, out, max_videos=12):
-    """예전에 처리해 확인용 짧은 영상이 없는 킥에 만들어 준다 (한 번에 몇 개씩 — 실행이 길어지지 않게).
-    속도가 나온 킥은 짧게 끊긴 옛 영상(after 가 다름)도 새 길이로 다시 만든다."""
+def backfill_clips(folder, led, out, max_seconds=240):
+    """관리자 화면에서 바로 볼 짧은 영상이 없거나 판정에 맞는 길이가 아닌 킥에 만들어 준다.
+    실행이 길어지지 않게 max_seconds 까지만 하고 나머지는 다음 실행에. 확정·추정처럼 먼저 볼 것, 제외 중 속도가 나온 것부터.
+    한 번 해 보고 못 만든 것은 clip_tried 에 적어 되풀이하지 않는다."""
     import clip
     import library as lib
-    done = 0
+
+    def needs(k):
+        want = clip.kind_of(k)
+        return (k.get("kick") and k.get("frame") is not None
+                and clip.made_kind(k.get("clip")) != want and k.get("clip_tried") != want)
+
+    jobs = []
     for v in led["videos"].values():
-        if done >= max_videos or lib.paused():
+        need = [k for k in v.get("kicks", []) if needs(k)]
+        if need:
+            jobs.append((min(("full", "short", "small").index(clip.kind_of(k)) for k in need), v, need))
+        elif not v.get("kicks") and v.get("status") == "not_freekick" and "preview" not in v:
+            jobs.append((3, v, []))
+    jobs.sort(key=lambda j: j[0])
+    t0 = time.time()
+    done = 0
+    for _, v, need in jobs:
+        if time.time() - t0 > max_seconds or lib.paused():
             break
-        need = [k for k in v.get("kicks", []) if k.get("kick") and k.get("frame") is not None and (
-            "clip" not in k or (k["clip"] and k["clip"].get("after") != clip.AFTER_S
-                                and k.get("status") in ("A", "B", "review", "manual")))]
-        if not need:
-            continue
         p = lib.path_of(folder, v)
+        if p is None and (folder / v["file"]).exists():
+            p = folder / v["file"]                 # 이름이 _ 로 시작해 훑지 않는 파일
         if p is None or not p.exists():
             continue
-        for k in need:
-            try:
-                old = k.get("clip")
-                k["clip"] = clip.write_clip(p, k["kick"], int(k["frame"]), out / "clips") or (
-                    {**old, "after": clip.AFTER_S} if old else None)
-            except Exception as e:
-                print(f"- {v.get('file')} 킥{k['kick']}: 확인용 짧은 영상 실패 ({e})")
-                k["clip"] = {**old, "after": clip.AFTER_S} if old else None
+        try:
+            for k in need:
+                kind = clip.kind_of(k)
+                new = clip.write_clip(p, k["kick"], int(k["frame"]), out / "clips", kind)
+                if new:
+                    k["clip"] = new
+                    k.pop("clip_tried", None)
+                else:
+                    k["clip_tried"] = kind         # 전에 만든 영상이 있으면 그대로 쓴다
+            if not need:
+                v["preview"] = clip.write_preview(p, out / "clips")
+        except Exception as e:
+            print(f"- {v.get('file')}: 확인용 짧은 영상 실패 ({e})")
+            for k in need:
+                if needs(k):
+                    k["clip_tried"] = clip.kind_of(k)
+            if not need:
+                v["preview"] = None
         done += 1
     if done:
-        print(f"확인용 짧은 영상: 영상 {done}개 만듦")
+        print(f"확인용 짧은 영상: 영상 {done}개 만듦 (남음 {len(jobs) - done})")
         save_ledger(out, led)
 
 
