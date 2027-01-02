@@ -33,6 +33,8 @@ const TIPS = [
 ];
 
 const PROBLEM = {
+  edited: "다시 인코딩한 영상은 화각이 달라질 수 있어요. 카메라로 찍은 A4 원본 영상을 골라 주세요.",
+  storage: "화각을 저장하지 못했어요. 브라우저의 사이트 데이터 저장 설정을 확인해 주세요.",
   nopaper: "영상에서 A4 종이를 찾지 못했어요. 더 어두운 바닥에 놓고, 네 모서리가 모두 보이게 다시 찍어 주세요.",
   flat: "화각을 정하기에 비스듬한 장면이 모자라요. 종이를 옆에서 비스듬히 내려다보며 다시 찍어 주세요.",
   open: "이 영상을 열지 못했어요. 폰 기본 카메라로 찍은 영상을 골라 주세요.",
@@ -163,6 +165,7 @@ export function PhoneCheck() {
       setPhase("intro");
     };
     if (!ok || !v.videoWidth) return stop("open");
+    if (info?.reencoded) return stop("edited");
     try {
       const r = await measurePaperVideo(v, (done, n, frame, quad) => {
         if (!alive.current) return;
@@ -173,7 +176,7 @@ export function PhoneCheck() {
       if (!alive.current) return;
       if (!r.ok) return stop(r.why);
       const prof: LensProfile = { ...lensKey(info, v.videoWidth, v.videoHeight), ratio: r.fit.ratio, sigma: r.fit.sigma, at: Date.now() };
-      saveProfile(prof);
+      if (!saveProfile(prof)) return stop("storage");
       setSaved(prof);
       setFresh(prof);
       URL.revokeObjectURL(url);
@@ -239,9 +242,9 @@ export function PhoneCheck() {
           {!allGood
             ? "샘플 킥의 속도가 정답과 달라요. 아래 ‘확인 결과 복사’로 알려 주시면 고칠 수 있어요."
             : fresh
-              ? fresh.model
-                ? "앞으로 이 폰으로 찍은 프리킥에 잰 화각을 자동으로 써요."
-                : "영상에 폰 기종이 없어서 자동으로는 못 써요. 프리킥 결과의 ‘참고’에서 ‘내 폰으로 찍었어요’를 누르면 이 화각으로 다시 계산해요."
+              ? fresh.model && !fresh.inferred && fresh.focal35mm
+                ? "촬영 기종과 렌즈 정보가 일치하면 잰 화각을 자동으로 써요."
+                : "기기와 배율을 자동으로 확인하기 어려워요. 프리킥 결과에서 같은 폰·렌즈·배율인지 확인한 뒤 다시 계산해 주세요."
               : saved
                 ? "화각은 전에 재 둔 값을 그대로 써요."
                 : "A4 종이로 화각까지 재 두면 내 영상도 더 정확해져요."}

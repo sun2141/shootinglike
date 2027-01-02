@@ -11,6 +11,10 @@ const MAX = 8;
 export interface LensKey {
   model: string | null;
   focal35mm: number | null;
+  /** 브라우저 기종은 촬영 기기를 증명하지 못한다. */
+  inferred?: boolean;
+  lensModel?: string | null;
+  reencoded?: boolean;
   /** 영상 긴 변·짧은 변 (px) */
   long: number;
   short: number;
@@ -30,14 +34,17 @@ export interface LensChoice {
   /** measured: 이 폰으로 잰 값 · near: 잰 값이지만 해상도·fps 설정이 다름 · meta: 영상에 적힌 렌즈(0.5배·망원) · crop: 옆이 잘린 영상 · default: 보통 폰 */
   basis: 'measured' | 'near' | 'meta' | 'crop' | 'default';
   prior?: FocalPrior;
-  /** 잰 값이 있지만 이 폰으로 찍었는지 영상만으로는 모름 → 사람이 '이 폰으로 찍었어요' 를 누르면 쓴다 */
+  /** 잰 값이 있지만 이 폰으로 찍었는지 영상만으로는 모름 → 사람이 '같은 폰·렌즈·배율이에요' 를 누르면 쓴다 */
   ask?: FocalPrior;
 }
 
 export function lensKey(c: CaptureInfo | null, w: number, h: number): LensKey {
   return {
     model: c && !c.reencoded ? c.model : null,
-    focal35mm: c?.focal35mm ?? null,
+    focal35mm: c?.reencoded ? null : c?.focal35mm ?? null,
+    inferred: c?.modelSource === 'browser',
+    lensModel: c?.reencoded ? null : c?.lensModel?.trim().toLowerCase() || null,
+    reencoded: !!c?.reencoded,
     long: Math.max(w, h),
     short: Math.min(w, h),
     fps: c?.container.fps ?? null,
@@ -78,18 +85,24 @@ export function cropPrior(k: LensKey): FocalPrior | null {
 
 export function chooseLens(k: LensKey, profiles: LensProfile[]): LensChoice {
   let near: LensProfile | null = null;
-  let ask: LensProfile | null = null;
+  const uncertain: LensProfile[] = [];
   for (const p of profiles) {
-    if (!sameShape(p, k) || sameLens(p, k) === false) continue;
-    if (p.model && k.model) {
-      if (p.model !== k.model) continue;
-      // 한쪽에만 렌즈가 적혀 있으면 다른 배율일 수 있다
-      if (sameLens(p, k) === null && (p.focal35mm || k.focal35mm)) ask ??= p;
-      else if (sameMode(p, k)) return { basis: 'measured', prior: { ratio: p.ratio, sigma: p.sigma } };
-      else near ??= p;
-    } else ask ??= p;
+    if (k.reencoded || p.reencoded || !sameShape(p, k) || sameLens(p, k) === false) continue;
+    if (p.model && k.model && p.model !== k.model) continue;
+    if (p.lensModel && k.lensModel && p.lensModel !== k.lensModel) continue;
+    // 같은 폰이라도 초광각·망원·디지털 줌이 다를 수 있다.
+    // 촬영 기종과 환산 초점거리가 양쪽 파일에서 일치해야 자동 적용한다.
+    if (!k.model || !p.model || k.inferred || p.inferred || sameLens(p, k) !== true) {
+      uncertain.push(p);
+      continue;
+    }
+    if (sameMode(p, k) && p.fps && k.fps)
+      return { basis: 'measured', prior: { ratio: p.ratio, sigma: p.sigma } };
+    near ??= p;
   }
   if (near) return { basis: 'near', prior: { ratio: near.ratio, sigma: Math.max(near.sigma, 0.04) } };
+  // 배율을 식별하지 못하면 최근 프로필 하나를 임의로 고르지 않는다.
+  const ask = uncertain.length === 1 ? uncertain[0] : null;
   const crop = cropPrior(k);
   const file = priorFromFile(k);
   const base: LensChoice = crop ? { basis: 'crop', prior: crop } : file ? { basis: 'meta', prior: file } : { basis: 'default' };
@@ -108,7 +121,11 @@ export function loadProfiles(): LensProfile[] {
 
 /** 같은 폰·렌즈·설정이면 새로 잰 값으로 바꾼다 (최근 것이 앞) */
 export function saveProfile(p: LensProfile): boolean {
-  const rest = loadProfiles().filter((o) => !(o.model === p.model && o.focal35mm === p.focal35mm && sameShape(o, p) && sameMode(o, p)));
+  if (p.reencoded) return false;
+  const rest = loadProfiles().filter((o) => !(
+    o.model === p.model && o.focal35mm === p.focal35mm &&
+    (!o.lensModel || o.lensModel === p.lensModel) && sameShape(o, p) && sameMode(o, p)
+  ));
   try {
     localStorage.setItem(KEY, JSON.stringify([p, ...rest].slice(0, MAX)));
     return true;
