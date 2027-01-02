@@ -35,7 +35,7 @@ import { adviceOf, type Look } from "@/lib/precheck";
 import { lookAtUrl } from "@/lib/precheck/browser";
 import { byMethod, fieldHome, MPH, type Kick, type Session, type Shot } from "@/lib/field";
 import { dropVideo, heldVideo, patchKick, readField, saveMeasured } from "@/lib/field-client";
-import { askToSave, bestKey, memberMark, newRecordKey, saveFreekickRecord, saveLater, syncMyRecords, type FreekickRecord, type SaveState } from "@/lib/my-records";
+import { askToSave, dropFreekickRecord, dropLocalBest, keepLocalBest, memberMark, newRecordKey, saveFreekickRecord, saveLater, syncMyRecords, type Attempt, type FreekickRecord, type SaveState } from "@/lib/my-records";
 import { SaveStrip } from "./SaveStrip";
 
 const BALLS = [
@@ -93,6 +93,9 @@ async function snapAt(v: HTMLVideoElement, t: number): Promise<HTMLCanvasElement
   return c;
 }
 
+/** 점을 고쳐 다시 재니 기록으로 칠 수 없게 된 킥 */
+type Dropped = { drop: true; clientKey: string };
+
 export default function FreekickPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -108,17 +111,22 @@ export default function FreekickPage() {
   const [sharing, setSharing] = useState(false);
   const phaseRef = useRef<Phase>("pick");
   // 회원이면 다른 기기에서 세운 최고 기록도 '내 최고' 비교에 쓰도록 폰 기록을 맞춘다
-  const attempt = useRef<{ clientKey: string; measuredAt: number; prior: string | null } | null>(null);
+  const attempt = useRef<Attempt | null>(null);
   const openedAs = useRef<string | null>(null);
+  /** 기록 맞추기·저장·지우기를 차례로 보낸다 — 먼저 보낸 것이 늦게 닿아 지운 기록을 되살리지 않게 */
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     openedAs.current = memberMark();
-    void syncMyRecords();
+    sending.current = syncMyRecords(() => attempt.current);
   }, []);
   /** 이번 결과를 '내 기록' 에 저장한 상태 (ask: 비회원에게 가입을 권할 때의 이 폰 최고 기록) */
-  const [saving, setSaving] = useState<{ rec: FreekickRecord; state: SaveState | "saving"; ask: number | null } | null>(null);
-  const save = async (rec: FreekickRecord, ask: number | null) => {
+  const [saving, setSaving] = useState<{ rec: FreekickRecord | Dropped; state: SaveState | "saving"; ask: number | null } | null>(null);
+  const save = async (rec: FreekickRecord | Dropped, ask: number | null) => {
     setSaving({ rec, state: "saving", ask });
-    const state = await saveFreekickRecord(openedAs.current, rec);
+    const job = sending.current.then(() => ("drop" in rec ? dropFreekickRecord(openedAs.current, rec.clientKey) : saveFreekickRecord(openedAs.current, rec)));
+    // 지웠으면 남은 서버 최고로 이 폰의 최고를 다시 맞춘다
+    sending.current = "drop" in rec ? job.then((state) => (state === "saved" ? syncMyRecords(() => attempt.current) : null)) : job;
+    const state = await job;
     setSaving((s) => (s?.rec === rec ? { rec, state, ask } : s));
   };
 
@@ -862,25 +870,23 @@ export default function FreekickPage() {
       if (field) setBest(null); // 현장 기록은 다른 사람의 킥일 수 있어 내 최고 기록에 넣지 않는다
       else if (r.grade !== "failed" && r.grade !== "rough" && r.speedKmh && r.speedKmh > 20 && r.speedKmh < 160) {
         const kick = attempt.current ??= { clientKey: newRecordKey(), measuredAt: Date.now(), prior: null };
-        let prev: number | null = null;
-        try {
-          const key = bestKey(openedAs.current);
-          const raw = localStorage.getItem(key);
-          // 점을 고쳐 속도가 낮아지면 이 킥 직전의 최고 기록과 다시 비교한다.
-          if (JSON.parse(raw ?? "null")?.clientKey !== kick.clientKey) kick.prior = raw;
-          prev = Number(JSON.parse(kick.prior ?? "null")?.kmh) || null;
-          if (!prev || Math.round(r.speedKmh) > prev) {
-            localStorage.setItem(key, JSON.stringify({ kmh: Math.round(r.speedKmh), at: kick.measuredAt, clientKey: kick.clientKey }));
-          } else if (kick.prior) localStorage.setItem(key, kick.prior);
-        } catch {}
-        setBest({ prev, isNew: !prev || Math.round(r.speedKmh) > prev });
+        const { prev, isNew } = keepLocalBest(openedAs.current, kick, Math.round(r.speedKmh));
+        setBest({ prev, isNew });
         // 회원이면 서버 '내 기록'에도 (비회원은 아무것도 보내지 않음)
         const top = Math.max(prev ?? 0, Math.round(r.speedKmh));
         void save(
           { speedKmh: r.speedKmh, speedRange: r.speedRange, distanceM: r.distanceM, elevDeg: r.elevDeg, grade: r.grade, clientKey: kick.clientKey, measuredAt: kick.measuredAt },
           !openedAs.current && askToSave(top) ? top : null,
         );
-      } else setBest(null);
+      } else {
+        setBest(null);
+        // 같은 영상으로 먼저 저장한 값이 있으면 뺀다 (고치기 전의 틀린 속도가 최고·평균에 남지 않게)
+        const kick = attempt.current;
+        if (kick) {
+          dropLocalBest(openedAs.current, kick);
+          void save({ drop: true, clientKey: kick.clientKey }, null);
+        }
+      }
       setShowNote(false);
       let dj = "";
       try {
@@ -1650,6 +1656,7 @@ export default function FreekickPage() {
         {!field && saving && (
           <SaveStrip
             state={saving.state}
+            dropped={"drop" in saving.rec}
             ask={saving.ask}
             isBest={!!best?.isNew}
             onRetry={() => void save(saving.rec, saving.ask)}

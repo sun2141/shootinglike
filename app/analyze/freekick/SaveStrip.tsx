@@ -7,12 +7,15 @@ const small = "flex min-h-11 items-center justify-center rounded-xl px-3 text-sm
 /** 결과 그림 아래 한 줄: 회원은 저장 상태, 비회원은 (이 폰 최고 기록을) 저장할지 묻기 */
 export function SaveStrip({
   state,
+  dropped,
   ask,
   isBest,
   onRetry,
   onLater,
 }: {
   state: SaveState | "saving";
+  /** 저장이 아니라, 점을 고치기 전에 저장한 이 킥의 기록을 빼는 중 */
+  dropped: boolean;
   /** 비회원에게 물어볼 이 폰의 최고 기록 (null 이면 묻지 않는다) */
   ask: number | null;
   /** 이번 결과가 그 최고 기록인지 */
@@ -42,7 +45,13 @@ export function SaveStrip({
     return (
       <p role="status" className="flex shrink-0 items-center gap-1.5 text-[13px] text-gray-300 lefty:flex-row-reverse">
         {state === "saving" ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} className="text-ok" />}
-        {state === "saving" ? "내 기록에 저장하는 중" : "내 기록에 저장됨"}
+        {dropped
+          ? state === "saving"
+            ? "먼저 저장한 이 킥의 기록을 빼는 중"
+            : "먼저 저장한 이 킥의 기록을 내 기록에서 뺐어요"
+          : state === "saving"
+            ? "내 기록에 저장하는 중"
+            : "내 기록에 저장됨"}
       </p>
     );
 
@@ -50,14 +59,14 @@ export function SaveStrip({
     <div role="alert" className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-orange-300/30 bg-orange-400/10 px-3 py-1.5 lefty:flex-row-reverse">
       <p className="break-keep text-[13px] leading-snug text-orange-100">
         {state === "account"
-          ? "다른 계정으로 바뀌어서 이 기록은 저장하지 않았어요."
+          ? dropped ? "다른 계정으로 바뀌어서 먼저 저장한 기록을 빼지 못했어요." : "다른 계정으로 바뀌어서 이 기록은 저장하지 않았어요."
           : state === "login"
-            ? "로그인이 풀려서 이 기록을 저장하지 못했어요."
-            : "내 기록에 저장하지 못했어요."}
+            ? dropped ? "로그인이 풀려서 먼저 저장한 기록을 빼지 못했어요." : "로그인이 풀려서 이 기록을 저장하지 못했어요."
+            : dropped ? "먼저 저장한 이 킥의 기록을 빼지 못했어요." : "내 기록에 저장하지 못했어요."}
       </p>
       {state === "failed" && (
         <button type="button" onClick={onRetry} className={`${small} shrink-0 bg-white/[0.12] text-chalk`}>
-          다시 저장
+          {dropped ? "다시 시도" : "다시 저장"}
         </button>
       )}
       {state === "login" && (

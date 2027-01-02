@@ -9,12 +9,15 @@ export const runtime = "nodejs";
  * GET    → { best, records } (최근 50개, 최신순)
  * POST   { kind, speedKmh, speedLo?, speedHi?, distM?, elevDeg?, grade?, clientKey, source?, measuredAt? } → 저장 (점 수정 시 같은 clientKey 로 갱신)
  * DELETE ?id= → 내 기록 하나 지우기
+ * DELETE ?key=&memberId= → 점을 고쳐 다시 재니 기록으로 칠 수 없게 된 킥 지우기 (없으면 deleted 0)
  * 로그인하지 않았으면 401.
  */
 
 const noStore = { "Cache-Control": "private, no-store" };
 const KINDS = new Set(["freekick"]);
 const SOURCES = new Set(["measure", "device-best"]);
+
+const KEY = /^[\w.:-]{6,80}$/;
 
 const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 
@@ -73,7 +76,7 @@ export async function POST(req: Request) {
   if (b.memberId !== undefined && b.memberId !== me.id) return NextResponse.json({ error: "account_changed" }, { status: 409, headers: noStore });
   const kind = typeof b.kind === "string" && KINDS.has(b.kind) ? b.kind : null;
   const speedKmh = num(b.speedKmh, 5, 250);
-  const clientKey = typeof b.clientKey === "string" && /^[\w.:-]{6,80}$/.test(b.clientKey) ? b.clientKey : null;
+  const clientKey = typeof b.clientKey === "string" && KEY.test(b.clientKey) ? b.clientKey : null;
   if (!kind || speedKmh === null || !clientKey) return NextResponse.json({ error: "bad_record" }, { status: 400, headers: noStore });
   const at = typeof b.measuredAt === "number" ? new Date(b.measuredAt) : new Date();
   const measuredAt = Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 864e5 ? new Date() : at;
@@ -112,7 +115,15 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const me = await member(req);
   if (me instanceof NextResponse) return me;
-  const id = new URL(req.url).searchParams.get("id");
+  const q = new URL(req.url).searchParams;
+  const clientKey = q.get("key");
+  if (clientKey !== null) {
+    if (!KEY.test(clientKey)) return NextResponse.json({ error: "bad_key" }, { status: 400, headers: noStore });
+    if (q.get("memberId") !== me.id) return NextResponse.json({ error: "account_changed" }, { status: 409, headers: noStore });
+    const { count } = await getPrisma().memberRecord.deleteMany({ where: { memberId: me.id, clientKey, source: "measure" } });
+    return NextResponse.json({ deleted: count }, { headers: noStore });
+  }
+  const id = q.get("id");
   if (!id) return NextResponse.json({ error: "id_required" }, { status: 400, headers: noStore });
   const { count } = await getPrisma().memberRecord.deleteMany({ where: { id, memberId: me.id } });
   return NextResponse.json({ deleted: count }, { headers: noStore });

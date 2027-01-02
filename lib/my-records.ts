@@ -88,6 +88,35 @@ export function subscribeMember(cb: () => void) {
   };
 }
 
+/** 영상 하나(같은 킥)의 측정. 점을 고쳐 다시 재도 그대로 쓴다. prior: 이 킥을 넣기 직전의 이 폰 최고 기록 (원문) */
+export type Attempt = { clientKey: string; measuredAt: number; prior: string | null };
+
+const bestOwner = (raw: string | null): string | undefined => JSON.parse(raw ?? "null")?.clientKey;
+
+/** 이 폰의 최고 기록에 반영. 점을 고쳐 속도가 낮아지면 이 킥 직전의 최고 기록과 다시 비교한다 */
+export function keepLocalBest(id: string | null, kick: Attempt, kmh: number): { prev: number | null; isNew: boolean } {
+  let prev: number | null = null;
+  try {
+    const key = bestKey(id);
+    const raw = localStorage.getItem(key);
+    if (bestOwner(raw) !== kick.clientKey) kick.prior = raw;
+    prev = Number(JSON.parse(kick.prior ?? "null")?.kmh) || null;
+    if (!prev || kmh > prev) localStorage.setItem(key, JSON.stringify({ kmh, at: kick.measuredAt, clientKey: kick.clientKey }));
+    else if (kick.prior) localStorage.setItem(key, kick.prior);
+  } catch {}
+  return { prev, isNew: !prev || kmh > prev };
+}
+
+/** 다시 재니 기록으로 칠 수 없을 때: 이 폰의 최고가 이 킥이면 직전 최고로 되돌린다 */
+export function dropLocalBest(id: string | null, kick: Attempt) {
+  try {
+    const key = bestKey(id);
+    if (bestOwner(localStorage.getItem(key)) !== kick.clientKey) return;
+    if (kick.prior) localStorage.setItem(key, kick.prior);
+    else localStorage.removeItem(key);
+  } catch {}
+}
+
 export const newRecordKey = () => `fk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /**
@@ -97,11 +126,14 @@ export const newRecordKey = () => `fk-${Date.now().toString(36)}-${Math.random()
 export type SaveState = "saved" | "guest" | "login" | "account" | "failed";
 
 async function post(memberId: string, body: Record<string, unknown>): Promise<SaveState> {
-  const res = await fetch("/api/me/records", {
+  return saveState(memberId, await fetch("/api/me/records", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...body, memberId }),
-  });
+  }));
+}
+
+function saveState(memberId: string, res: Response): SaveState {
   if (res.ok) return "saved";
   if (res.status === 409) return "account";
   if (res.status !== 401) return "failed";
@@ -140,6 +172,18 @@ export async function saveFreekickRecord(memberId: string | null, r: FreekickRec
       clientKey: r.clientKey,
       measuredAt: r.measuredAt,
     });
+  } catch {
+    return "failed";
+  }
+}
+
+/** 다시 재니 기록으로 칠 수 없을 때: 같은 킥으로 전에 저장한 서버 기록을 지운다 (없으면 그대로 'saved') */
+export async function dropFreekickRecord(memberId: string | null, clientKey: string): Promise<SaveState> {
+  if (!memberId) return "guest";
+  const now = memberMark();
+  if (now !== memberId) return now ? "account" : "login";
+  try {
+    return saveState(memberId, await fetch(`/api/me/records?${new URLSearchParams({ key: clientKey, memberId })}`, { method: "DELETE" }));
   } catch {
     return "failed";
   }
@@ -186,12 +230,13 @@ export function saveLater(bestKmh: number) {
 /**
  * 폰 최고 기록 ↔ 서버. 회원이 아니면 아무것도 안 한다.
  * 돌려주는 값: 서버의 { best, records } (불러오지 못하면 null)
+ * measuring: 지금 재고 있는 킥. 서버 답을 기다리는 사이 이 킥이 폰 최고가 됐으면, 서버 최고를 그 직전 최고로 기억해 둔다
+ *            (아직 이 킥을 서버에 보내기 전에만 넘긴다)
  */
-export async function syncMyRecords(): Promise<RecordSummary | null> {
+export async function syncMyRecords(measuring?: () => Attempt | null): Promise<RecordSummary | null> {
   const memberId = memberMark();
   if (!memberId) return null;
   try {
-    const local = readLocalBest(memberId);
     // 비회원 최고 기록은 처음 연결한 계정에만 이전한다.
     const pending = bestKey(memberId) + ":pending";
     const rawGuest = localStorage.getItem(BEST_KEY);
@@ -220,7 +265,13 @@ export async function syncMyRecords(): Promise<RecordSummary | null> {
     const data = (await res.json()) as RecordSummary;
     if (memberMark() !== memberId || data.memberId !== memberId) return null;
     const serverBest = data.best ? Math.round(data.best.speedKmh) : 0;
-    if (serverBest > (local?.kmh ?? 0)) writeLocalBest(memberId, { kmh: serverBest, at: Date.parse(data.best!.measuredAt) || Date.now() });
+    if (data.best) {
+      const top: LocalBest = { kmh: serverBest, at: Date.parse(data.best.measuredAt) || Date.now() };
+      const kick = measuring?.();
+      // 기다리는 동안 새로 잰 값이 들어왔을 수 있어 지금 값과 견준다
+      if (serverBest > (readLocalBest(memberId)?.kmh ?? 0)) writeLocalBest(memberId, top);
+      else if (kick && bestOwner(localStorage.getItem(bestKey(memberId))) === kick.clientKey && serverBest > (Number(JSON.parse(kick.prior ?? "null")?.kmh) || 0)) kick.prior = JSON.stringify(top);
+    }
     return data;
   } catch {
     return null;
