@@ -19,6 +19,16 @@ const saved = {...profile,...galaxy};
 assert.ok(chooseLens(galaxy,[saved]).ask);
 assert.equal(chooseLens(galaxy,[saved]).basis,'default');
 assert.equal(chooseLens(galaxy,[saved,{...saved,focal35mm:14}]).ask,undefined);
+// 렌즈 정보가 없는 안드로이드에서 설정만 바꿔 두 번 재도 다시 계산을 물어야 한다
+const at60 = {...saved,fps:60,ratio:.82,at:2};
+const at4k = {...saved,long:3840,short:2160,ratio:.78,at:2};
+assert.deepEqual(chooseLens(galaxy,[at60,saved]).ask,{ratio:.8,sigma:.01});
+assert.deepEqual(chooseLens(galaxy,[at4k,saved]).ask,{ratio:.8,sigma:.01});
+assert.deepEqual(chooseLens({...galaxy,fps:120},[at60,saved]).ask,{ratio:.82,sigma:.04});
+assert.equal(chooseLens(galaxy,[at60,saved]).basis,'default');
+// 0.5배와 1배를 모두 쟀거나 다른 폰이 섞이면 어느 것인지 알 수 없다
+assert.equal(chooseLens(galaxy,[saved,{...at60,ratio:.42}]).ask,undefined);
+assert.equal(chooseLens({...galaxy,model:null},[saved,{...at60,model:'SM-S918N'}]).ask,undefined);
 const pixel = {...base, model:'Pixel 7'};
 assert.equal(chooseLens(pixel,[{...profile,...pixel}]).basis,'measured');
 assert.equal(chooseLens({...pixel,lensModel:'wide'},[{...profile,...pixel,lensModel:'tele'}]).basis,'default');

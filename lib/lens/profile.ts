@@ -55,6 +55,13 @@ const sameLens = (a: LensKey, b: LensKey) => (a.focal35mm && b.focal35mm ? Math.
 const sameShape = (a: LensKey, b: LensKey) => Math.abs(a.long / a.short / (b.long / b.short) - 1) < 0.02;
 const sameMode = (a: LensKey, b: LensKey) => a.long === b.long && (!a.fps || !b.fps || Math.abs(a.fps / b.fps - 1) < 0.2);
 
+/** 기록만으로는 같은 폰·렌즈로 보이는가. 렌즈 정보가 없는 폰은 잰 화각으로 가린다: 설정만 바꾸면 몇 %, 0.5배·망원은 훨씬 크게 다르다 */
+const sameSetup = (a: LensKey & { ratio: number }, b: LensKey & { ratio: number }) =>
+  a.model === b.model &&
+  (a.lensModel ?? null) === (b.lensModel ?? null) &&
+  (a.focal35mm || b.focal35mm ? sameLens(a, b) === true : true) &&
+  Math.abs(a.ratio / b.ratio - 1) < 0.1;
+
 /** 영상에 적힌 35mm 환산 값이 기본 렌즈가 아닐 때(0.5배·망원)만 쓴다. 기본 렌즈는 폰마다 보정으로 잘리는 정도가 달라 어림값을 유지한다 */
 export function priorFromFile(k: LensKey): FocalPrior | null {
   const f = k.focal35mm;
@@ -102,7 +109,9 @@ export function chooseLens(k: LensKey, profiles: LensProfile[]): LensChoice {
   }
   if (near) return { basis: 'near', prior: { ratio: near.ratio, sigma: Math.max(near.sigma, 0.04) } };
   // 배율을 식별하지 못하면 최근 프로필 하나를 임의로 고르지 않는다.
-  const ask = uncertain.length === 1 ? uncertain[0] : null;
+  // 같은 폰·렌즈를 해상도나 fps 만 바꿔 여러 번 잰 것이면 설정이 같은 것, 없으면 최근 것을 묻는다.
+  const first = uncertain[0];
+  const ask = first && uncertain.every((p) => sameSetup(p, first)) ? uncertain.find((p) => sameMode(p, k) && p.fps && k.fps) ?? first : null;
   const crop = cropPrior(k);
   const file = priorFromFile(k);
   const base: LensChoice = crop ? { basis: 'crop', prior: crop } : file ? { basis: 'meta', prior: file } : { basis: 'default' };
