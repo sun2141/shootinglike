@@ -476,7 +476,7 @@ export default function RefautoAdminPage() {
               const k = it.kick;
               const img = imageUrl(k?.overlayImageId ?? k?.frameImageId);
               const clip = (k ? (k.data?.clip as Clip | null | undefined) : it.video.info?.clip) ?? null;
-              const reasons = k ? (k.reasons ?? []) : [it.video.reason ?? ""];
+              const reasons = [...new Set(k ? (k.reasons ?? []) : [it.video.reason ?? ""])];
               return (
                 <div key={`${it.video.id}#${k?.kick ?? 0}`} className="glass-card overflow-hidden flex flex-col">
                   {(k || clip) && (
